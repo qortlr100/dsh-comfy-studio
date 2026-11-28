@@ -97,6 +97,17 @@ export const DOC_TOOLS = [
 /** The tools of the preset plugin (@cs/preset); they are not operations of a project. */
 export const PRESET_TOOLS = ["cs_preset_create", "cs_preset_update"];
 
+/**
+ * The tools of the schedule component's operations (@cs/schedule); they are registered while
+ * dsh's schedule service is mounted, which the base bundle does.
+ */
+export const SCHED_TOOLS = [
+  "cs_sched_create",
+  "cs_sched_delete",
+  "cs_sched_list",
+  "cs_sched_update",
+];
+
 /** Every tool of ours that reaches an agent with the bundle alone (no generation provider). */
 export const BUNDLE_TOOLS = [
   ...PROJECT_TOOLS,
@@ -106,6 +117,7 @@ export const BUNDLE_TOOLS = [
   ...CHAR_TOOLS,
   ...DOC_TOOLS,
   ...PRESET_TOOLS,
+  ...SCHED_TOOLS,
 ];
 
 export const STEP_TIMEOUT_MS = 10_000;

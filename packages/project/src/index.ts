@@ -190,6 +190,8 @@ export default class CsProject extends Service {
   private readonly history: History;
   private readonly runner: Runner;
   private readonly scheduler: Scheduler;
+  /** What components do just before a project is removed ({@link beforeRemoveProject}). */
+  private readonly removalListeners = new Set<(project: ProjectId) => Promise<void> | void>();
   private readonly sessions: Sessions;
   private readonly agentTools: AgentTools;
   private readonly proposals: ProposalDecider;
@@ -434,11 +436,39 @@ export default class CsProject extends Service {
   }
 
   /**
+   * Register work to do just before a project is removed, while its state can still be read: a component stops what
+   * it keeps outside the project for it (a schedule that would go on starting sessions in the project's folder).
+   * The listeners of a removal run one after another and are awaited; one that throws is logged and does not stop
+   * the removal. A listener must not call `csProject.run` for the project.
+   * @param listener - called with the project that is about to be removed.
+   * @returns a function that unregisters the listener.
+   */
+  beforeRemoveProject(listener: (project: ProjectId) => Promise<void> | void): () => void {
+    this.removalListeners.add(listener);
+    return () => {
+      this.removalListeners.delete(listener);
+    };
+  }
+
+  /**
    * Remove a project: unregister its Workspace and forget its records in memory. The folder, its `.comfy-studio/`
-   * directory and the chat logs stay on disk. Writes no record.
+   * directory and the chat logs stay on disk. Writes no record. The {@link beforeRemoveProject} listeners run first.
    * @param project - the project.
    */
   async removeProject(project: ProjectId): Promise<void> {
+    // An unknown project is refused before any listener runs.
+    this.store.getProject(project);
+    for (const listener of this.removalListeners) {
+      try {
+        await listener(project);
+      } catch (error: unknown) {
+        this.ctx
+          .logger("csProject")
+          .warn(
+            `A listener failed before project ${project} was removed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+      }
+    }
     await this.folders.remove(project);
     // The project's records cannot be read or ended from here on: its queued records leave the scheduler and its
     // executing records are aborted.
