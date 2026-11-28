@@ -94,6 +94,9 @@ export const DOC_TOOLS = [
   "cs_doc_update",
 ];
 
+/** The tools of the preset plugin (@cs/preset); they are not operations of a project. */
+export const PRESET_TOOLS = ["cs_preset_create", "cs_preset_update"];
+
 /** Every tool of ours that reaches an agent with the bundle alone (no generation provider). */
 export const BUNDLE_TOOLS = [
   ...PROJECT_TOOLS,
@@ -102,6 +105,7 @@ export const BUNDLE_TOOLS = [
   ...GEN_TOOLS,
   ...CHAR_TOOLS,
   ...DOC_TOOLS,
+  ...PRESET_TOOLS,
 ];
 
 export const STEP_TIMEOUT_MS = 10_000;

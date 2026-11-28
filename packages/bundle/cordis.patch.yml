@@ -52,6 +52,13 @@
     - id: cs-document
       name: "@cs/document"
 
+    # The presets: the user's saved instructions, kept in the dsh home (not in a project). They
+    # reach an agent as dsh skills and, for the ones marked so, as a system-prompt section. An
+    # agent's change is a proposal the user accepts, except small edits of a preset the user
+    # opened to automatic changes.
+    - id: cs-preset
+      name: "@cs/preset"
+
     # Our agent preset (decided by the user, 2026-11-28; docs/archive/PLAN_1-4.md "고른 것"). The agent
     # changes a project only through the project layer's operations, so it gets no shell and no
     # file tools. Our own tools (cs_proj_* and the operation tools) are not listed here:
