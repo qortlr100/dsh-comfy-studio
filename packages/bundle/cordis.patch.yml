@@ -42,6 +42,11 @@
     - id: cs-generation
       name: "@cs/generation"
 
+    # The character feature component: a project's characters (a profile and reference images by
+    # role). An agent proposes profile changes; the user accepts them.
+    - id: cs-character
+      name: "@cs/character"
+
     # Our agent preset (decided by the user, 2026-11-28; docs/archive/PLAN_1-4.md "고른 것"). The agent
     # changes a project only through the project layer's operations, so it gets no shell and no
     # file tools. Our own tools (cs_proj_* and the operation tools) are not listed here:

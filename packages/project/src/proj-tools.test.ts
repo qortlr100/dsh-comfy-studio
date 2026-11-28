@@ -474,6 +474,31 @@ describe("cs_proj_* tools", () => {
     expect(fixture.project.line(projectId).at).toBe(dropped);
   });
 
+  it("carries a short report in the recent records and a note in place of a long one", async () => {
+    const fixture = await start();
+    fixture.project.registerOperation(
+      still({
+        name: "asset.note",
+        outputs: [],
+        execute: (context) =>
+          Promise.resolve({
+            outputs: [],
+            report: { text: "x".repeat(Number(context.params["prompt"])) },
+          }),
+      }),
+    );
+    await fixture.call("cs_proj_create", { title: "reports" });
+    await fixture.call("cs_asset_note", { reason: "short", prompt: "10" });
+    await fixture.call("cs_asset_note", { reason: "long", prompt: "5000" });
+
+    const recent = standIn<Array<{ report?: Record<string, unknown> }>>(
+      json(await fixture.call("cs_proj_state", {}))["recent"],
+    );
+    expect(recent.at(-2)?.report).toEqual({ text: "x".repeat(10) });
+    expect(Object.keys(recent.at(-1)?.report ?? {})).toEqual(["omitted"]);
+    expect(String(recent.at(-1)?.report?.["omitted"])).toContain("characters long");
+  });
+
   it("refuses a move across a step of an operation that is not registered any more", async () => {
     const fixture = await start();
     fixture.project.registerOperation(still());

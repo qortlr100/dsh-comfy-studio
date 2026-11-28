@@ -147,6 +147,46 @@ describe("agent calls", () => {
     expect(tagged.record?.actor).toBe("agent");
   });
 
+  it("stores the params the operation's `proposed` returns, checked like the call's own", async () => {
+    const fixture = await start({
+      params: { name: { type: "string", required: true }, base: { type: "string" } },
+      proposed: (params, state, inputs) => ({
+        ...params,
+        base: `seen at ${String(state.components.proj.records.length)} records with ${inputs.map((input) => input.role).join()}`,
+      }),
+    });
+    const { m } = fixture;
+    const count = m.reducers.getState(fixture.project).components.proj.records.length;
+
+    const record = await m.runner.propose(proposal(fixture));
+    expect(record.params["params"]).toEqual({
+      name: "knife",
+      base: `seen at ${String(count)} records with reference`,
+    });
+    // The same call again folds into the pending proposal: what is compared is what is stored.
+    expect((await m.runner.propose(proposal(fixture))).id).toBe(record.id);
+
+    // Params the hook returns that the operation does not take refuse the proposal; nothing is written.
+    m.runner.registerOperation(
+      operation({
+        name: "asset.rename",
+        component: "asset",
+        agent: "propose",
+        inputs: {},
+        proposed: (params) => ({ ...params, name: 5 }),
+      }),
+    );
+    const before = file(fixture);
+    const error = asError(
+      await m.runner
+        .propose({ ...proposal(fixture), operation: "asset.rename", inputs: [] })
+        .catch((e: unknown) => e),
+      ProjectError,
+    );
+    expect(error.code).toBe("invalid_params");
+    expect(file(fixture)).toBe(before);
+  });
+
   it("refuses to register a read whose agent call proposes", () => {
     const m = startModules();
     expect(() =>

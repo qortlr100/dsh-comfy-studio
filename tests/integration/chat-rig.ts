@@ -68,8 +68,27 @@ export const GEN_TOOLS = ["cs_gen_get", "cs_gen_list", "cs_gen_targets"];
 /** The run tool, which is there only while the catalog lists a place to run on. */
 export const GEN_RUN_TOOL = "cs_gen_run";
 
+/**
+ * The tools of the character component's operations (@cs/character). What only the user does
+ * (delete, copy, the roles, changing a reference) has no tool.
+ */
+export const CHAR_TOOLS = [
+  "cs_char_add_references",
+  "cs_char_create",
+  "cs_char_get",
+  "cs_char_list",
+  "cs_char_remove_reference",
+  "cs_char_update",
+];
+
 /** Every tool of ours that reaches an agent with the bundle alone (no generation provider). */
-export const BUNDLE_TOOLS = [...PROJECT_TOOLS, ...ASSET_TOOLS, ...WORKFLOW_TOOLS, ...GEN_TOOLS];
+export const BUNDLE_TOOLS = [
+  ...PROJECT_TOOLS,
+  ...ASSET_TOOLS,
+  ...WORKFLOW_TOOLS,
+  ...GEN_TOOLS,
+  ...CHAR_TOOLS,
+];
 
 export const STEP_TIMEOUT_MS = 10_000;
 /** A turn here is a few model round trips of the fake plus dsh's own work between them. */
