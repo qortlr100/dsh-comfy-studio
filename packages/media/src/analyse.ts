@@ -60,6 +60,22 @@ export interface MetaFrame {
 export const AUDIO_METADATA = "audio-metadata.txt";
 /** The file the video chain writes its frame metadata to, in the command's directory. */
 export const VIDEO_METADATA = "video-metadata.txt";
+/** The file ffmpeg writes its progress to; its last block says how far the pass really got. */
+export const PROGRESS_FILE = "progress.txt";
+
+/**
+ * @param text - the content of ffmpeg's `-progress` file: blocks of `key=value` lines.
+ * @returns the output time of the last block in seconds, which is how much of the file the pass decoded; null
+ *   when the file names none (a pass that decoded nothing).
+ */
+export function parseProgress(text: string): number | null {
+  let last: number | null = null;
+  for (const match of text.matchAll(/^out_time_us=(\d+)$/gmu)) {
+    const seconds = Number(match[1]) / 1_000_000;
+    if (Number.isFinite(seconds) && seconds > 0) last = seconds;
+  }
+  return last;
+}
 
 /**
  * @param print - the metadata filter, `metadata` or `ametadata`.
@@ -318,7 +334,9 @@ export function analysisOf(files: { audio?: string; video?: string }, spanSec: n
  * @param path - the file.
  * @param dir - the directory to run in; the metadata files are written there.
  * @param streams - which kinds of stream the file has.
- * @param fileSec - the file's duration, or null when unknown.
+ * @param fileSec - the file's duration as its container states it, or null when unknown. It is used only when
+ *   ffmpeg does not say how far the pass got: the analysed span is what was really decoded, so a file without a
+ *   stated duration is not taken to be as long as the limit.
  * @param signal - the call's signal, which stops ffmpeg.
  * @returns what the pass found.
  * @throws FfmpegError when ffmpeg fails, times out or is stopped.
@@ -331,7 +349,6 @@ export async function analyseFile(
   fileSec: number | null,
   signal?: AbortSignal,
 ): Promise<Analysis> {
-  const spanSec = fileSec === null ? MEDIA_LIMITS.spanSec : Math.min(fileSec, MEDIA_LIMITS.spanSec);
   // stderr is only for a failure's message: the results come from the metadata files.
   const argv = [
     "ffmpeg",
@@ -340,12 +357,14 @@ export async function analyseFile(
     "-hide_banner",
     "-v",
     "error",
+    "-progress",
+    PROGRESS_FILE,
     "-t",
     num(MEDIA_LIMITS.spanSec),
     "-i",
     "{{in:0}}",
   ];
-  const outputs: string[] = [];
+  const outputs: string[] = [PROGRESS_FILE];
   if (streams.audio) {
     argv.push("-af", AUDIO_CHAIN);
     outputs.push(AUDIO_METADATA);
@@ -369,6 +388,9 @@ export async function analyseFile(
     wanted ? await readFile(join(dir, name), "utf8") : undefined;
   const audio = await read(streams.audio, AUDIO_METADATA);
   const video = await read(streams.video, VIDEO_METADATA);
+  // How far the pass really got; the container's own duration only when ffmpeg did not say.
+  const decodedSec = parseProgress(await readFile(join(dir, PROGRESS_FILE), "utf8"));
+  const spanSec = Math.min(decodedSec ?? fileSec ?? MEDIA_LIMITS.spanSec, MEDIA_LIMITS.spanSec);
   return analysisOf(
     { ...(audio === undefined ? {} : { audio }), ...(video === undefined ? {} : { video }) },
     spanSec,
@@ -416,6 +438,11 @@ export function warningsOf(analysis: Analysis, fileSec: number | null): string[]
   }
   if (fileSec !== null && fileSec > MEDIA_LIMITS.spanSec + 0.5) {
     warnings.push(`Only the first ${String(MEDIA_LIMITS.spanSec)} s were analysed.`);
+  } else if (fileSec === null && span >= MEDIA_LIMITS.spanSec - 0.5) {
+    // The length is unknown and the pass ran to the limit: the file may go on.
+    warnings.push(
+      `Only the first ${String(MEDIA_LIMITS.spanSec)} s were analysed; the file may be longer.`,
+    );
   }
   return warnings;
 }

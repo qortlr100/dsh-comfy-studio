@@ -1,8 +1,9 @@
 import { readdirSync } from "node:fs";
 import { crc32 } from "node:zlib";
 import { beforeAll, describe, expect, it } from "vitest";
-import { standIn } from "@cs/project/testing/support";
+import { standIn, tempRoot } from "@cs/project/testing/support";
 import type { OperationImage, RunResult } from "@cs/project/types";
+import { analyseFile, warningsOf } from "./analyse.ts";
 import { ffmpegInstalled, makeSamples, mount, type Samples } from "./testing/mount.ts";
 import { imageSize } from "./view.ts";
 
@@ -163,6 +164,25 @@ describe.skipIf(!ffmpegInstalled)("media operations with ffmpeg", () => {
       f.assets.local = false;
       // Without a local file the project cannot be told from a stranger's, unless a record made the asset.
       await expect(f.run("media.inspect", asset)).rejects.toThrow(/not in this project/);
+    });
+
+    it("closes open spans where the file really ends when its length is not known", async () => {
+      // The clip ends in two seconds of silence, black and a frozen picture, none of which ffmpeg closes.
+      const f = await mount();
+      const asset = f.assets.put("clip.mp4", "video/mp4", samples.video);
+      const analysis = await analyseFile(
+        f.context.csFfmpeg,
+        f.assets.path(asset) ?? "",
+        tempRoot(),
+        { video: true, audio: true },
+        null,
+      );
+      expect(analysis.analysed_sec).toBeGreaterThan(3.8);
+      expect(analysis.analysed_sec).toBeLessThan(4.3);
+      for (const spans of [analysis.silence, analysis.black, analysis.freeze]) {
+        expect(spans?.at(-1)?.[1]).toBeLessThanOrEqual(analysis.analysed_sec);
+      }
+      expect(warningsOf(analysis, null)).toEqual([]);
     });
 
     it("is not changed by tags or decoder metadata shaped like detector results", async () => {

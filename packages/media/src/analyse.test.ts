@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  parseProgress,
   AUDIO_CHAIN,
   AUDIO_METADATA,
   VIDEO_CHAIN,
@@ -260,5 +261,35 @@ describe("warningsOf", () => {
     expect(warningsOf({ analysed_sec: 900 }, 1200)).toEqual([
       "Only the first 900 s were analysed.",
     ]);
+    // A file of unknown length that ran to the limit may go on; one that ended earlier was read whole.
+    expect(warningsOf({ analysed_sec: 900 }, null)).toEqual([
+      "Only the first 900 s were analysed; the file may be longer.",
+    ]);
+    expect(warningsOf({ analysed_sec: 10 }, null)).toEqual([]);
+  });
+});
+
+describe("parseProgress", () => {
+  it("reads the output time of the last block, in seconds", () => {
+    const text = [
+      "frame=10",
+      "out_time_us=1000000",
+      "out_time=00:00:01.000000",
+      "progress=continue",
+      "frame=40",
+      "out_time_us=4000000",
+      "out_time_ms=4000000",
+      "progress=end",
+      "",
+    ].join("\n");
+    expect(parseProgress(text)).toBe(4);
+  });
+
+  it("answers null for a pass that decoded nothing, and ignores a time that is no number", () => {
+    expect(parseProgress("")).toBeNull();
+    expect(parseProgress("out_time_us=N/A\nprogress=end\n")).toBeNull();
+    expect(parseProgress("out_time_us=0\nprogress=end\n")).toBeNull();
+    // A key of another name, or one that does not start its line, is not the time.
+    expect(parseProgress("x_out_time_us=5\n out_time_us=7\n")).toBeNull();
   });
 });
