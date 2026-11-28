@@ -81,6 +81,19 @@ export const CHAR_TOOLS = [
   "cs_char_update",
 ];
 
+/**
+ * The tools of the document component's operations (@cs/document). Bringing a version back and
+ * importing an uploaded file have no tool.
+ */
+export const DOC_TOOLS = [
+  "cs_doc_add_link",
+  "cs_doc_create",
+  "cs_doc_delete",
+  "cs_doc_list",
+  "cs_doc_read",
+  "cs_doc_update",
+];
+
 /** Every tool of ours that reaches an agent with the bundle alone (no generation provider). */
 export const BUNDLE_TOOLS = [
   ...PROJECT_TOOLS,
@@ -88,6 +101,7 @@ export const BUNDLE_TOOLS = [
   ...WORKFLOW_TOOLS,
   ...GEN_TOOLS,
   ...CHAR_TOOLS,
+  ...DOC_TOOLS,
 ];
 
 export const STEP_TIMEOUT_MS = 10_000;
