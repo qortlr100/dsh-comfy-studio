@@ -4,6 +4,10 @@
  * `<role>/<asset name>` and the portrait under `portrait/<asset name>`. A partial export (a selection of assets) has
  * no characters.
  *
+ * Every character has a folder of its own: two characters whose names would be the same folder in an archive (the same
+ * name, names that differ only in case or in characters an archive cannot hold) get ` (2)`, ` (3)`… after the name, so
+ * one character's references are never filed with another's.
+ *
  * @module @cs/character/export
  */
 import type {
@@ -14,6 +18,7 @@ import type {
   ProjectId,
   ProjectState,
 } from "@cs/project/types";
+import { distinctFolders } from "@cs/project/export-names";
 import { sliceOf } from "./read.ts";
 import { CHAR_COMPONENT, type CharacterItem } from "./types.ts";
 
@@ -94,22 +99,29 @@ export function characterContribution(
   );
   const entries: ExportContribution["entries"] = [];
   let references = 0;
+  const folderOf = distinctFolders();
   for (const item of all) {
-    const folder = plainName(item.name);
+    const folder = folderOf(item.name);
     entries.push({
       path: `${folder}/profile.md`,
       source: { text: profileText(item, nameOf) },
     });
+    // The portrait's folder first, so a role called `portrait` (or two roles that would be one folder) gets its own.
+    const folderOfRole = distinctFolders();
+    const portraitFolder = folderOfRole("portrait");
+    const roles = new Map<string, string>();
     for (const reference of item.references) {
       references += 1;
+      const role = roles.get(reference.role) ?? folderOfRole(reference.role);
+      roles.set(reference.role, role);
       entries.push({
-        path: `${folder}/${plainName(reference.role)}/${plainName(nameOf(reference.asset))}`,
+        path: `${folder}/${role}/${plainName(nameOf(reference.asset))}`,
         source: { asset: reference.asset },
       });
     }
     if (item.portrait !== null) {
       entries.push({
-        path: `${folder}/portrait/${plainName(nameOf(item.portrait))}`,
+        path: `${folder}/${portraitFolder}/${plainName(nameOf(item.portrait))}`,
         source: { asset: item.portrait },
       });
     }

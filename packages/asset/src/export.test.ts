@@ -94,6 +94,29 @@ describe("assetContribution", () => {
     expect(given.manifest).toEqual({ count: 2, bytes: 150 });
   });
 
+  it("gives two library folders that would be one folder in an archive a folder each", () => {
+    const state = stateOf(
+      [
+        item("a1", "adopted", { folder: rid("g1") }),
+        item("a2", "adopted", { folder: rid("g2") }),
+        item("a3", "adopted", { folder: rid("g4") }),
+      ],
+      [
+        // Siblings in their order: the second and third would be the first one's folder.
+        { id: rid("g1"), name: "Shots", parent: null, position: 0 },
+        { id: rid("g2"), name: "shots", parent: null, position: 1 },
+        { id: rid("g3"), name: "Shots/", parent: null, position: 2 },
+        // The same name under another parent is no clash.
+        { id: rid("g4"), name: "Shots", parent: rid("g2"), position: 0 },
+      ],
+    );
+    expect(assetContribution(state, deps).entries.map((each) => each.path)).toEqual([
+      "Shots/hero.png",
+      "shots (2)/a_b.png",
+      "shots (2)/Shots/pending.png",
+    ]);
+  });
+
   it("with a selection exports the named assets in any review state and names the ones it lacks", () => {
     const state = stateOf([item("a1", "adopted"), item("a3", "pending"), item("a4", "held")]);
     const given = assetContribution(state, deps, { assets: [aid("a3"), aid("a4"), aid("zz")] });

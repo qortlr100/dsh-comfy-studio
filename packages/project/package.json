@@ -11,6 +11,7 @@
     "./grammar": "./src/grammar.ts",
     "./folder": "./src/folder.ts",
     "./text-edits": "./src/text-edits.ts",
+    "./export-names": "./src/export-names.ts",
     "./testing/support": "./src/testing/support.ts",
     "./testing/workspaces": "./src/testing/workspaces.ts",
     "./package.json": "./package.json"

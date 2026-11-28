@@ -43,6 +43,11 @@ function stateOf(...items: CharacterItem[]): ProjectState {
   });
 }
 
+/** @returns a creation time, later for a larger minute. */
+function at(minute: number): string {
+  return `2026-02-01T00:0${String(minute)}:00.000Z`;
+}
+
 const names = new Map([
   ["a1", "front.png"],
   ["a2", "side/view.png"],
@@ -93,6 +98,71 @@ describe("characterContribution", () => {
     );
     const given = characterContribution(state, deps);
     expect(given.entries[1]?.path).toBe("c1/front/zz");
+  });
+
+  it("gives every character a folder of its own, also when their names would be one folder", () => {
+    const reference = { asset: asset("a1"), role: "front", note: "" };
+    const given = characterContribution(
+      stateOf(
+        character("c1", { name: "A/B", references: [reference], created_at: at(1) }),
+        character("c2", { name: "A_B", references: [reference], created_at: at(2) }),
+        character("c3", { name: "a b", created_at: at(3) }),
+        character("c4", { name: "Mia", created_at: at(4) }),
+        character("c5", { name: "Mia", created_at: at(5) }),
+        character("c6", { name: "MIA.", created_at: at(6) }),
+        // A name that is already numbered keeps its own folder, and the next clash steps past it.
+        character("c7", { name: "Mia (2)", created_at: at(7) }),
+        character("c8", { name: "가".repeat(100), created_at: at(8) }),
+        character("c9", { name: `${"가".repeat(100)}나`, created_at: at(9) }),
+      ),
+      deps,
+    );
+    const folders = given.entries
+      .filter((entry) => entry.path.endsWith("/profile.md"))
+      .map((entry) => entry.path.slice(0, -"/profile.md".length));
+    expect(folders).toEqual([
+      "A_B",
+      "A_B (2)",
+      "a b (3)",
+      "Mia",
+      "Mia (2)",
+      "MIA. (3)",
+      "Mia (2) (2)",
+      "가".repeat(40),
+      `${"가".repeat(40)} (2)`,
+    ]);
+    // No two folders are one folder on a file system that ignores case, and each character's files are in its own.
+    expect(new Set(folders.map((folder) => folder.toLowerCase())).size).toBe(folders.length);
+    expect(given.entries.filter((entry) => entry.path.endsWith("/front/front.png"))).toEqual([
+      { path: "A_B/front/front.png", source: { asset: "a1" } },
+      { path: "A_B (2)/front/front.png", source: { asset: "a1" } },
+    ]);
+  });
+
+  it("keeps the portrait and each role in a folder of its own inside a character", () => {
+    const given = characterContribution(
+      stateOf(
+        character("c1", {
+          name: "Mia",
+          portrait: asset("p1"),
+          references: [
+            { asset: asset("a1"), role: "portrait", note: "" },
+            { asset: asset("a1"), role: "Front", note: "" },
+            { asset: asset("a1"), role: "front", note: "" },
+            { asset: asset("p1"), role: "Front", note: "" },
+          ],
+        }),
+      ),
+      deps,
+    );
+    expect(given.entries.map((entry) => entry.path)).toEqual([
+      "Mia/profile.md",
+      "Mia/portrait (2)/front.png",
+      "Mia/Front/front.png",
+      "Mia/front (2)/front.png",
+      "Mia/Front/face.png",
+      "Mia/portrait/face.png",
+    ]);
   });
 
   it("gives nothing for a selection of assets", () => {
