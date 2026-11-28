@@ -81,9 +81,15 @@ export interface OperationSpec {
    * what the operation wants an accepted proposal to know about the moment it was proposed (the values it would
    * replace, so that the accepted call can leave alone what the user changed since, and a view can show before and
    * after). `propose` calls it after the call passed its checks and checks the returned params the same way; a
-   * `ProjectError` it throws refuses the proposal. Without it a proposal stores the params as given.
+   * `ProjectError` it throws refuses the proposal. Without it a proposal stores the params as given. `inputs` are the
+   * call's inputs as given (role and reference, not resolved), for a hook that stores something only when an input
+   * of some role is there.
    */
-  proposed?(params: Record<string, unknown>, state: ProjectState): Record<string, unknown>;
+  proposed?(
+    params: Record<string, unknown>,
+    state: ProjectState,
+    inputs: ReadonlyArray<{ role: string }>,
+  ): Record<string, unknown>;
   /**
    * Always scheduled: `run` writes the record as `pending` and returns at once, as for a request with `after: []`; the
    * scheduler executes it within the resource limits, without the request's stop signal (`csProject.cancel` stops it).

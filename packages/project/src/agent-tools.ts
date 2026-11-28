@@ -601,6 +601,9 @@ export class AgentTools {
         : (spec.agent ?? "run");
     if (agentCall === "propose") {
       const proposal = await this.deps.propose(request);
+      // The params the proposal stores (an operation's `proposed` may add to those of the call) are what the user
+      // decides on, so they are what the agent is shown.
+      const stored = proposal.params["params"];
       return {
         project,
         record: proposal.id,
@@ -608,7 +611,11 @@ export class AgentTools {
         summary: proposedSummary(toolNameOf(spec)),
         outputs: [],
         scheduled: [],
-        params: toJson(request.params),
+        params: toJson(
+          typeof stored === "object" && stored !== null && !Array.isArray(stored)
+            ? stored
+            : request.params,
+        ),
       };
     }
     const before = new Set(this.deps.listHistory({ project }).map((entry) => entry.record.id));

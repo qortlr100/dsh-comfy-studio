@@ -126,6 +126,24 @@ export function refuseGuardedMove(
 /** The recent records a project summary lists. */
 const RECENT_RECORDS = 12;
 
+/** The most characters of one record's report (as JSON) a project summary carries. */
+const RECENT_REPORT_CHARS = 2000;
+
+/**
+ * @param report - a record's report.
+ * @returns the report as the summary carries it: the report itself while it is short, and a note in its place when it
+ *   is long (a report may hold a whole item, such as a new character's profile; twelve of those would bury the
+ *   summary). The item is read with its component's read tool.
+ */
+function recentReport(report: ProjectRecord["report"]): unknown {
+  if (report === undefined) return report;
+  const chars = JSON.stringify(report).length;
+  if (chars <= RECENT_REPORT_CHARS) return report;
+  return {
+    omitted: `This report is ${String(chars)} characters long and is left out here; read the item with its read tool.`,
+  };
+}
+
 /** The history entries `cs_proj_history_list` returns when the call names no limit. */
 const HISTORY_LIMIT = 20;
 
@@ -251,7 +269,7 @@ export function projectSummary(
     intent: record.intent,
     summary: recordSummary(project, record),
     outputs: record.outputs.map((id) => assets.url(id)),
-    ...(reports ? { report: record.report } : {}),
+    ...(reports ? { report: recentReport(record.report) } : {}),
     based_on: record.based_on,
     supersedes: record.supersedes,
   }));

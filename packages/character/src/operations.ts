@@ -3,7 +3,9 @@
  * (`OperationDeps`). A character is a record of the project: its profile and reference images live in the `char`
  * state slice, and every change is an operation whose report the reducer applies, so the project's history is the
  * version store of a profile. Each `precondition` does every check and refuses before a record is written; `execute`
- * does the same checks again on the state the record is written against and builds the report.
+ * re-checks what it needs to build its report on the state the record is written against, but two calls whose
+ * preconditions both passed can both finish, so the name checks are not a guarantee: the reducer is the arbiter of
+ * unique names (a made character gets a free name, a rename onto a taken name is skipped).
  *
  * Three operations are the agent's to propose, not to run (`char.create`, `char.update`, `char.remove_reference`):
  * the user accepts or rejects them in the app. `char.update` is the one that can be accepted after the user changed
@@ -33,6 +35,7 @@ import {
   cleanRoleKey,
   cleanRoleLabel,
   nameKey,
+  nfc,
   requireRoleKey,
   sameValue,
 } from "./fields.ts";
@@ -319,7 +322,7 @@ function planUpdate(
   if (skipped.length === fields.length) {
     throw new ProjectError(
       "invalid_params",
-      "Every field of this proposal has changed since it was made. Read the character again and propose again.",
+      "Every field of this proposal has changed since it was made, so accepting it would change nothing. Reject it; the agent can read the character again and propose again.",
     );
   }
   if (typeof changed.name === "string" && nameTaken(slice, changed.name, item.id)) {
@@ -337,8 +340,8 @@ function findRole(slice: CharSlice, ref: string): CharacterRole | undefined {
   const key = cleanRoleKey(ref);
   const byKey = key === "" ? undefined : slice.roles.find((role) => role.key === key);
   if (byKey !== undefined) return byKey;
-  const label = ref.trim().toLowerCase();
-  return slice.roles.find((role) => role.label.trim().toLowerCase() === label);
+  const label = nfc(ref).trim().toLowerCase();
+  return slice.roles.find((role) => nfc(role.label).trim().toLowerCase() === label);
 }
 
 /** The result of checking a `char.add_references` call. */
@@ -727,7 +730,7 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
         (left.length === 0 ? "" : ` (skipped: ${left.join(", ")})`)
       );
     },
-    proposed(params, state) {
+    proposed(params, state, inputs) {
       const parsed = updateParams.safeParse(params);
       if (!parsed.success) return params;
       const item = requireCharacter(sliceOf(state), parsed.data.character);
@@ -742,9 +745,14 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
         changes[field] = value;
         base[field] = Array.isArray(current) ? [...current] : current;
       }
-      // The hook does not see the inputs, so the portrait is always recorded; the precondition decides whether a call
-      // that changes nothing is refused.
-      base["portrait"] = item.portrait;
+      // The portrait is recorded only when the call touches it, so a text-only proposal does not depend on it (a
+      // missing `base.portrait` means "not conditioned" to the precondition and to execute).
+      if (
+        inputs.some((input) => input.role === "portrait") ||
+        parsed.data.clear_portrait === true
+      ) {
+        base["portrait"] = item.portrait;
+      }
       const rest = { ...params };
       for (const key of ["changes", "base", "character"]) Reflect.deleteProperty(rest, key);
       return {
@@ -800,8 +808,9 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
     description:
       "Add images to a character's reference images under one role, to use as image inputs when generating. Use it " +
       "for images the user chose or accepted, not for unreviewed outputs. `role` is a role key or label from " +
-      "cs_char_list; an unknown one makes a new role. An image that is already a reference moves to this role, at " +
-      "its end. `note` is a short one-line note for these images. 1 to 12 image assets.",
+      "cs_char_list; an unknown one makes a new role. An image that is already a reference keeps its note unless " +
+      "you give one; under another role it moves to this one, at its end. `note` is a short one-line note for " +
+      "these images. 1 to 12 image assets.",
     params: {
       character: CHARACTER_PARAM,
       role: {
@@ -1130,7 +1139,7 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
     label: OPERATION_LABELS.get,
     description:
       "Read one character in full: the whole profile, the portrait, the prompt tags ready to paste, and the " +
-      "reference images by role with asset IDs, file names and notes. The profile's prose is for you to read; only " +
+      "reference images by role with asset IDs, file names and notes (at most 30 per role; `more` counts the rest). The profile's prose is for you to read; only " +
       "the tags go into prompts as they are. Leave `character` out when the project has one character.",
     params: { character: CHARACTER_PARAM },
     inputs: {},

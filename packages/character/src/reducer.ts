@@ -1,6 +1,6 @@
 /**
  * The reducer of the character component: it turns the done records of the `char.*` operations into the `char` state
- * slice (a project's characters and the reference roles). The rules are in `docs/PLAN_2-3e.md` ("데이터").
+ * slice (a project's characters and the reference roles). The rules are in `docs/archive/PLAN_2-3e.md` ("데이터").
  *
  * The reducer is pure and never throws. The `report` of a record is outside data to it: a record whose report does not
  * parse is skipped. The operations resolve every name to an ID before they write the report, so the reducer never
@@ -12,7 +12,7 @@
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { z as zod } from "zod";
 import type { AssetId, ProjectId, ProjectRecord, Reducer, RecordId } from "@cs/project/types";
-import { ellipsize } from "./fields.ts";
+import { ellipsize, nameKey } from "./fields.ts";
 import { DEFAULT_ROLES } from "./strings.ts";
 import {
   CHAR_LIMITS,
@@ -199,11 +199,42 @@ function itemOf(parsed: zod.infer<typeof itemSchema>, record: ProjectRecord): Ch
 function reduceMade(slice: CharSlice, record: ProjectRecord): CharSlice {
   const report = madeSchema.safeParse(record.report);
   if (!report.success) return slice;
-  return put(
-    slice,
-    itemOf(report.data.character, record),
-    withRoles(slice.roles, report.data.new_roles),
+  const made = itemOf(report.data.character, record);
+  made.name = freeName(slice, made.name, made.id);
+  return put(slice, made, withRoles(slice.roles, report.data.new_roles));
+}
+
+/**
+ * @param slice - the slice.
+ * @param name - a name.
+ * @param except - a character that does not count (the one being named).
+ * @returns whether another character holds the name (`nameKey`).
+ */
+function nameHeld(slice: CharSlice, name: string, except: string): boolean {
+  const key = nameKey(name);
+  return Object.values(slice.items).some(
+    (other) => other.id !== except && nameKey(other.name) === key,
   );
+}
+
+/**
+ * The reducer is the arbiter of unique names: two calls whose checks both passed can both finish, and the later one
+ * gets a free name here, the same on every replay.
+ * @param slice - the slice before.
+ * @param name - the name a made character asks for.
+ * @param id - the made character's ID.
+ * @returns the name when no other character holds it, else the name and ` (2)`, ` (3)`, … (the name cut so the result
+ *   stays within `CHAR_LIMITS.nameChars`, never inside a surrogate pair).
+ */
+function freeName(slice: CharSlice, name: string, id: string): string {
+  if (!nameHeld(slice, name, id)) return name;
+  for (let n = 2; ; n++) {
+    const suffix = ` (${String(n)})`;
+    const room = Math.max(0, CHAR_LIMITS.nameChars - suffix.length);
+    const base = Array.from(name).slice(0, room).join("").trimEnd();
+    const candidate = `${base}${suffix}`;
+    if (!nameHeld(slice, candidate, id)) return candidate;
+  }
 }
 
 /**
@@ -218,7 +249,10 @@ function reduceUpdate(slice: CharSlice, record: ProjectRecord): CharSlice {
   if (item === undefined) return slice;
   const next: CharacterItem = { ...item, updated_at: record.created_at };
   const { changed } = report.data;
-  if (changed.name !== undefined) next.name = changed.name;
+  // A name another character holds meanwhile is left as it was; the other fields apply.
+  if (changed.name !== undefined && !nameHeld(slice, changed.name, item.id)) {
+    next.name = changed.name;
+  }
   if (changed.summary !== undefined) next.summary = changed.summary;
   if (changed.appearance !== undefined) next.appearance = changed.appearance;
   if (changed.personality !== undefined) next.personality = changed.personality;
@@ -251,7 +285,8 @@ function reduceDelete(slice: CharSlice, record: ProjectRecord): CharSlice {
 
 /**
  * Added images are appended, then the moved ones (each moved image leaves its place first); kept images stay where
- * they are. The call's note goes onto the added and moved images, and onto the kept ones only when it is not empty.
+ * they are. The call's note goes onto the added images; a moved or kept image (already a reference) keeps its note
+ * unless the call's note is not empty.
  * @param slice - the slice before.
  * @param record - a done `char.add_references` record.
  * @returns the slice after.
@@ -264,6 +299,8 @@ function reduceAddReferences(slice: CharSlice, record: ProjectRecord): CharSlice
   const { role, note, added, moved, kept } = report.data;
   const moving = new Set(moved);
   const keeping = new Set(kept);
+  const oldNotes = new Map<string, string>();
+  for (const reference of item.references) oldNotes.set(reference.asset, reference.note);
   const references: CharacterReference[] = [];
   for (const reference of item.references) {
     if (moving.has(reference.asset)) continue;
@@ -277,7 +314,9 @@ function reduceAddReferences(slice: CharSlice, record: ProjectRecord): CharSlice
   for (const asset of [...added, ...moved]) {
     if (have.has(asset)) continue;
     have.add(asset);
-    references.push({ asset: brandString<AssetId>(asset), role, note });
+    // An image that was already a reference keeps its note unless the call gave one.
+    const own = moving.has(asset) && note === "" ? (oldNotes.get(asset) ?? "") : note;
+    references.push({ asset: brandString<AssetId>(asset), role, note: own });
   }
   const roles =
     report.data.new_role === null ? slice.roles : withRoles(slice.roles, [report.data.new_role]);

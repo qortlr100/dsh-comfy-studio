@@ -3,7 +3,7 @@
  * images by role) and what its operations report.
  *
  * This file is the client face `@cs/character/types`: it imports no host module, so a browser half can read it. The
- * design is `docs/PLAN_2-3e.md`.
+ * design is `docs/archive/PLAN_2-3e.md`.
  *
  * @module @cs/character/types
  */
@@ -53,6 +53,8 @@ export const CHAR_LIMITS = {
   summaryLineChars: 120,
   /** The most characters `char.list` answers. */
   listItems: 100,
+  /** The most images of one role `char.get` lists; the rest is counted. */
+  getImagesPerRole: 30,
 } as const;
 
 /** The text fields of a profile; an empty string means the field is not filled in. */
@@ -207,5 +209,12 @@ export interface CharGetReport {
   /** The positive and negative tags joined with `, `, ready for a prompt. */
   prompt: { positive: string; negative: string };
   /** The references by role, in the order of the project's roles; roles the project no longer has come last. */
-  references: Array<{ role: string; label: string; images: CharReferenceEntry[] }>;
+  references: Array<{
+    role: string;
+    label: string;
+    /** At most `CHAR_LIMITS.getImagesPerRole` images of the role. */
+    images: CharReferenceEntry[];
+    /** How many more images the role has that are not listed; absent when all are listed. */
+    more?: number;
+  }>;
 }

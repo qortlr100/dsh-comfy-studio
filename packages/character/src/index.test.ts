@@ -186,7 +186,7 @@ describe("CsCharacter", () => {
       await f.decide(proposal.id, "accept").catch((caught: unknown) => caught),
       Error,
     );
-    expect(error.message).toContain("Read the character again and propose again");
+    expect(error.message).toContain("so accepting it would change nothing. Reject it");
     expect(f.csProject.getState(f.project).components.proj.proposals[proposal.id]?.status).toBe(
       "pending",
     );

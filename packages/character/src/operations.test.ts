@@ -175,6 +175,29 @@ describe("char.create", () => {
     expect(f.count()).toBe(before);
   });
 
+  it("treats a decomposed name as the composed one: create refuses it and a lookup finds either", async () => {
+    const f = await mount();
+    const id = await f.make("하나");
+    const decomposed = "하나".normalize("NFD");
+    expect(decomposed).not.toBe("하나");
+    expect(await refusal(f.run(CHAR_OPERATIONS.create, { name: decomposed }))).toMatchObject({
+      code: "invalid_params",
+      message: expect.stringContaining("already has"),
+    });
+    const result = await f.run(CHAR_OPERATIONS.get, { character: decomposed });
+    expect(f.report<{ character: { id: string } }>(result).character.id).toBe(id);
+  });
+
+  it("refuses NEL, vertical tab and form feed in a name like any line break", async () => {
+    const f = await mount();
+    for (const mark of ["\u0085", "\u000B", "\u000C"]) {
+      expect(await refusal(f.run(CHAR_OPERATIONS.create, { name: `a${mark}b` }))).toMatchObject({
+        code: "invalid_params",
+        message: expect.stringContaining("one line"),
+      });
+    }
+  });
+
   it("refuses the 201st character", async () => {
     const f = await mount();
     for (let index = 0; index < CHAR_LIMITS.characters; index += 1)
@@ -321,9 +344,17 @@ describe("proposals of char.update", () => {
     expect(params).toEqual({
       character: id,
       changes: { appearance: "short", notes: "n" },
-      base: { appearance: "tall", notes: "", portrait },
+      // A text-only call does not record the portrait.
+      base: { appearance: "tall", notes: "" },
     });
-    // The same call folds into the pending proposal.
+    // The same call folds into the pending proposal, also after an unrelated portrait change.
+    const [other] = images(f, 1);
+    await f.run(
+      CHAR_OPERATIONS.update,
+      { character: id },
+      { inputs: { portrait: [f.defined(other)] } },
+    );
+    expect(portrait).not.toBe(f.item(id).portrait);
     const again = await f.propose(CHAR_OPERATIONS.update, {
       character: "Hana",
       changes: { appearance: "short", prompt_tags: ["a"], summary: "s", notes: "n" },
@@ -411,9 +442,46 @@ describe("proposals of char.update", () => {
     const count = f.count();
     expect(await refusal(f.run(CHAR_OPERATIONS.update, proposed, { inputs }))).toMatchObject({
       code: "invalid_params",
-      message: expect.stringContaining("Read the character again and propose again"),
+      message: expect.stringContaining(
+        "Every field of this proposal has changed since it was made, so accepting it would change nothing. Reject it; the agent can read the character again and propose again.",
+      ),
     });
     expect(f.count()).toBe(count);
+  });
+
+  it("records the portrait in `base` for `clear_portrait` too, and a proposal without it is not conditioned on it", async () => {
+    const f = await mount();
+    const [first, second] = images(f, 2);
+    const id = await f.make(
+      "Hana",
+      { appearance: "tall" },
+      { inputs: { portrait: [f.defined(first)] } },
+    );
+    const clearing = await f.propose(CHAR_OPERATIONS.update, {
+      character: id,
+      clear_portrait: true,
+    });
+    expect(standIn<Record<string, unknown>>(clearing.params["params"])["base"]).toEqual({
+      portrait: first,
+    });
+    const textOnly = await f.propose(CHAR_OPERATIONS.update, {
+      character: id,
+      changes: { appearance: "short" },
+    });
+    // The portrait changes meanwhile; the text-only proposal does not mind.
+    await f.run(
+      CHAR_OPERATIONS.update,
+      { character: id },
+      { inputs: { portrait: [f.defined(second)] } },
+    );
+    const accepted = await f.run(
+      CHAR_OPERATIONS.update,
+      standIn<Record<string, unknown>>(textOnly.params["params"]),
+    );
+    expect(f.report<CharUpdateReport>(accepted)).toMatchObject({
+      changed: { appearance: "short" },
+      skipped: [],
+    });
   });
 
   it("refuses when the new name was taken in the meantime", async () => {

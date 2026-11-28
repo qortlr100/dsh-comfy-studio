@@ -498,7 +498,7 @@ export class Runner {
       let params = request.params;
       if (spec.proposed !== undefined) {
         // What the operation adds is what an accepted proposal runs with, so it passes the same checks.
-        params = spec.proposed(request.params, state);
+        params = spec.proposed(request.params, state, request.inputs);
         await this.refuse(spec, { ...request, params }, state, scheduled);
       }
       const inputs = request.inputs.map(({ role, ref }) => ({ role, ref }));

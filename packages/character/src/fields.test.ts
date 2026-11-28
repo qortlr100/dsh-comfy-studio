@@ -29,6 +29,34 @@ function refusal(call: () => unknown): { code: string; message: string } {
   throw new Error("Expected the call to be refused.");
 }
 
+describe("Unicode form and line breaks", () => {
+  const composed = "하나";
+  const decomposed = composed.normalize("NFD");
+
+  it("makes a decomposed text the composed one before every check and comparison", () => {
+    expect(decomposed).not.toBe(composed);
+    expect(cleanName(decomposed)).toBe(composed);
+    expect(nameKey(decomposed)).toBe(nameKey(composed));
+    expect(cleanTextField("appearance", decomposed)).toBe(composed);
+    expect(cleanTags("prompt_tags", [decomposed, composed])).toEqual([composed]);
+    expect(cleanNote(decomposed)).toBe(composed);
+    expect(cleanRoleLabel(decomposed)).toBe(composed);
+    expect(cleanRoleKey(decomposed)).toBe(cleanRoleKey(composed));
+    expect(cleanRoleKey(decomposed)).toBe(composed);
+  });
+
+  it("refuses NEL, vertical tab and form feed wherever one line is required", () => {
+    for (const mark of ["\u0085", "\u000B", "\u000C"]) {
+      const text = `a${mark}b`;
+      expect(refusal(() => cleanName(text)).message).toContain("one line");
+      expect(refusal(() => cleanTextField("summary", text)).message).toContain("one line");
+      expect(refusal(() => cleanTags("prompt_tags", [text])).message).toContain("line break");
+      expect(refusal(() => cleanNote(text)).message).toContain("one line");
+      expect(refusal(() => cleanRoleLabel(text)).message).toContain("one non-empty line");
+    }
+  });
+});
+
 describe("names", () => {
   it("trims, and refuses an empty name, a line break and a long name", () => {
     expect(cleanName("  Hana  ")).toBe("Hana");

@@ -1,7 +1,7 @@
 /**
  * Cleaning and checking of what a call gives for a character: names, text fields, tag lists, notes and role keys. The
  * functions are pure; a value that breaks a rule is refused with a `ProjectError` (`invalid_params`) whose message says
- * which field and what the rule is. The rules are in `docs/PLAN_2-3e.md` ("데이터").
+ * which field and what the rule is. The rules are in `docs/archive/PLAN_2-3e.md` ("데이터").
  *
  * @module @cs/character/fields
  */
@@ -25,8 +25,17 @@ const TEXT_LIMITS: Record<CharTextField, number> = {
   notes: CHAR_LIMITS.notesChars,
 };
 
-/** A line break of any kind. */
-const LINE_BREAK = /[\r\n\u{2028}\u{2029}]/u;
+/** A line break of any kind: CR, LF, VT, FF, NEL, and the Unicode line and paragraph separators. */
+const LINE_BREAK = /[\r\n\v\f\u{0085}\u{2028}\u{2029}]/u;
+
+/**
+ * @param text - a text.
+ * @returns the text in Unicode normal form C, so a name typed in decomposed form (a macOS file name) equals the
+ *   composed one. Every check and comparison of this module works on the normalised text.
+ */
+export function nfc(text: string): string {
+  return text.normalize("NFC");
+}
 
 /**
  * @param text - a text.
@@ -63,11 +72,11 @@ function checkLength(field: string, text: string, max: number): void {
 
 /**
  * @param name - a name as a caller gave it.
- * @returns the name trimmed.
+ * @returns the name in normal form C, trimmed.
  * @throws ProjectError `invalid_params` when it is empty after trimming, has a line break, or is too long.
  */
 export function cleanName(name: string): string {
-  const clean = name.trim();
+  const clean = nfc(name).trim();
   if (clean === "") throw new ProjectError("invalid_params", "The name is empty.");
   if (LINE_BREAK.test(clean)) {
     throw new ProjectError("invalid_params", "The name must be one line.");
@@ -78,20 +87,20 @@ export function cleanName(name: string): string {
 
 /**
  * @param name - a character's name.
- * @returns the key names are compared by: trimmed and lower-cased.
+ * @returns the key names are compared by: normal form C, trimmed and lower-cased.
  */
 export function nameKey(name: string): string {
-  return name.trim().toLowerCase();
+  return nfc(name).trim().toLowerCase();
 }
 
 /**
  * @param field - a text field of a profile.
  * @param value - the text as a caller gave it.
- * @returns the text trimmed; empty means the field is not filled in.
+ * @returns the text in normal form C, trimmed; empty means the field is not filled in.
  * @throws ProjectError `invalid_params` when it is too long, or, for the summary, has a line break.
  */
 export function cleanTextField(field: CharTextField, value: string): string {
-  const clean = value.trim();
+  const clean = nfc(value).trim();
   if (field === "summary" && LINE_BREAK.test(clean)) {
     throw new ProjectError("invalid_params", "The summary must be one line.");
   }
@@ -102,15 +111,15 @@ export function cleanTextField(field: CharTextField, value: string): string {
 /**
  * @param field - a tag-list field of a profile.
  * @param values - the tags as a caller gave them.
- * @returns the tags in order: each trimmed, empty ones and repeats dropped (the first stays; the match is exact, so
- *   case is kept and counts).
+ * @returns the tags in order: each in normal form C and trimmed, empty ones and repeats dropped (the first stays; the
+ *   match is exact, so case is kept and counts).
  * @throws ProjectError `invalid_params` when a tag has a comma or a line break or is too long, or there are too many.
  */
 export function cleanTags(field: CharTagField, values: readonly string[]): string[] {
   const tags: string[] = [];
   const seen = new Set<string>();
   for (const value of values) {
-    const tag = value.trim();
+    const tag = nfc(value).trim();
     if (tag === "" || seen.has(tag)) continue;
     if (tag.includes(",") || LINE_BREAK.test(tag)) {
       throw new ProjectError(
@@ -133,11 +142,11 @@ export function cleanTags(field: CharTagField, values: readonly string[]): strin
 
 /**
  * @param value - a reference note as a caller gave it.
- * @returns the note trimmed; empty means none.
+ * @returns the note in normal form C, trimmed; empty means none.
  * @throws ProjectError `invalid_params` when it has a line break or is too long.
  */
 export function cleanNote(value: string): string {
-  const clean = value.trim();
+  const clean = nfc(value).trim();
   if (LINE_BREAK.test(clean)) {
     throw new ProjectError("invalid_params", "A note must be one line.");
   }
@@ -147,11 +156,12 @@ export function cleanNote(value: string): string {
 
 /**
  * @param text - a role's key or label as a caller gave it.
- * @returns the role key it stands for: lower case, runs of white space as `-`, only letters of any script, digits,
- *   `_` and `-` kept, no `-` at either end, at most `CHAR_LIMITS.roleKeyChars` characters. Empty when nothing is left.
+ * @returns the role key it stands for: normal form C, lower case, runs of white space as `-`, only letters of any
+ *   script, digits, `_` and `-` kept, no `-` at either end, at most `CHAR_LIMITS.roleKeyChars` characters. Empty when
+ *   nothing is left.
  */
 export function cleanRoleKey(text: string): string {
-  const dashed = text.trim().toLowerCase().replace(/\s+/gu, "-");
+  const dashed = nfc(text).trim().toLowerCase().replace(/\s+/gu, "-");
   const kept = dashed.replace(/[^\p{L}\p{M}\p{Nd}_-]/gu, "").replace(/^-+|-+$/gu, "");
   return Array.from(kept).slice(0, CHAR_LIMITS.roleKeyChars).join("").replace(/-+$/u, "");
 }
@@ -166,7 +176,7 @@ export function requireRoleKey(text: string): string {
   if (key === "") {
     throw new ProjectError(
       "invalid_params",
-      `${JSON.stringify(ellipsize(text.trim(), 40))} has no letter or digit to make a role key from.`,
+      `${JSON.stringify(ellipsize(nfc(text).trim(), 40))} has no letter or digit to make a role key from.`,
     );
   }
   return key;
@@ -174,11 +184,11 @@ export function requireRoleKey(text: string): string {
 
 /**
  * @param text - a role's label as a caller gave it.
- * @returns the label trimmed.
+ * @returns the label in normal form C, trimmed.
  * @throws ProjectError `invalid_params` when it is empty, has a line break, or is too long.
  */
 export function cleanRoleLabel(text: string): string {
-  const label = text.trim();
+  const label = nfc(text).trim();
   if (label === "" || LINE_BREAK.test(label)) {
     throw new ProjectError("invalid_params", "A role label must be one non-empty line.");
   }

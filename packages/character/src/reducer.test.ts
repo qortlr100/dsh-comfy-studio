@@ -200,6 +200,78 @@ describe("create and copy", () => {
   });
 });
 
+const named = (id: string, name: string, time: number): Spec => make(id, { name }, time);
+const nameOf = (slice: CharSlice, id: string): string | undefined => slice.items[rid(id)]?.name;
+const rename = (
+  id: string,
+  character: string,
+  changed: Record<string, unknown>,
+  time: number,
+): Spec => ({
+  id,
+  operation: CHAR_OPERATIONS.update,
+  time,
+  report: { character, changed, skipped: [] },
+});
+
+describe("unique names", () => {
+  it("stores a made character under a free name when another holds its name", () => {
+    const slice = reduce(named("r1", "Hana", 1), named("r2", "hana", 2), named("r3", "HANA", 3));
+    expect([nameOf(slice, "r1"), nameOf(slice, "r2"), nameOf(slice, "r3")]).toEqual([
+      "Hana",
+      "hana (2)",
+      "HANA (3)",
+    ]);
+  });
+
+  it("applies to a copy the same way", () => {
+    const slice = reduce(named("r1", "Hana", 1), {
+      id: "c1",
+      operation: CHAR_OPERATIONS.copy,
+      time: 2,
+      report: { character: item("c1", { name: "Hana" }), new_roles: [] },
+    });
+    expect(nameOf(slice, "c1")).toBe("Hana (2)");
+  });
+
+  it("keeps the result within the name limit, cutting no surrogate pair", () => {
+    const long = "b".repeat(CHAR_LIMITS.nameChars);
+    // The cut falls right after an emoji, a pair of two code units.
+    const emoji = `${"a".repeat(55)}😀xyz`;
+    const slice = reduce(
+      named("r1", long, 1),
+      named("r2", long, 2),
+      named("r3", emoji, 3),
+      named("r4", emoji, 4),
+    );
+    expect(nameOf(slice, "r2")).toBe(`${"b".repeat(56)} (2)`);
+    expect(Array.from(nameOf(slice, "r2") ?? "")).toHaveLength(60);
+    const fourth = nameOf(slice, "r4") ?? "";
+    expect(fourth).toBe(`${"a".repeat(55)}😀 (2)`);
+    expect(Array.from(fourth)).toHaveLength(CHAR_LIMITS.nameChars);
+    expect(fourth.isWellFormed()).toBe(true);
+  });
+
+  it("treats a decomposed name as the same name", () => {
+    const slice = reduce(named("r1", "하나", 1), named("r2", "하나".normalize("NFD"), 2));
+    expect(nameOf(slice, "r2")).toBe("하나".normalize("NFD") + " (2)");
+  });
+
+  it("leaves a name as it was when the new one is held, and applies the other fields", () => {
+    const slice = reduce(
+      named("r1", "Hana", 1),
+      named("r2", "Ren", 2),
+      rename("u1", "r2", { name: "HANA", notes: "n" }, 3),
+    );
+    expect(slice.items[rid("r2")]).toMatchObject({ name: "Ren", notes: "n", updated_at: at(3) });
+  });
+
+  it("applies a rename that only changes the case of the character's own name", () => {
+    const slice = reduce(named("r1", "Hana", 1), rename("u1", "r1", { name: "HANA" }, 2));
+    expect(nameOf(slice, "r1")).toBe("HANA");
+  });
+});
+
 describe("update", () => {
   it("sets the changed fields and the time, and nothing else", () => {
     const slice = reduce(make("r1", { appearance: "tall", prompt_tags: ["a"] }), {
@@ -298,7 +370,7 @@ describe("add_references", () => {
     expect(slice.items[rid("r1")]?.updated_at).toBe(at(5));
   });
 
-  it("moves an image to the end of the new role with the note of the call, and keeps the others where they are", () => {
+  it("moves an image to the end of the new role keeping its note, and keeps the others where they are", () => {
     const start = make("r1", {
       references: [ref("m", "bust", "old"), ref("k", "full", "kept note"), ref("z", "bust")],
     });
@@ -307,7 +379,16 @@ describe("add_references", () => {
       ref("k", "full", "kept note"),
       ref("z", "bust"),
       ref("n", "full", ""),
-      ref("m", "full", ""),
+      ref("m", "full", "old"),
+    ]);
+  });
+
+  it("gives a moved image the note of the call when the call gave one", () => {
+    const start = make("r1", { references: [ref("m", "bust", "old")] });
+    const slice = reduce(start, add({ moved: ["m"], added: ["n"], note: "new" }));
+    expect(slice.items[rid("r1")]?.references).toEqual([
+      ref("n", "full", "new"),
+      ref("m", "full", "new"),
     ]);
   });
 

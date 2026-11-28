@@ -1,7 +1,7 @@
 /**
  * The character feature component as the `csCharacter` Cordis service. It registers the `char` component with its
  * reducer and operations, and gives the components that read characters (the chat references, the views) `resolve`.
- * The design is `docs/PLAN_2-3e.md`.
+ * The design is `docs/archive/PLAN_2-3e.md`.
  *
  * @module @cs/character
  */

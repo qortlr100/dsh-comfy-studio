@@ -49,9 +49,13 @@ function sliceWith(...items: CharacterItem[]): CharSlice {
 }
 
 /** @returns a state with the slice, and the `asset` slice's marks when given. */
-function stateOf(slice: CharSlice, marks?: Record<string, unknown>): ProjectState {
+function stateOf(
+  slice: CharSlice,
+  marks?: Record<string, unknown>,
+  items: Record<string, unknown> = {},
+): ProjectState {
   return standIn<ProjectState>({
-    components: { char: slice, ...(marks === undefined ? {} : { asset: { marks } }) },
+    components: { char: slice, ...(marks === undefined ? {} : { asset: { items, marks } }) },
   });
 }
 
@@ -225,6 +229,45 @@ describe("char.get", () => {
       isMarkedDeleted(standIn<ProjectState>({ components: { asset: { marks: 5 } } }), aid("a")),
     ).toBe(false);
     expect(isMarkedDeleted(stateOf(slice, {}), aid("constructor"))).toBe(false);
+  });
+
+  it("does not call an asset deleted that is in the library again, whatever its old mark says", () => {
+    const marks = { a: { deleted_at: "2026-02-03T00:00:00.000Z" } };
+    expect(isMarkedDeleted(stateOf(slice, marks, {}), aid("a"))).toBe(true);
+    expect(isMarkedDeleted(stateOf(slice, marks, { a: { id: "a" } }), aid("a"))).toBe(false);
+    const report = getReport(stateOf(slice, marks, { a: {} }), undefined, store);
+    const full = report.references.find((group) => group.role === "full")?.images;
+    expect(full?.find((image) => image.asset === "a")?.deleted).toBe(false);
+  });
+
+  it("lists at most 30 images per role and says how many were left out", () => {
+    const many = sliceWith(
+      item("r1", {
+        name: "Hana",
+        references: Array.from({ length: 35 }, (_, index) => ({
+          asset: aid(`a${String(index)}`),
+          role: "full",
+          note: "",
+        })).concat([{ asset: aid("z"), role: "bust", note: "" }]),
+      }),
+    );
+    const report = getReport(stateOf(many), undefined, store);
+    const full = report.references.find((group) => group.role === "full");
+    expect(full?.images).toHaveLength(30);
+    expect(full?.images[0]?.asset).toBe("a0");
+    expect(full?.more).toBe(5);
+    const bust = report.references.find((group) => group.role === "bust");
+    expect(bust?.images).toHaveLength(1);
+    expect(bust).not.toHaveProperty("more");
+  });
+
+  it("finds a character by a name typed in either Unicode form", () => {
+    const composed = "하나";
+    const decomposed = composed.normalize("NFD");
+    expect(decomposed).not.toBe(composed);
+    const korean = sliceWith(item("r1", { name: composed }));
+    expect(findCharacter(korean, decomposed)?.id).toBe("r1");
+    expect(findCharacter(sliceWith(item("r2", { name: decomposed })), composed)?.id).toBe("r2");
   });
 
   it("refuses an unknown character", () => {

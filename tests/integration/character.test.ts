@@ -211,7 +211,7 @@ test("an agent proposes a character and a profile change; the accepted change sk
       params: {
         character: hana.id,
         changes: { summary: "A night courier", appearance: "long silver hair" },
-        base: { summary: "A courier", appearance: "short black hair", portrait: null },
+        base: { summary: "A courier", appearance: "short black hair" },
       },
     });
 

@@ -1,13 +1,13 @@
 /**
  * Finding a character and the answers of the read operations (`char.list`, `char.get`), as pure functions of the
- * project state. The report types are in `types.ts`; the design is `docs/PLAN_2-3e.md`.
+ * project state. The report types are in `types.ts`; the design is `docs/archive/PLAN_2-3e.md`.
  *
  * @module @cs/character/read
  */
 import { ProjectError } from "@cs/project";
 import type { AssetId, AssetStore, ProjectState } from "@cs/project/types";
 import { compareText, initialSlice, newestFirst } from "./reducer.ts";
-import { nameKey } from "./fields.ts";
+import { nameKey, nfc } from "./fields.ts";
 import {
   CHAR_LIMITS,
   type CharGetReport,
@@ -41,11 +41,15 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * generation reads review states): this package does not depend on the asset component.
  * @param state - a project's state.
  * @param asset - an asset.
- * @returns true when the library has a deletion mark for the asset; false when it has none or is not loaded.
+ * @returns true when the asset is not in the library's `items` and the library has a deletion mark for it; false when
+ *   it has none or is not loaded. The asset reducer keeps the mark when the same content comes back as an output, and
+ *   then the asset is in `items` again and is live.
  */
 export function isMarkedDeleted(state: ProjectState, asset: AssetId): boolean {
   const slice: unknown = Reflect.get(state.components, "asset");
   if (!isObject(slice) || !isObject(slice["marks"])) return false;
+  const items = slice["items"];
+  if (isObject(items) && Object.hasOwn(items, asset)) return false;
   const marks = slice["marks"];
   if (!Object.hasOwn(marks, asset)) return false;
   const mark = marks[asset];
@@ -120,13 +124,13 @@ export function requireCharacter(
  *   first and then by name, at most `CHAR_LIMITS.listItems`.
  */
 export function listReport(slice: CharSlice, query?: string): CharListReport {
-  const words = (query ?? "")
+  const words = nfc(query ?? "")
     .toLowerCase()
     .split(/\s+/u)
     .filter((word) => word !== "");
   const matching = Object.values(slice.items)
     .filter((item) => {
-      const text = `${item.name}\n${item.summary}`.toLowerCase();
+      const text = nfc(`${item.name}\n${item.summary}`).toLowerCase();
       return words.every((word) => text.includes(word));
     })
     .toSorted(
@@ -176,22 +180,30 @@ export function getReport(
     note: reference.note,
     deleted: isMarkedDeleted(state, reference.asset),
   });
+  const groupOf = (role: string, label: string): CharGetReport["references"][number] | null => {
+    const all = references.filter((reference) => reference.role === role);
+    if (all.length === 0) return null;
+    const left = all.length - CHAR_LIMITS.getImagesPerRole;
+    return {
+      role,
+      label,
+      images: all.slice(0, CHAR_LIMITS.getImagesPerRole).map(entryOf),
+      ...(left > 0 ? { more: left } : {}),
+    };
+  };
   const groups: CharGetReport["references"] = [];
   const known = new Set<string>();
   for (const role of slice.roles) {
     known.add(role.key);
-    const images = references.filter((reference) => reference.role === role.key).map(entryOf);
-    if (images.length > 0) groups.push({ role: role.key, label: role.label, images });
+    const group = groupOf(role.key, role.label);
+    if (group !== null) groups.push(group);
   }
   const orphans = [
     ...new Set(references.map((reference) => reference.role).filter((key) => !known.has(key))),
   ].toSorted(compareText);
   for (const key of orphans) {
-    groups.push({
-      role: key,
-      label: key,
-      images: references.filter((reference) => reference.role === key).map(entryOf),
-    });
+    const group = groupOf(key, key);
+    if (group !== null) groups.push(group);
   }
   return {
     character: {

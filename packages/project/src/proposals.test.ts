@@ -150,9 +150,9 @@ describe("agent calls", () => {
   it("stores the params the operation's `proposed` returns, checked like the call's own", async () => {
     const fixture = await start({
       params: { name: { type: "string", required: true }, base: { type: "string" } },
-      proposed: (params, state) => ({
+      proposed: (params, state, inputs) => ({
         ...params,
-        base: `seen at ${String(state.components.proj.records.length)} records`,
+        base: `seen at ${String(state.components.proj.records.length)} records with ${inputs.map((input) => input.role).join()}`,
       }),
     });
     const { m } = fixture;
@@ -161,7 +161,7 @@ describe("agent calls", () => {
     const record = await m.runner.propose(proposal(fixture));
     expect(record.params["params"]).toEqual({
       name: "knife",
-      base: `seen at ${String(count)} records`,
+      base: `seen at ${String(count)} records with reference`,
     });
     // The same call again folds into the pending proposal: what is compared is what is stored.
     expect((await m.runner.propose(proposal(fixture))).id).toBe(record.id);
