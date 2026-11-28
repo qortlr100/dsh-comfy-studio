@@ -281,14 +281,15 @@ describe("doc.update", () => {
   it("refuses a result longer than a document may be", async () => {
     const f = await mount();
     const id = await f.make("Plan.md", `${"x".repeat(DOC_LIMITS.callChars - 3)}END`);
-    const filler = "y".repeat(DOC_LIMITS.callChars - 3);
+    // A call counts `old_text` and `new_text` together: 3 + filler + 3.
+    const filler = "y".repeat(DOC_LIMITS.callChars - 6);
     let length = DOC_LIMITS.callChars;
-    while (length + DOC_LIMITS.callChars <= DOC_LIMITS.contentChars) {
+    while (length + filler.length <= DOC_LIMITS.contentChars) {
       await f.run(DOC_OPERATIONS.update, {
         doc: id,
         edits: [{ old_text: "END", new_text: `${filler}END` }],
       });
-      length += DOC_LIMITS.callChars - 3;
+      length += filler.length;
     }
     const text = f.textOf(id);
     expect(text.length).toBeLessThanOrEqual(DOC_LIMITS.contentChars);
@@ -559,7 +560,7 @@ describe("doc.add_link", () => {
     expect(f.item(plain.id)).toMatchObject({
       kind: "link",
       name: "example.com/a/b",
-      url: "https://Example.com/a/b?q=1",
+      url: "https://example.com/a/b?q=1",
       content: null,
       chars: 0,
       versions: [],

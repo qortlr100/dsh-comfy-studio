@@ -4,7 +4,9 @@
  * asset store (not an output of a record, so it never enters the asset library), and every change is an operation whose
  * report the reducer applies. Each `precondition` does every check and refuses before a record is written; `execute`
  * does the same checks again on the state the record is written against, so that a text the user changed in between is
- * the text the edits apply to.
+ * the text the edits apply to. That state is the state at the record's parent, which does not hold a parent that is
+ * still running; so what a report says it replaced is only a hint. The reducer decides what is replaced from the
+ * slice it applies the report to, and keeps the text of every change in the versions.
  *
  * @module @cs/document/operations
  */
@@ -24,11 +26,11 @@ import { listReport, readReport, requireDocument, sliceOf } from "./read.ts";
 import type { DocNamedReport } from "./reducer.ts";
 import { OPERATION_LABELS } from "./strings.ts";
 import {
+  readBlobText,
   checkCallLength,
   checkContentLength,
   checkUrl,
   cleanName,
-  decodeBlob,
   decodeFile,
   defaultLinkTitle,
   encodeText,
@@ -66,7 +68,11 @@ const updateParams = zod.object({
 });
 const addLinkParams = zod.object({ url: zod.string(), title: zod.string().optional() });
 const docParams = zod.object({ doc: zod.string() });
-const restoreParams = zod.object({ doc: zod.string(), version: zod.number().int().nonnegative() });
+const restoreParams = zod.object({
+  doc: zod.string(),
+  version: zod.number().int().nonnegative().optional(),
+  record: zod.string().optional(),
+});
 const importParams = zod.object({ name: zod.string().optional() });
 const listParams = zod.object({ query: zod.string().max(100).optional() });
 const readParams = zod.object({
@@ -148,7 +154,22 @@ function requireRoom(state: ProjectState): void {
  * @throws ProjectError `unknown_asset` when the store lost the blob.
  */
 function textOf(item: DocItem, deps: OperationDeps): string | null {
-  return item.content === null ? null : decodeBlob(deps.assets().read(item.content));
+  if (item.content === null) return null;
+  const { content } = item;
+  const text = readBlobText(() => deps.assets().read(content));
+  if (text === null) throw missingText(item);
+  return text;
+}
+
+/**
+ * @param item - a document.
+ * @returns the refusal for a text the asset store cannot give.
+ */
+function missingText(item: DocItem): ProjectError {
+  return new ProjectError(
+    "unknown_asset",
+    `The text of document '${item.name}' is missing from the asset store.`,
+  );
 }
 
 /**
@@ -208,12 +229,19 @@ function planUpdate(
   }
   let text: string | null = null;
   let edits: number | null = null;
+  // The current text; stays null when the change is a whole new `content` and the old blob cannot be read: then the
+  // document can still be repaired, and "nothing would change" is not checked.
+  let current: string | null = null;
   if (params.content !== undefined) {
     checkCallLength(params.content.length);
     text = wellFormed(params.content);
+    const { content } = item;
+    current = content === null ? "" : readBlobText(() => deps.assets().read(content));
   } else if (params.edits !== undefined) {
-    checkCallLength(params.edits.reduce((sum, edit) => sum + edit.new_text.length, 0));
-    const current = textOf(item, deps) ?? "";
+    checkCallLength(
+      params.edits.reduce((sum, edit) => sum + edit.old_text.length + edit.new_text.length, 0),
+    );
+    current = textOf(item, deps) ?? "";
     try {
       text = wellFormed(applyTextEdits(current, params.edits));
     } catch (error) {
@@ -224,7 +252,7 @@ function planUpdate(
   }
   if (text !== null) {
     checkContentLength(text, "invalid_params");
-    if (text === (textOf(item, deps) ?? "")) text = null;
+    if (current !== null && text === current) text = null;
   }
   if (text === null && name === item.name) {
     throw new ProjectError("invalid_params", "Nothing would change.");
@@ -341,8 +369,9 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
       "Change a document: rename it with `name`, replace its whole text with `content`, or change passages with " +
       "`edits` (give one of the two). Prefer `edits`: each `old_text` is copied exactly from cs_doc_read and must " +
       "occur exactly once in the text as it is now; all apply or none does. The change is saved at once and the " +
-      "replaced text stays as a version the user can bring back. A link can only be renamed. One call carries at " +
-      "most 100000 characters of new text.",
+      "replaced text stays as a version the user can bring back (the newest 20 are kept). A link can only be " +
+      "renamed. One call carries at most 100000 characters of text: `content`, or the `old_text` and `new_text` of " +
+      "all edits together.",
     params: {
       doc: DOC_PARAM,
       name: { type: "string", description: "The new name, one line, at most 200 characters." },
@@ -452,7 +481,7 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
     label: OPERATION_LABELS.delete,
     description:
       "Propose deleting a document. Your call writes a proposal and nothing is deleted until the user accepts it. " +
-      "Undo brings the document back.",
+      "The user decides; until then the document and its versions are not affected.",
     params: { doc: DOC_PARAM },
     inputs: {},
     outputs: [],
@@ -489,21 +518,35 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
     params: zod.infer<typeof restoreParams>,
     state: ProjectState,
   ): { item: DocItem; version: DocVersion } => {
+    if ((params.version === undefined) === (params.record === undefined)) {
+      throw new ProjectError("invalid_params", "Give exactly one of `record` and `version`.");
+    }
     const item = requireDocument(sliceOf(state), params.doc);
-    const version = item.versions[params.version];
+    const version =
+      params.record === undefined
+        ? item.versions[params.version ?? -1]
+        : item.versions.find((candidate) => candidate.record === params.record);
     if (version === undefined) {
+      const known = `${JSON.stringify(item.name)} has ${String(item.versions.length)} earlier versions`;
       throw new ProjectError(
         "invalid_params",
         item.versions.length === 0
           ? `${JSON.stringify(item.name)} has no earlier versions.`
-          : `${JSON.stringify(item.name)} has ${String(item.versions.length)} earlier versions, numbered from 0 (the newest) to ${String(item.versions.length - 1)}.`,
+          : params.record === undefined
+            ? `${known}, numbered from 0 (the newest) to ${String(item.versions.length - 1)}.`
+            : `${known}, and none came from record ${JSON.stringify(params.record)}. Read the document's versions again.`,
       );
     }
     if (version.content === item.content && version.name === item.name) {
       throw new ProjectError("invalid_params", "The document already has this name and text.");
     }
-    if (!deps.assets().has(version.content)) {
-      throw new ProjectError("unknown_asset", `Unknown asset ${String(version.content)}.`);
+    // Try the read: the store's `has` only consults its index, and a lost object file would fail the restore later.
+    const bytes = version.content;
+    if (readBlobText(() => deps.assets().read(bytes)) === null) {
+      throw new ProjectError(
+        "unknown_asset",
+        `The text of that version of document '${item.name}' is missing from the asset store.`,
+      );
     }
     return { item, version };
   };
@@ -514,13 +557,17 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
     label: OPERATION_LABELS.restore,
     description:
       "Bring back an earlier version of a document: its name and text. Only the user does this, in the app; agents " +
-      "have no tool for it. Version 0 is the newest. What it replaces becomes the newest version.",
+      "have no tool for it. Name the version by `record`, which stays the same when other changes land; `version` " +
+      "(0 is the newest) moves with them. Give exactly one. What it replaces becomes the newest version.",
     params: {
       doc: DOC_PARAM,
+      record: {
+        type: "string",
+        description: "The ID of the record that replaced the version (its `record`). Prefer this.",
+      },
       version: {
         type: "integer",
-        required: true,
-        description: "The version's number: 0 is the newest.",
+        description: "The version's number: 0 is the newest. It moves when a change lands.",
       },
     },
     inputs: {},

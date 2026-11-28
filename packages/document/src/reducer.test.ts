@@ -6,6 +6,7 @@ import { brandString } from "@deepseek-ai/dsh-brand";
 import { describe, expect, it } from "vitest";
 import type { AssetId, ProjectRecord, ProjectState, RecordId, SessionId } from "@cs/project/types";
 import { standIn } from "@cs/project/testing/support";
+import { listReport } from "./read.ts";
 import { docReducer, emptySlice } from "./reducer.ts";
 import { DOC_LIMITS, DOC_OPERATIONS, type DocSlice, type DocVersion } from "./types.ts";
 
@@ -91,6 +92,14 @@ function changed(content: string, replaced: DocVersion): Record<string, unknown>
   return { document: "r1", name: "Plan", content, chars: 4, replaced };
 }
 
+/** @returns a document with the text `T0`, and the update A (T0 to T1), which was still running when B began. */
+function afterA(): DocSlice {
+  return run(
+    record("r1", DOC_OPERATIONS.create, 1, made("Plan", "T0")),
+    record("rA", DOC_OPERATIONS.update, 2, changed("T1", version("T0", "Plan", "rA", 2))),
+  );
+}
+
 /** @returns the agent summary of a slice. */
 function summary(slice: DocSlice) {
   return docReducer.agentSummary?.(
@@ -154,7 +163,101 @@ describe("changing documents", () => {
     const item = slice.items["r1"];
     expect(item).toMatchObject({ content: "b3", chars: 4, updated_at: at(3) });
     expect(item?.versions.map((entry) => entry.content)).toEqual(["b2", "b1"]);
-    expect(item?.versions[0]).toEqual(version("b2", "Plan", "r3", 3));
+    // The version is the item as the slice had it (r2 set 4 characters); the report only stamps who and when.
+    expect(item?.versions[0]).toEqual({ ...version("b2", "Plan", "r3", 3), chars: 4 });
+  });
+
+  describe("when changes of one document overlap", () => {
+    it("keeps the text of A in the versions when B was computed against the text before A", () => {
+      const slice = docReducer.reduce(
+        afterA(),
+        record("rB", DOC_OPERATIONS.update, 3, {
+          ...changed("TB", version("T0", "Plan", "rB", 3)),
+          chars: 9,
+        }),
+      );
+      const item = slice?.items["r1"];
+      expect(item).toMatchObject({ content: "TB", chars: 9, name: "Plan", updated_at: at(3) });
+      expect(item?.versions.map((entry) => entry.content)).toEqual(["T1", "T0"]);
+      expect(item?.versions[0]).toMatchObject({ chars: 4, record: "rB", created_at: at(3) });
+    });
+
+    it("keeps the text of A when B only renames and was computed against the text before A", () => {
+      const slice = docReducer.reduce(afterA(), {
+        ...record("rB", DOC_OPERATIONS.update, 3, {
+          document: "r1",
+          name: "Renamed",
+          content: "T0",
+          chars: 3,
+          replaced: version("T0", "Plan", "rB", 3),
+        }),
+      });
+      const item = slice?.items["r1"];
+      expect(item).toMatchObject({ content: "T1", chars: 4, name: "Renamed" });
+      expect(item?.versions.map((entry) => [entry.content, entry.name])).toEqual([
+        ["T1", "Plan"],
+        ["T0", "Plan"],
+      ]);
+    });
+
+    it("does the same for a restore computed before A landed", () => {
+      // The restore saw T0 as current and brings back the name and text of an older version "V".
+      const slice = docReducer.reduce(
+        run(
+          record("r1", DOC_OPERATIONS.create, 1, made("Plan", "V")),
+          record("rA", DOC_OPERATIONS.update, 2, changed("T0", version("V", "Plan", "rA", 2))),
+          record("rB", DOC_OPERATIONS.update, 3, changed("T1", version("T0", "Plan", "rB", 3))),
+        ),
+        record("rR", DOC_OPERATIONS.restore, 4, {
+          document: "r1",
+          name: "Plan",
+          content: "V",
+          chars: 3,
+          replaced: version("T0", "Plan", "rR", 4),
+        }),
+      );
+      const item = slice?.items["r1"];
+      expect(item).toMatchObject({ content: "V" });
+      expect(item?.versions.map((entry) => entry.content)).toEqual(["T1", "T0", "V"]);
+    });
+
+    it("does the same for a restore of a name only racing an update", () => {
+      const slice = docReducer.reduce(afterA(), {
+        ...record("rR", DOC_OPERATIONS.restore, 3, {
+          document: "r1",
+          name: "Old name",
+          content: "T0",
+          chars: 3,
+          replaced: version("T0", "Plan", "rR", 3),
+        }),
+      });
+      const item = slice?.items["r1"];
+      expect(item).toMatchObject({ content: "T1", name: "Old name" });
+      expect(item?.versions.map((entry) => entry.content)).toEqual(["T1", "T0"]);
+    });
+
+    it("leaves the slice as it is when the change leaves the name and text unchanged", () => {
+      const before = afterA();
+      const after = docReducer.reduce(
+        before,
+        record("rB", DOC_OPERATIONS.update, 3, changed("T1", version("T0", "Plan", "rB", 3))),
+      );
+      expect(after).toBe(before);
+    });
+  });
+
+  it("lists and summarises more documents than a project may have", () => {
+    const records = Array.from({ length: DOC_LIMITS.documents + 1 }, (_, index) =>
+      record(`r${String(index)}`, DOC_OPERATIONS.create, index, made(`D${String(index)}`, "b")),
+    );
+    const slice = run(...records);
+    expect(Object.keys(slice.items)).toHaveLength(DOC_LIMITS.documents + 1);
+    const list = listReport(slice);
+    expect(list.documents).toHaveLength(DOC_LIMITS.listItems);
+    expect(list.more).toBe(DOC_LIMITS.documents + 1 - DOC_LIMITS.listItems);
+    expect(summary(slice)).toMatchObject({
+      documents_more: DOC_LIMITS.documents + 1 - DOC_LIMITS.summaryItems,
+    });
   });
 
   it("keeps the newest twenty versions", () => {

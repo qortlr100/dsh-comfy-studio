@@ -10,16 +10,26 @@ import { DOC_LIMITS, type DocKind } from "./types.ts";
 /** A line break: CR, LF, or a Unicode line or paragraph separator. */
 const LINE_BREAK = /[\r\n]|\p{Zl}|\p{Zp}/u;
 
+/** Control characters (C0 and C1) and the Unicode bidirectional controls, which can disguise what a text says. */
+const HIDDEN_CONTROL = /[\p{Cc}\p{Bidi_Control}]/u;
+
 /**
  * @param name - a name a call gave.
  * @returns the name, trimmed.
- * @throws ProjectError `invalid_params` when it is empty, has more than one line, or is longer than the limit.
+ * @throws ProjectError `invalid_params` when it is empty, has more than one line, has a control or bidirectional
+ *   control character, or is longer than the limit.
  */
 export function cleanName(name: string): string {
   const cleaned = name.trim();
   if (cleaned === "") throw new ProjectError("invalid_params", "A document needs a name.");
   if (LINE_BREAK.test(cleaned)) {
     throw new ProjectError("invalid_params", "A document's name is one line.");
+  }
+  if (HIDDEN_CONTROL.test(cleaned)) {
+    throw new ProjectError(
+      "invalid_params",
+      "A document's name must not have control or text-direction characters.",
+    );
   }
   if (cleaned.length > DOC_LIMITS.nameChars) {
     throw new ProjectError(
@@ -61,8 +71,9 @@ export function mimeOf(kind: Exclude<DocKind, "link">): string {
 
 /**
  * @param url - an address a call gave.
- * @returns the address, trimmed.
- * @throws ProjectError `invalid_params` when it is not an http or https address, is too long, or carries credentials.
+ * @returns the address as the URL parser normalises it (`http:example.com` is `http://example.com/`).
+ * @throws ProjectError `invalid_params` when it is not an http or https address, is too long, has a control or
+ *   bidirectional control character, or carries credentials.
  */
 export function checkUrl(url: string): string {
   const text = url.trim();
@@ -70,6 +81,12 @@ export function checkUrl(url: string): string {
     throw new ProjectError(
       "invalid_params",
       `An address is at most ${String(DOC_LIMITS.urlChars)} characters.`,
+    );
+  }
+  if (HIDDEN_CONTROL.test(text)) {
+    throw new ProjectError(
+      "invalid_params",
+      "An address must not have control or text-direction characters.",
     );
   }
   let parsed: URL;
@@ -84,7 +101,13 @@ export function checkUrl(url: string): string {
   if (parsed.username !== "" || parsed.password !== "") {
     throw new ProjectError("invalid_params", "An address must not carry a user name or password.");
   }
-  return text;
+  if (parsed.href.length > DOC_LIMITS.urlChars) {
+    throw new ProjectError(
+      "invalid_params",
+      `An address is at most ${String(DOC_LIMITS.urlChars)} characters.`,
+    );
+  }
+  return parsed.href;
 }
 
 /**
@@ -133,7 +156,8 @@ export function checkContentLength(text: string, code: "invalid_params" | "inval
 }
 
 /**
- * @param length - the characters of text a call carries: `content`, or all `new_text` of its edits together.
+ * @param length - the characters of text a call carries: `content`, or all `old_text` and `new_text` of its edits
+ *   together.
  * @throws ProjectError `invalid_params` when one call carries more than the limit.
  */
 export function checkCallLength(length: number): void {
@@ -168,4 +192,17 @@ export function encodeText(text: string): Uint8Array {
  */
 export function decodeBlob(bytes: Uint8Array): string {
   return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+}
+
+/**
+ * @param read - reads the bytes of a blob from the asset store; the store throws when the object file is gone, though
+ *   its index still lists the asset.
+ * @returns the blob's text, or null when it cannot be read.
+ */
+export function readBlobText(read: () => Uint8Array): string | null {
+  try {
+    return decodeBlob(read());
+  } catch {
+    return null;
+  }
 }

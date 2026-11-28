@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { AssetId, OperationSpec, ProjectLine, ProjectState } from "@cs/project";
 import { standIn } from "@cs/project/testing/support";
 import { toWireOperation } from "./wire-operation.ts";
-import { mentionedAssets, projectIdOf, toWireState, type WireAsset } from "./wire.ts";
+import {
+  WIRE_PARAM_CHARS,
+  mentionedAssets,
+  projectIdOf,
+  toWireState,
+  type WireAsset,
+} from "./wire.ts";
 
 /** A state with two records: `r1` makes `a1`, `r2` reads `a1` and `a2` (and an unresolved input). */
 function sampleState(): ProjectState {
@@ -110,6 +116,38 @@ describe("toWireState", () => {
   it("gives an asset the project only references made_by null", () => {
     const wire = toWireState(sampleState(), line, storeOf(["a2"]));
     expect(wire.assets).toEqual([expect.objectContaining({ id: "a2", made_by: null })]);
+  });
+
+  it("cuts the long strings of record and proposal params and leaves the state as it was", () => {
+    const long = `${"가".repeat(WIRE_PARAM_CHARS - 1)}😀tail`;
+    const short = "x".repeat(WIRE_PARAM_CHARS);
+    const state = sampleState();
+    const { proj } = state.components;
+    const [first, second] = proj.records;
+    if (first === undefined || second === undefined) throw new Error("The sample has two records.");
+    first.params = { content: long, edits: [{ old_text: short, new_text: long }], count: 3 };
+    second.params = { name: short };
+    proj.proposals = standIn({
+      q1: { id: "q1", status: "decided", inputs: [], params: { params: { content: long } } },
+      q2: { id: "q2", status: "decided", inputs: [], params: { params: { name: "n" } } },
+    });
+
+    const wire = toWireState(state, line, storeOf([]));
+    const cut = `${"가".repeat(WIRE_PARAM_CHARS - 1)}…`;
+    const [wireFirst, wireSecond] = wire.components.proj.records;
+    expect(wireFirst?.params).toEqual({
+      content: cut,
+      edits: [{ old_text: short, new_text: cut }],
+      count: 3,
+    });
+    // What holds no long string is the same object, and so is every other slice member.
+    expect(wireSecond).toBe(second);
+    expect(wire.components.proj.created_by).toBe(proj.created_by);
+    const [cutProposal, sameProposal] = Object.values(wire.components.proj.proposals);
+    expect(cutProposal?.params).toEqual({ params: { content: cut } });
+    expect(sameProposal).toBe(Object.values(proj.proposals)[1]);
+    // The state the project layer holds is untouched.
+    expect(first.params["content"]).toBe(long);
   });
 
   it("reports head as the current position and tip as the last step", () => {

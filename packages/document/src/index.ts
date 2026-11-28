@@ -1,7 +1,7 @@
 /**
  * The document feature component as the `csDocument` Cordis service. It registers the `doc` component with its reducer
  * and operations, and gives the components that read documents (the chat references, the views) `resolve` and
- * `readText`. The design is `docs/PLAN_2-3g.md`.
+ * `readText`. The design is `docs/archive/PLAN_2-3g.md`.
  *
  * @module @cs/document
  */
@@ -11,7 +11,7 @@ import z from "@deepseek-ai/schemastery";
 import { documentOperations } from "./operations.ts";
 import { findDocument, sliceOf } from "./read.ts";
 import { docReducer } from "./reducer.ts";
-import { decodeBlob } from "./text.ts";
+import { readBlobText } from "./text.ts";
 import { DOC_COMPONENT, type DocItem, type DocSlice } from "./types.ts";
 
 export * from "./types.ts";
@@ -65,12 +65,12 @@ export default class CsDocument extends Service {
 
   /**
    * @param item - a document of a project.
-   * @returns its whole current text, or null for a link.
-   * @throws ProjectError `unknown_asset` when the store lost the blob.
+   * @returns its whole current text, or null for a link and for a document whose blob the asset store cannot read (the
+   *   object file is gone though the index lists it); a caller cannot tell the two apart by the item's `kind`.
    */
   readText(item: DocItem): string | null {
-    return item.content === null
-      ? null
-      : decodeBlob(this.ctx.csProject.assets().read(item.content));
+    const { content } = item;
+    if (content === null) return null;
+    return readBlobText(() => this.ctx.csProject.assets().read(content));
   }
 }

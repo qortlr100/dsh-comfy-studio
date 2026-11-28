@@ -34,7 +34,7 @@ interface WireDocument {
   kind: string;
   name: string;
   chars: number;
-  versions: Array<{ name: string; chars: number; actor: string }>;
+  versions: Array<{ name: string; chars: number; actor: string; record: string }>;
 }
 
 interface WireStateBody {
@@ -144,7 +144,9 @@ test("an agent writes and edits a document at once, on the text as it is now; a 
     expect(read).toContain("step 2 (agent)");
     const twice = await onlyDocument(page, project);
     expect(twice.versions.map((version) => version.actor)).toEqual(["agent", "user"]);
-    expect(twice.versions.at(-1)).toMatchObject({ name: "Plan", chars: FIRST_TEXT.length });
+    const first = twice.versions.at(-1);
+    expect(first).toMatchObject({ name: "Plan", chars: FIRST_TEXT.length });
+    if (first === undefined) throw new Error("The document has no version.");
 
     // A delete is a proposal: the document stays.
     await turn("remove");
@@ -155,11 +157,12 @@ test("an agent writes and edits a document at once, on the text as it is now; a 
     ]);
     expect((await onlyDocument(page, project)).id).toBe(made.id);
 
-    // The user brings the first text back; what it replaced is kept as the newest version.
+    // The user brings the first text back, naming the version by its record; what it replaced is
+    // kept as the newest version.
     const restored = await postJson<{ status: string }>(page, "/api/cs/operation", {
       project: project.id,
       operation: "doc.restore",
-      params: { doc: made.id, version: 1 },
+      params: { doc: made.id, record: first.record },
       surface: "view",
     });
     expect(restored).toMatchObject({ status: 200, body: { status: "done" } });

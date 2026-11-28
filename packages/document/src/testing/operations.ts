@@ -49,6 +49,7 @@ export async function mount() {
   const m = startModules();
   const project: ProjectId = await createTestProject(m);
   const blobs = new Map<AssetId, Blob>();
+  const lost = new Set<AssetId>();
 
   // The runner's fake store hashes the bytes into an ID; this one also keeps them with their media type.
   const importBytes = m.assets.importAsset.bind(m.assets);
@@ -72,7 +73,12 @@ export async function mount() {
         const blob = blobOf(asset);
         return { mime: blob.mime, name: blob.name, size_bytes: blob.bytes.length };
       },
-      read: (asset) => blobOf(asset).bytes,
+      // A lost blob is still in the store's index (`has`), but reading it throws a plain error, as the real store does
+      // when the object file is gone.
+      read: (asset) => {
+        if (lost.has(asset)) throw new Error(`ENOENT: no such file for ${asset}`);
+        return blobOf(asset).bytes;
+      },
     }),
   });
   m.runner.registerComponent("doc");
@@ -97,6 +103,8 @@ export async function mount() {
     project,
     operations,
     blobs,
+    /** Assets whose bytes the fake store can no longer read, though it still lists them. */
+    lost,
     defined,
     /** Put a file into the store, outside any project's records, and get its asset ID. */
     upload(bytes: Uint8Array | string, name = "notes.md", mime = "text/markdown"): AssetId {

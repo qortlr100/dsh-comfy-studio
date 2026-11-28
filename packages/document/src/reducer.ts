@@ -1,11 +1,13 @@
 /**
  * The reducer of the document component: it turns the done records of the `doc.*` operations into the `doc` state
- * slice (a project's documents). The rules are in `docs/PLAN_2-3g.md` ("데이터").
+ * slice (a project's documents). The rules are in `docs/archive/PLAN_2-3g.md` ("데이터").
  *
  * The reducer is pure and never throws. The `report` of a record is outside data to it: a record whose report does not
  * parse is skipped. The operations resolve every name to an ID before they write the report, so the reducer never reads
  * a record's params. The texts are blobs in the asset store; the slice holds only their IDs. A version is kept only
  * when a change replaces a name or a text; the project's undo is separate (it brings an earlier slice back whole).
+ * Changes of one document can overlap, and then each is computed against a state that lacks the other: the reducer,
+ * not the report, says what a change replaced (`reduceChanged`).
  *
  * @module @cs/document/reducer
  */
@@ -68,21 +70,6 @@ function find(slice: DocSlice, key: string): DocItem | undefined {
 }
 
 /**
- * @param version - a version as a report holds it.
- * @returns the version as the slice keeps it.
- */
-function versionOf(version: zod.infer<typeof versionSchema>): DocVersion {
-  return {
-    content: brandString<AssetId>(version.content),
-    name: version.name,
-    chars: version.chars,
-    record: brandString<RecordId>(version.record),
-    actor: version.actor,
-    created_at: version.created_at,
-  };
-}
-
-/**
  * @param slice - the slice before.
  * @param record - a done `doc.create`, `doc.add_link` or `doc.import` record.
  * @returns the slice with the new document; its ID and times are the record's.
@@ -112,18 +99,38 @@ function reduceMade(slice: DocSlice, record: ProjectRecord): DocSlice {
  * @param slice - the slice before.
  * @param record - a done `doc.update` or `doc.restore` record whose report holds a text.
  * @returns the slice with the document's new name and text, and what they replaced as the newest version.
+ *
+ * The reducer is the arbiter of what was replaced. An operation runs on the state at its record's parent, and a parent
+ * that is still running is not in that state, so two overlapping changes of one document are both computed against
+ * the same text. The report's `replaced` is therefore only the stamp of the change (record, actor, time); the version
+ * pushed is the item as it is in the slice now, so a text never drops out of the versions. A report that changes only
+ * the name (its text is the text it replaced) keeps the item's current text. A change that would leave the name and
+ * the text as they are leaves the slice as it is.
  */
 function reduceChanged(slice: DocSlice, record: ProjectRecord): DocSlice {
   const report = changedSchema.safeParse(record.report);
   if (!report.success) return slice;
   const item = find(slice, report.data.document);
-  if (item === undefined || item.kind === "link") return slice;
+  if (item === undefined || item.kind === "link" || item.content === null) return slice;
+  const { replaced } = report.data;
+  const nameOnly = report.data.content === replaced.content;
+  const content = nameOnly ? item.content : brandString<AssetId>(report.data.content);
+  const chars = nameOnly ? item.chars : report.data.chars;
+  if (report.data.name === item.name && content === item.content) return slice;
+  const version: DocVersion = {
+    content: item.content,
+    name: item.name,
+    chars: item.chars,
+    record: brandString<RecordId>(replaced.record),
+    actor: replaced.actor,
+    created_at: replaced.created_at,
+  };
   const next: DocItem = {
     ...item,
     name: report.data.name,
-    content: brandString<AssetId>(report.data.content),
-    chars: report.data.chars,
-    versions: [versionOf(report.data.replaced), ...item.versions].slice(0, DOC_LIMITS.versions),
+    content,
+    chars,
+    versions: [version, ...item.versions].slice(0, DOC_LIMITS.versions),
     updated_at: record.created_at,
   };
   return { items: { ...slice.items, [item.id]: next } };

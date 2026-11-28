@@ -41,9 +41,23 @@ describe("names", () => {
 });
 
 describe("addresses", () => {
-  it("keeps http and https addresses as given, trimmed", () => {
+  it("keeps http and https addresses trimmed and normalised", () => {
     expect(checkUrl(" https://example.com/a?b=c#d ")).toBe("https://example.com/a?b=c#d");
-    expect(checkUrl("http://localhost:3000")).toBe("http://localhost:3000");
+    expect(checkUrl("http://localhost:3000")).toBe("http://localhost:3000/");
+    expect(checkUrl("http:example.com")).toBe("http://example.com/");
+  });
+
+  it("refuses control and bidirectional control characters in an address and in a name", () => {
+    // Built from code points so that the file itself holds no invisible characters.
+    const hidden = [0x07, 0x85, 0x202e, 0x2066, 0x2069, 0x200e, 0x200f].map((code) =>
+      String.fromCodePoint(code),
+    );
+    for (const char of hidden) {
+      expect(() => checkUrl(`https://example.com/a${char}b`)).toThrow("control");
+      expect(() => cleanName(`a${char}b`)).toThrow("control");
+    }
+    expect(() => cleanName("a\tb")).toThrow("control");
+    expect(cleanName("日本語 ✓")).toBe("日本語 ✓");
   });
 
   it("refuses other schemes, credentials, whitespace, nonsense and long addresses", () => {

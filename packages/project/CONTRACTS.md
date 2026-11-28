@@ -30,6 +30,7 @@ This file specifies the internal modules of the `csProject` service: what each o
 | Sessions, tools, agent context  | `src/sessions.ts`, `src/agent-tools.ts`, `src/proj-tools.ts`, `src/agent-context.ts` | `src/agent-tools.test.ts`, `src/proj-tools.test.ts`     |
 | Project messages                | `src/project-updates.ts`                                                             | `src/project-updates.test.ts`, `src/project-updates-listener.test.ts` |
 | Project folders                 | `src/folders.ts`                                                                     | `src/folders.test.ts`, `src/proj-tools.test.ts`         |
+| Text edits (`@cs/project/text-edits`) | `src/text-edits.ts`: exact-match edits of a text, all or nothing; used by feature components (documents, presets). No other module of the layer calls it. | `src/text-edits.test.ts` |
 
 The runner and history call the record store; the runner calls the reducer registry and the scheduler; the reducer registry calls `store.ancestors`; the runner calls `history.discardedSteps`; the proposal decider calls the record store, the reducer registry and `runner.run`. Tests use the real modules (`src/testing/support.ts` `startModules()`), not mocks of other modules. Run them from the repository root: `pnpm exec vitest run --project unit packages/project`.
 

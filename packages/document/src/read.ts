@@ -1,6 +1,6 @@
 /**
  * Finding a document and the answers of the read operations (`doc.list`, `doc.read`), as pure functions of the project
- * state and of the text of a document. The report types are in `types.ts`; the design is `docs/PLAN_2-3g.md`.
+ * state and of the text of a document. The report types are in `types.ts`; the design is `docs/archive/PLAN_2-3g.md`.
  *
  * @module @cs/document/read
  */
@@ -141,11 +141,21 @@ function partEnd(text: string, offset: number): number {
  * @param text - its whole text (null for a link).
  * @param offset - where to start, from 0.
  * @returns the part of the text from `offset`, and where the next part starts. An offset at or past the end answers an
- *   empty text.
+ *   empty text. An offset between the two halves of a surrogate pair starts one unit later, and the answer's `offset`
+ *   says so.
  */
 export function readReport(item: DocItem, text: string | null, offset: number): DocReadReport {
   const whole = text ?? "";
-  const start = Math.min(offset, whole.length);
+  let start = Math.min(offset, whole.length);
+  let given = offset;
+  if (start > 0 && start < whole.length) {
+    const before = whole.charCodeAt(start - 1);
+    const at = whole.charCodeAt(start);
+    if (before >= 0xd800 && before <= 0xdbff && at >= 0xdc00 && at <= 0xdfff) {
+      start += 1;
+      given += 1;
+    }
+  }
   const end = partEnd(whole, start);
   return {
     id: item.id,
@@ -153,7 +163,7 @@ export function readReport(item: DocItem, text: string | null, offset: number): 
     kind: item.kind,
     url: item.url,
     chars: item.kind === "link" ? 0 : whole.length,
-    offset,
+    offset: given,
     text: whole.slice(start, end),
     next_offset: end < whole.length ? end : null,
     updated_at: item.updated_at,

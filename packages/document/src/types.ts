@@ -3,7 +3,7 @@
  * documents and links) and what its operations report.
  *
  * This file is the client face `@cs/document/types`: it imports no host module, so a browser half can read it. The
- * design is `docs/PLAN_2-3g.md`.
+ * design is `docs/archive/PLAN_2-3g.md`.
  *
  * @module @cs/document/types
  */
@@ -27,7 +27,7 @@ export const DOC_OPERATIONS = {
 /** The limits the operations enforce before a record is written. Lengths are UTF-16 code units. */
 export const DOC_LIMITS = {
   nameChars: 200,
-  /** The most characters of text one call carries in its params (`content`, or all `new_text` of its edits). */
+  /** The most characters of text one call carries in its params (`content`, or all `old_text` and `new_text` of its edits). */
   callChars: 100_000,
   /** The most bytes of an uploaded document file. */
   fileBytes: 2 * 1024 * 1024,
