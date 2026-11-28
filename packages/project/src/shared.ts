@@ -29,6 +29,7 @@ export type ProjectErrorCode =
   | "input_not_ready"
   | "component_exists"
   | "kind_exists"
+  | "exporter_exists"
   | "operation_exists"
   | "reducer_exists"
   | "parent_not_head"

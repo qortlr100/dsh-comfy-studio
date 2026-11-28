@@ -78,6 +78,66 @@ export type RecordInputRef = InputRefArms[keyof InputRefArms];
 /** One version reference, such as `{prop: 'p1', version: 2}`: a reference kind's key with the ID, and the version. */
 export type VersionRef = VersionArms[KindKey];
 
+/** One file of a project export. */
+export interface ExportEntry {
+  /**
+   * The file's path under the exporter's folder, with `/` separators (`hero/profile.md`). The writer makes each part
+   * a safe file name and tells apart two entries that end up with the same path, so a name a person typed can be used
+   * as it is.
+   */
+  path: string;
+  /** The content: text, bytes, or an asset whose file the writer copies. */
+  source: { text: string } | { bytes: Uint8Array } | { asset: AssetId };
+}
+
+/** What an exporter gives for one project. */
+export interface ExportContribution {
+  entries: ExportEntry[];
+  /** What the export's manifest says under this exporter's folder: counts, and what a reader must know. */
+  manifest?: Record<string, unknown>;
+}
+
+/** What a partial export is limited to. */
+export interface ExportSelection {
+  /** Only these assets; an exporter of anything else gives nothing. */
+  assets: AssetId[];
+}
+
+/** What one exporter gave for a project (`csProject.exportProject`), or why it gave nothing. */
+export interface ExportPart {
+  /** The owning component key. */
+  component: string;
+  /** The top folder its entries belong under. */
+  folder: string;
+  /** The files; their paths are relative to `folder`. Empty when the exporter failed. */
+  entries: ExportEntry[];
+  /** What the manifest says about this part. */
+  manifest: Record<string, unknown>;
+  /** The message of an exporter that threw; absent otherwise. */
+  error?: string;
+}
+
+/**
+ * How the owner of a kind of thing puts it into an export of the project as files a person can read;
+ * `csProject.registerExporter` takes it.
+ */
+export interface ExporterSpec {
+  /** The owning component key; registered before the exporter. */
+  component: string;
+  /** The top folder of the export this exporter fills (`workflows`): lower-case letters, digits, `_` and `-`. */
+  folder: string;
+  /**
+   * @param state - the project's current state.
+   * @param selection - when given, only what it names is exported: an exporter of things a selection cannot name
+   *   gives no entries.
+   * @returns the files and the manifest part. It reads; it never changes the project.
+   */
+  entries(
+    state: ProjectState,
+    selection?: ExportSelection,
+  ): ExportContribution | Promise<ExportContribution>;
+}
+
 /**
  * How the owner of a thing describes it to the agent when the user points at it in a chat message with a citation
  * `@[label](cs:<kind>/<id>)`; `csProject.registerMentionKind` takes it.

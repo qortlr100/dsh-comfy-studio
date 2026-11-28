@@ -12,6 +12,7 @@ import { ProjectError } from "@cs/project";
 import type { ProjectState, RecordId } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
+import { workflowExporter } from "./export.ts";
 import { readGraph } from "./files.ts";
 import { describeWorkflow, WORKFLOW_MENTION_KIND } from "./mention.ts";
 import { workflowOperations } from "./operations.ts";
@@ -83,6 +84,11 @@ export default class CsWorkflow extends Service {
       "csWorkflow mention kind",
     );
     const assets = ctx.csProject.assets();
+    ctx.effect(
+      () =>
+        ctx.csProject.registerExporter(workflowExporter({ read: (asset) => assets.read(asset) })),
+      "csWorkflow exporter",
+    );
     const specs = workflowOperations({
       read: (asset) => assets.read(asset),
       has: (asset) => assets.has(asset),

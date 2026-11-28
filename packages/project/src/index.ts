@@ -63,6 +63,7 @@ import { projTools, type ProjToolDeps } from "./proj-tools.ts";
 import { registerProjectUpdates } from "./project-updates.ts";
 import { ProposalDecider, type ProposalDecision, type ProposalOutcome } from "./proposals.ts";
 import { RecordStore } from "./record-store.ts";
+import { Exporters } from "./exporters.ts";
 import { MentionKinds } from "./mention-kinds.ts";
 import { projReducer, ReducerRegistry } from "./reducers.ts";
 import { Runner } from "./runner.ts";
@@ -88,6 +89,9 @@ import type {
   RecordInputRef,
   RecordOrigin,
   Reducer,
+  ExporterSpec,
+  ExportPart,
+  ExportSelection,
   MentionKindSpec,
   ReferenceKindSpec,
   RunRequest,
@@ -196,6 +200,7 @@ export default class CsProject extends Service {
   private readonly runner: Runner;
   private readonly scheduler: Scheduler;
   private readonly mentionKinds: MentionKinds;
+  private readonly exporters: Exporters;
   /** What components do just before a project is removed ({@link beforeRemoveProject}). */
   private readonly removalListeners = new Set<(project: ProjectId) => Promise<void> | void>();
   private readonly sessions: Sessions;
@@ -277,6 +282,12 @@ export default class CsProject extends Service {
       runner: this.runner,
     });
     this.mentionKinds = new MentionKinds(
+      (key) => this.runner.hasComponent(key),
+      (message) => {
+        ctx.logger("csProject").warn(message);
+      },
+    );
+    this.exporters = new Exporters(
       (key) => this.runner.hasComponent(key),
       (message) => {
         ctx.logger("csProject").warn(message);
@@ -781,6 +792,33 @@ export default class CsProject extends Service {
   /** @returns the registered reference kinds in registration order, for agent text. */
   listReferenceKinds(): readonly string[] {
     return this.reducers.listReferenceKinds();
+  }
+
+  /**
+   * Register an exporter: how a component puts its things into an export of the project as files a person can read.
+   * A plugin calls it inside `ctx.effect`, after `registerComponent` of the owning key.
+   * @param spec - the folder of the export it fills and its entries function.
+   * @returns a function that removes the exporter. Throws `exporter_exists`, or `invalid_params` for a malformed
+   *   folder name and for an unregistered component key.
+   */
+  registerExporter(spec: ExporterSpec): () => void {
+    return this.exporters.register(spec);
+  }
+
+  /** @returns the export folders that have an exporter, in registration order. */
+  listExporters(): readonly string[] {
+    return this.exporters.list();
+  }
+
+  /**
+   * What every exporter gives for a project's current state. It reads only; an exporter that throws gives an empty
+   * part with its message, so the rest is still exported.
+   * @param project - the project.
+   * @param selection - when given, only what it names.
+   * @returns one part per exporter, in registration order. Throws `unknown_project`.
+   */
+  exportProject(project: ProjectId, selection?: ExportSelection): Promise<ExportPart[]> {
+    return this.exporters.collect(this.getState(project), selection);
   }
 
   /**
