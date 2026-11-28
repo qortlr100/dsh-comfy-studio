@@ -525,14 +525,14 @@ export function scheduleOperations(deps: OperationDeps): OperationSpec[] {
     outsideHistory: true,
     summarize: (record) => line(record, "scheduled"),
     prepareToolCall: refuseDelegated,
-    // A cheap check before the record; `execute` counts exactly (see there).
-    precondition(request, state) {
+    // The call's own values are checked before the record; `execute` counts the limits (see there).
+    precondition(request) {
       const values = createValues(request.params, request.actor);
       if (values.target === "this_session" && request.session === null) {
         throw refusal(NO_SESSION_MESSAGE);
       }
-      const held = Object.keys(sliceOf(state).items).length;
-      if (held >= SCHED_LIMITS.owned) throw refusal(ownedLimitMessage(held));
+      // The limits are not checked here: the slice may still hold schedules that were deleted in dsh's own screen,
+      // and only `execute` asks dsh which are left (and forgets the rest).
       return Promise.resolve();
     },
     /**

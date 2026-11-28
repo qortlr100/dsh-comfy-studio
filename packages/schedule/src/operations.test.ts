@@ -284,11 +284,17 @@ describe("sched.create", () => {
         "This project holds 200 schedules, the most it can (200). Ended schedules still take a place until " +
         "they are deleted (cs_sched_delete, a proposal the user decides).";
       expect(late.record?.error).toMatchObject({ code: "schedule_limit", message: ownedSentence });
-      expect(await refusal(f.run(SCHED_OPERATIONS.create, params, { agent: true }))).toEqual({
-        code: "invalid_params",
-        message: ownedSentence,
-      });
+      const again = await f.run(SCHED_OPERATIONS.create, params, { agent: true });
+      expect(again.record?.error).toMatchObject({ code: "schedule_limit", message: ownedSentence });
       expect(f.fake.creates).toHaveLength(SCHED_LIMITS.owned);
+
+      // The user deletes some in dsh's own screen: the next create finds room and forgets them.
+      const gone = Object.keys(f.slice().items).slice(0, 2);
+      for (const id of gone) f.fake.forget(id);
+      const afterwards = await f.run(SCHED_OPERATIONS.create, params, { agent: true });
+      expect(afterwards.record?.status).toBe("done");
+      expect(new Set(f.report<SchedCreatedReport>(afterwards).forgotten)).toEqual(new Set(gone));
+      expect(Object.keys(f.slice().items)).toHaveLength(SCHED_LIMITS.owned - 1);
     },
   );
 
