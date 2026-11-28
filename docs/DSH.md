@@ -488,7 +488,7 @@ DreamVerse의 서버 쪽 패키지가 dsh에서 가져다 쓰는 것이다. 전�
 | 작업공간 읽기                   | `@deepseek-ai/dsh-workspace`(`ctx.workspaceRegistry`)                                                               | `docs/subsystems/workspace.md`                             |
 | 브라우저가 부를 HTTP 라우트     | `@deepseek-ai/dsh-client-connection`(`ConnectionFetchRoute`), `@deepseek-ai/dsh-host-webserver`(`ctx.webServer.register`) | `docs/cookbook/adding-a-remote-api.md`, `docs/subsystems/web-server.md` |
 | 비밀값                          | `ctx.credentials` — 설정에는 참조(환경 변수 이름 모양)만 두고 쓸 때마다 `resolve(ref)`로 읽는다                     | `docs/subsystems/credentials.md`                           |
-| 세션 로그가 아닌 데이터 저장    | `ctx.storage`, `ctx.storageDomain` — zod 스키마로 도메인을 선언하고 연다                                            | `docs/subsystems/storage.md`                               |
+| 세션 로그가 아닌 데이터 저장    | `ctx.storage`, `ctx.storageDomain` — zod 스키마로 도메인을 선언하고 연다(`defineDomain`, `domainTable`, `ctx.storageDomain.open(spec)`). 파일은 `$DSH_HOME/storages/<도메인>/<테이블>/<열쇠>.json`이다(`per-record` 레이아웃. **띄워 확인**, 2026-11-29, `@cs/preset`) | `docs/subsystems/storage.md`                               |
 | 설정 화면에 카드 추가           | —                                                                                                                   | `docs/cookbook/adding-a-settings-card.md`                  |
 
 호스트 쪽 플러그인을 쓰며 알게 된 것(**띄워 확인**, 2026-11-27. 조합 시험의 프로브와 시나리오):
@@ -579,7 +579,7 @@ dsh 웹(`dsh-web-app` 번들)에서 에이전트가 가질 도구·스킬·페�
 | LLM 프로바이더 | 설정 → Models. DeepSeek, 내장 목록(`anthropic`, `openai`, `moonshotai`, `zai` …), 사용자 지정 API(네 가지 프로토콜). 키는 쓰기 전용이고 `$DSH_HOME/.credentials.yaml`에 저장된다(아래 "LLM 프로바이더 붙이기") | | `docs/user/guide/providers.md` |
 | 예약 | 예약 도구가 있는 프리셋(`standard`)의 에이전트가 `schedule_create`(`title`, `prompt`, `rrule`, `target`)로 만들면 정한 때에 그 세션에 메시지가 와서 턴이 돈다(**띄워 확인(실험)**). 우리 프리셋에는 이 도구가 없다(위 "우리 프리셋"). `rrule`은 `DTSTART:…Z` 줄과 `RRULE:…` 줄 둘이다. `target`은 `this_session`·`new_once`·`new`. 새 세션으로 도는 예약의 세션은 그 프로젝트에 붙어 우리 내비게이터에 뜬다. dsh를 껐다 같은 home으로 켜도 남고, 꺼진 동안 지난 것은 켠 직후에 한 번 돈다. "Automation tasks" 화면이 우리 셸에서도 열리고 에이전트 없이 만들 수 있다(**띄워 확인(실험)**) | 실행의 성공·실패 기록(dsh는 보냈다는 것만 남긴다), 연속 실패 뒤 자동 끄기, 실행별 안 읽음. 최소 간격은 60초다. 정확히 한 번을 보장하지 않는다(**소스 확인**) | `docs/user/guide/schedule.md` |
 | MCP | `mcp-manager` 행의 `config.servers.<이름>`에 stdio 서버(`transport`, `command`, `args`, `env`)를 적으면 도구가 `mcp__<서버>__<도구>`로 에이전트에게 가고 실행되며, 서버의 안내문이 시스템 프롬프트에 든다(**띄워 확인**). 비밀값은 `${credential:이름}`으로 참조만 적는다. 플러그인이 `ctx.mcpManager.register`로 서버를 등록할 수도 있다(**소스 확인**) | 서버를 더하는 설정 화면(브라우저 쪽 패키지에서 찾지 못했다). 프로필의 패치 파일로 더한다 | `docs/subsystems/mcp.md` |
-| 스킬 | 스킬 폴더의 `<이름>/SKILL.md`가 스킬 목록으로 에이전트에게 가고 `skill`이 본문을 읽는다(**띄워 확인**: `$DSH_HOME/skills`). 플러그인이 `ctx.skills.register({ name, description, source, content, invocation })`로 파일 없이 등록해도 같다(**띄워 확인(실험)**). 2-4의 작업 절차와 2-3의 프리셋이 이 길로 실린다 | 스킬을 가져오는 화면, 버전, 자동 개선 | `docs/subsystems/skills.md` |
+| 스킬 | 스킬 폴더의 `<이름>/SKILL.md`가 스킬 목록으로 에이전트에게 가고 `skill`이 본문을 읽는다(**띄워 확인**: `$DSH_HOME/skills`). 플러그인이 `ctx.skills.register({ name, description, source, content, invocation })`로 파일 없이 등록해도 같다(**띄워 확인**, 2026-11-29: `@cs/preset`이 프리셋을 `preset-<id>`로 등록하고 조합 시험 `preset-store.test.ts`가 모델이 받는 목록을 본다. 목록은 시스템 프롬프트가 아니라 user 역할의 `<available_skills>` 메시지로 간다. 같은 이름을 다시 등록하면 먼저 것이 이기므로, 바꿀 때는 해제하고 다시 등록한다). 2-4의 작업 절차와 2-3의 프리셋이 이 길로 실린다 | 스킬을 가져오는 화면, 버전, 자동 개선 | `docs/subsystems/skills.md` |
 | 웹 가져오기 | `web_fetch`가 페이지를 가져와 Markdown으로 바꾸고 밖에서 온 글이라는 표시를 붙인다(**띄워 확인**) | | — |
 | 웹 검색 | 플러그인이 `ctx.web.registerSearchProvider({ id, available, search })`로 검색 백엔드를 등록하고 `web` 행의 `searchProvider`로 고르면 `web_search`가 생긴다(**띄워 확인(실험)**: 시험용 가짜 백엔드) | 검색 백엔드가 없으면 `web_search`는 도구 목록에 없다. dsh가 주는 백엔드(`web-search-deepseek`)는 DeepSeek 계정이나 키가 있어야 한다(**소스 확인**. 써 보지 못했다) | — |
 | 서브에이전트 | `subagent`(`description`, `prompt`)를 부르면 자식이 따로 돌고 끝나면 마지막 글이 부모에게 메시지로 와서 부모가 이어 간다. 자식은 부모의 구성을 물려받아 프로젝트 도구와 프로젝트 규칙·상태를 받는다(**띄워 확인**). 자식 세션은 우리 내비게이터에 줄로 뜨지 않는다(**띄워 확인(실험)**). `tool-subagent` 행의 `agentPreset`·`allowedAgentPresets`로 자식의 프리셋을 정하거나 고르게 할 수 있다(**소스 확인**) | 이름 있는 역할 에이전트, 검수 판정과 재시도, 위임 카드 | `docs/subsystems/subagent.md` |
@@ -730,6 +730,8 @@ span[class$="_brandMark"]:has(> [data-slot="sidebar.brand.mark"]:empty) { displa
 - 두 창을 설정으로 끄는 길이 소스에 있다: Preview Notice는 `ui-settings-general` 행의 `welcomeNoticeVersion`이 지금 판(`2026-09-28.1`)과 같으면 뜨지 않고, Get started는 `ui-settings-models` 행의 `credentialOnboarding: false`로 끈다(**소스 확인**. 띄워 보지 않았다. 패치는 행의 `config` 전체를 바꾸므로 그 행의 다른 키도 같이 적어야 한다).
 - dsh는 환경 변수의 모델 키(`DEEPSEEK_API_KEY` 등)를 읽는다(**소스 확인**. 프로바이더의 `apiKeyEnv`가 가리키는 환경 변수를 읽는 것은 **띄워 확인**, 2026-11-28). 키가 있는 셸에서 띄우면 첫 실행 창과 프로바이더 상태가 달라질 수 있다. 조합 시험은 허용 목록의 환경 변수만 넘긴다.
 - 런처의 옵션은 웹 앱 옵션보다 앞에 적는다("기본 정보"의 CLI).
+- 저장소 도메인의 이름은 `^[a-z][a-z0-9_]*$`여야 한다(`-`가 들면 `defineDomain`이 모듈을 읽을 때 던져 플러그인이 뜨지 않는다). `per-record` 레이아웃의 레코드 열쇠는 `[a-zA-Z0-9_-]+`다(`.`을 쓰지 못한다). 도메인은 열 때만 레코드를 검증하므로 쓰기 전의 검증은 플러그인이 한다(**소스 확인**과 단위 시험, 2026-11-29. 2-3f에서 밟았다).
+- 시스템 프롬프트에 글을 늘 실으려면 `ctx.systemPrompt.section({ name, order, text })`를 쓴다(`text`가 함수면 조립 때마다 읽고, 빈 글이면 절이 빠진다. **띄워 확인**, 2026-11-29, `@cs/preset`의 `cs:presets` 절). "늘 싣는 스킬"은 없다.
 - `playwright-core install`은 브라우저를 받으면서, 지금 있는 어떤 Playwright 설치도 쓰지 않는 판을 캐시(`~/.cache/ms-playwright`)에서 지운다. 경로로 지정해 쓰던 옛 판이 사라질 수 있다(2026-11-27에 `chromium-1243`이 그렇게 지워졌다). `playwright-core` 1.65.1이 찾는 것은 1255판(Chromium 159)이다.
 - pnpm 10은 의존성의 설치 스크립트를 돌리지 않는다. dsh를 설치하면 `@deepseek-ai/dsh-subprocess-local`(`node-pty`의 `spawn-helper`에 실행 권한을 준다), `node-pty`, `koffi`, `protobufjs`, `@google/genai` 다섯 개가 무시됐다고 나온다. 그 상태로 웹은 뜨고(**띄워 확인**, 2026-11-26) 에이전트의 셸 도구 `bash`도 돈다(**띄워 확인**, 2026-11-28: 실제 모델과 조합 시험 `chat.test.ts`가 `echo`의 출력을 받는다. Linux x64에서 봤다). 무시된 나머지 스크립트가 걸리는 기능은 따로 보지 않았다. 필요해지면 `pnpm-workspace.yaml`의 `onlyBuiltDependencies`에 적어 돌리게 한다.
 - "Get started" 창의 DOM 노드를 강제로 지우면 `sidebar.settings` 슬롯이 `removeChild` 오류로 죽는다. 반드시 버튼으로 닫는다.
@@ -909,7 +911,7 @@ const session = await openPage(dsh.url, { modelConfigured: true });
 - **접속에서 남은 것**(1-5): 실제 인증서를 쓰는 nginx·Caddy, 그 둘의 Basic 인증과 forward auth, 경로 접두사 아래에 올리는 것, 큰 본문(수십 MB의 첨부)을 프록시로 보내는 것, 오래 조용하던 WebSocket의 시간 초과와 다시 잇기, `printUrl: false`, 서명 비밀을 지워 쿠키를 한꺼번에 무효로 만드는 것, 평문 HTTP(보안 컨텍스트가 아닌 출처)에서 클립보드처럼 보안 컨텍스트가 필요한 브라우저 기능.
 - 프로젝트 계층이 에이전트의 실제 턴에서 하는 일 가운데 남은 것: 실행 취소·다시 실행·stale을 에이전트가 도구로 다루는 턴, 연산이 오래 걸릴 때의 `cs_proj_wait`, 턴을 중지했을 때 돌던 연산의 기록(`stopped`). 도구 목록·상태와 갱신 메시지·턴 번호는 1-3에서 확인했다.
 - 가운데에 입력창을 끼운 첫 화면, `@` 메뉴에 우리 항목 추가.
-- `ctx.credentials`와 `ctx.storageDomain`을 저장소 밖 플러그인에서 쓰는 것(`ctx.tools`를 읽는 것은 1-2에서 확인했다).
+- `ctx.credentials`를 저장소 밖 플러그인에서 쓰는 것(`ctx.tools`를 읽는 것은 1-2에서, `ctx.storageDomain`은 2-3f에서 확인했다).
 - 첫 실행 창을 설정으로 끄는 것, 같은 home으로 dsh를 다시 띄웠을 때의 화면(조합 시험은 늘 새 home이다).
 - **dsh의 기능에서 남은 것**(1-4): DeepSeek 계정이 있을 때의 `web-search-deepseek`와 `web_search`, MCP 서버를 설정 화면(Plugins 페이지의 설정 편집)에서 더할 수 있는지, `list_agents`·`send_message`·`wait_agent`를 실제로 부르는 것, 실제 오디오·영상 파일의 첨부(크기와 형식의 한도), `uiSession.sessionStatus`를 우리 플러그인에서 읽는 것, 메시지 재생성·편집이 단축키로도 없는지.
 - Chrome 이외의 브라우저.
