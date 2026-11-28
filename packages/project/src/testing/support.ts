@@ -307,7 +307,7 @@ export function startModules(limits = { cpu: 4, gpu: 1 }): ProjectModules {
     store,
     (project, record) => {
       if (holder.runner === null) throw new Error("runner not built");
-      return holder.runner.execute(project, record);
+      return holder.runner.executeScheduled(project, record);
     },
     limits,
   );

@@ -920,7 +920,21 @@ describe("projects as Workspace folders", () => {
     const projectId = brandString<ProjectId>(
       String(json(await fixture.call("cs_proj_create", { title: "dance" }))["project_id"]),
     );
+    // Components hear of the removal first, while the project can still be read; one that fails does not stop it.
+    const heard: string[] = [];
+    fixture.project.beforeRemoveProject(() => {
+      throw new Error("a listener that fails");
+    });
+    const unregister = fixture.project.beforeRemoveProject((project) => {
+      heard.push(`${project}: ${fixture.project.getState(project).project.title}`);
+    });
     await fixture.project.removeProject(projectId);
+    expect(heard).toEqual([`${projectId}: dance`]);
+    unregister();
+    await expect(fixture.project.removeProject(projectId)).rejects.toMatchObject({
+      code: "unknown_project",
+    });
+    expect(heard).toHaveLength(1);
     expect(fixture.services.workspaces.list()).toEqual([]);
     expect(fixture.project.listProjects()).toEqual([]);
     expect(fixture.project.sessionProject(brandString<SessionId>("s1"))).toBeNull();

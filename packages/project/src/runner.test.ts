@@ -944,6 +944,117 @@ describe("Runner", () => {
     expect(started).toEqual(["first"]);
   });
 
+  it("closes a project for its removal: no new call, and the immediate runs under way end first", async () => {
+    const m = startModules();
+    const project = await createTestProject(m);
+    const other = await createTestProject(m);
+    const held = gate();
+    m.runner.registerOperation(
+      operation({
+        name: "batch.note",
+        component: "batch",
+        execute: async (context) => {
+          if (context.params["text"] === "first") await held.promise;
+          return { outputs: [] };
+        },
+      }),
+    );
+    const add = (where: ProjectId, text: string): Promise<RunResult> =>
+      m.runner.run({ ...request(where, "batch.note"), params: { text } });
+
+    const first = add(project, "first");
+    const second = add(project, "second");
+    await vi.waitFor(() => {
+      expect(recordsOf(m, project, "batch.note")).toHaveLength(2);
+    });
+    let closed = false;
+    const closing = m.runner.close(project, 60_000).then(() => {
+      closed = true;
+      return undefined;
+    });
+    // New calls are refused at once, writes and reads alike; another project is untouched.
+    await expect(add(project, "late")).rejects.toMatchObject({ code: "unknown_project" });
+    expect((await add(other, "elsewhere")).record?.status).toBe("done");
+    expect(recordsOf(m, project, "batch.note")).toHaveLength(2);
+    expect(closed).toBe(false);
+
+    // The runs that were recorded end before the close does.
+    held.resolve();
+    await closing;
+    expect((await first).record?.status).toBe("done");
+    expect((await second).record?.status).toBe("done");
+
+    // A run that does not end is waited for no longer than asked.
+    const stuck = gate();
+    m.runner.registerOperation(
+      operation({
+        name: "batch.stuck",
+        component: "batch",
+        execute: async () => {
+          await stuck.promise;
+          return { outputs: [] };
+        },
+      }),
+    );
+    m.runner.reopen(project);
+    const hanging = m.runner.run(request(project, "batch.stuck"));
+    await vi.waitFor(() => {
+      expect(recordsOf(m, project, "batch.stuck")[0]?.status).toBe("running");
+    });
+    await m.runner.close(project, 20);
+    stuck.resolve();
+    await hanging;
+    m.runner.reopen(project);
+    expect((await add(project, "again")).record?.status).toBe("done");
+  });
+
+  it("puts a scheduled call of a quick operation into the project's line, and leaves long work out of it", async () => {
+    const m = startModules();
+    const project = await createTestProject(m);
+    const held = gate();
+    const running = { now: 0, most: 0 };
+    const seen: string[][] = [];
+    m.runner.registerOperation(
+      operation({
+        name: "batch.note",
+        component: "batch",
+        execute: async (context) => {
+          running.now += 1;
+          running.most = Math.max(running.most, running.now);
+          seen.push(
+            context.state.components.proj.records
+              .filter((record) => record.operation === "batch.note" && record.status === "done")
+              .map((record) => String(record.params["text"])),
+          );
+          await held.promise;
+          running.now -= 1;
+          return { outputs: [] };
+        },
+      }),
+    );
+    const add = (text: string, scheduled: boolean): Promise<RunResult> =>
+      m.runner.run({
+        ...request(project, "batch.note"),
+        params: { text },
+        ...(scheduled ? { after: [] } : {}),
+      });
+
+    // Two scheduled calls and an immediate one: the scheduler starts both scheduled ones at once, yet they execute
+    // one at a time, each on a state that holds the one before.
+    const first = await add("first", true);
+    const second = await add("second", true);
+    const third = add("third", false);
+    await vi.waitFor(() => {
+      expect(seen).toHaveLength(1);
+    });
+    held.resolve();
+    expect((await third).record?.status).toBe("done");
+    if (first.record === null || second.record === null) throw new Error("No record was written.");
+    await m.scheduler.wait(project, [first.record.id, second.record.id]);
+    expect(running.most).toBe(1);
+    expect(seen.map((texts) => texts.length)).toEqual([0, 1, 2]);
+  });
+
   it("loads a stored log whose operations and reference kind have no owner, and refuses a new call with that version", async () => {
     const m = startModules();
     // The stored shapes of real logs: an old generation name that no operation has, a `deliver.batch_export` record whose
