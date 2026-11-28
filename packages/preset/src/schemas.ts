@@ -27,6 +27,7 @@ export const presetSchema: z.ZodType<Preset> = z.object({
   rev: z.string(),
   created_at: z.string(),
   updated_at: z.string(),
+  applied: z.array(z.string()).optional(),
 });
 
 /** One stored version. */

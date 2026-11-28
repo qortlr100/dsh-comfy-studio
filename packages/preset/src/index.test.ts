@@ -191,6 +191,16 @@ describe("csPreset", () => {
     const invalid = await fixture.fetch(PRESET_ROUTES.one, { method: "POST", body: { name: "x" } });
     expect(invalid.status).toBe(400);
     expect(invalid.body["code"]).toBe("invalid_params");
+    // The receipts of accepted proposals are the store's own: no body may carry them.
+    for (const [path, body] of [
+      [PRESET_ROUTES.one, { name: "Other", content: "c", applied: ["p"] }],
+      [PRESET_ROUTES.update, { id, applied: ["p"] }],
+    ] as const) {
+      const refused = await fixture.fetch(path, { method: "POST", body });
+      expect(refused).toMatchObject({ status: 400, body: { code: "invalid_params" } });
+    }
+    expect(defined(fixture.tables.presets.records.get(id)).applied).toBeUndefined();
+    expect(fixture.tables.presets.records.size).toBe(1);
     expect(
       (
         await fixture.fetch(PRESET_ROUTES.one, {

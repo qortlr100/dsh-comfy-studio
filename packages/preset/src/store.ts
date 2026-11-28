@@ -20,8 +20,10 @@
  *
  * Writes that touch several records (a version, then the preset, then the proposal) are not atomic together. A crash
  * between them leaves an extra version, or an applied change whose proposal still waits. Accepting such a proposal
- * again does not apply it twice: the version an accept writes names its proposal, and an accept that finds its own
- * version already followed by the changed text only finishes the proposal ({@link PresetStore.decide}). Once an
+ * again does not apply it twice: the preset record that carries an accepted change (an update of any field, or the
+ * preset a create made) also carries the proposal's ID in `applied`, a receipt in the same record and so written
+ * together with the change. An accept that finds its receipt only finishes the proposal ({@link PresetStore.decide});
+ * the next write of the record for another reason drops the receipts of proposals that no longer wait. Once an
  * automatic change is written, a failure of the housekeeping after it (its proposal record, pruning) is reported to
  * `onWriteError` and the change is still answered as applied, so the agent does not retry it.
  *
@@ -221,11 +223,21 @@ export function versionKey(preset: string, seq: number): string {
 
 /**
  * @param preset - a preset.
- * @returns it without its content, with the content's length.
+ * @returns it without its content and its bookkeeping (`applied`), with the content's length.
  */
 export function presetInfo(preset: Preset): PresetInfo {
-  const { content, ...rest } = preset;
+  const { content, applied: _applied, ...rest } = preset;
   return { ...rest, chars: content.length };
+}
+
+/**
+ * @param preset - a preset record.
+ * @param applied - the receipts it is to carry.
+ * @returns the record with exactly these receipts; without the field when there are none.
+ */
+function withReceipts(preset: Preset, applied: readonly string[]): Preset {
+  const { applied: _old, ...rest } = preset;
+  return applied.length === 0 ? rest : { ...rest, applied: [...applied] };
 }
 
 /**
@@ -851,8 +863,10 @@ export class PresetStore {
    * proposal as it says now: `edits` to the content as it is at this moment (so the user's changes in between
    * survive), a whole `content` only while the preset's rev still equals `base_rev`; an accepted change leaves a
    * version (`agent`) that names the proposal. An acceptance that cannot apply ends the proposal `failed` with `error`
-   * (a final state). An acceptance of a proposal whose change an earlier acceptance wrote before it failed only
-   * finishes the proposal as `accepted`.
+   * (a final state). The record an acceptance writes (the changed preset, or the created one) carries the proposal's
+   * ID in `applied`, written together with the change; an acceptance that finds that receipt (an earlier acceptance
+   * wrote the change, then failed before finishing the proposal) only finishes the proposal as `accepted`, with the
+   * preset as it is now (for a create: the preset carrying the receipt, whatever its name is now).
    * @param id - the proposal.
    * @param decision - accept or reject.
    * @param actor - who decides.
@@ -893,20 +907,25 @@ export class PresetStore {
   private async decideUpdate(id: string, decision: "accept" | "reject"): Promise<DecideResult> {
     const proposal = this.proposal(id);
     if (proposal.status !== "pending") return this.decided(proposal);
-    if (decision === "reject") return this.finishOne(proposal, { status: "rejected" });
     const preset = proposal.preset === null ? undefined : this.tables.presets.get(proposal.preset);
-    if (preset === undefined)
-      return this.finishOne(proposal, { status: "failed", error: "The preset was deleted." });
-    // An earlier accept wrote the change but did not finish the proposal: finish it without applying it again.
-    const earlier = this.appliedBy(proposal.id, preset);
-    if (earlier !== null) {
+    // The receipt: an earlier accept wrote the change but did not finish the proposal. Finish it, apply nothing.
+    // A reject that comes now cannot take the change back, so it ends `accepted` too: the proposal says what is
+    // true, and the user brings the earlier text back from the versions.
+    if (preset?.applied?.includes(proposal.id) === true) {
+      // The version that accept wrote, when it wrote one and it is not pruned yet; information only.
+      const previous = this.versionsOf(preset.id)
+        .filter((version) => version.proposal === proposal.id)
+        .reduce((max, version) => Math.max(max, version.seq), 0);
       const finished = await this.finishOne(proposal, {
         status: "accepted",
-        result_rev: earlier.rev,
-        previous_version: earlier.seq,
+        result_rev: preset.rev,
+        ...(previous === 0 ? {} : { previous_version: previous }),
       });
       return { proposal: finished.proposal, preset };
     }
+    if (decision === "reject") return this.finishOne(proposal, { status: "rejected" });
+    if (preset === undefined)
+      return this.finishOne(proposal, { status: "failed", error: "The preset was deleted." });
     let content = preset.content;
     if (proposal.edits !== undefined) {
       try {
@@ -952,32 +971,21 @@ export class PresetStore {
     return { proposal: finished.proposal, preset: written.preset };
   }
 
-  /**
-   * Whether an accept of this proposal already changed the preset. The version an accept writes names its proposal
-   * and holds the text the change replaced; a version is written only when the name or content really changes, so the
-   * change landed exactly when the text right after that version (the next version's, or the preset's own when it is
-   * the newest) differs from it. A version followed by the same text is left over from an accept that stopped before
-   * writing the preset. Pruning drops the oldest versions first, skipping only the one {@link userTextVersion} keeps,
-   * so while this version exists every later one does too. When pruning has dropped it, this answers null and the
-   * accept applies as usual.
-   * @param proposal - the proposal ID.
-   * @param preset - the preset as it is now.
-   * @returns the version that accept wrote and the rev of the text it left, or null when no accept changed the preset.
-   */
-  private appliedBy(proposal: string, preset: Preset): { seq: number; rev: string } | null {
-    const versions = this.versionsOf(preset.id).toSorted((a, b) => a.seq - b.seq);
-    const index = versions.findLastIndex((version) => version.proposal === proposal);
-    const own = versions[index];
-    if (own === undefined) return null;
-    const after = versions[index + 1] ?? preset;
-    if (after.name === own.name && after.content === own.content) return null;
-    return { seq: own.seq, rev: revOf(after.content) };
-  }
-
   /** The decision of a create proposal, under the name lock. */
   private async decideCreate(id: string, decision: "accept" | "reject"): Promise<DecideResult> {
     const proposal = this.proposal(id);
     if (proposal.status !== "pending") return this.decided(proposal);
+    // The receipt: an earlier accept made the preset (whatever it is named now) but did not finish the proposal.
+    // A reject that comes now ends `accepted` too: the preset exists, and the user deletes it if it is not wanted.
+    const made = this.list().find((preset) => preset.applied?.includes(proposal.id) === true);
+    if (made !== undefined) {
+      const finished = await this.finishOne(proposal, {
+        status: "accepted",
+        result_rev: made.rev,
+        created_preset: made.id,
+      });
+      return { proposal: finished.proposal, preset: made };
+    }
     if (decision === "reject") return this.finishOne(proposal, { status: "rejected" });
     let preset: Preset;
     try {
@@ -988,6 +996,7 @@ export class PresetStore {
         enabled: true,
         inline: proposal.inline ?? false,
         auto_improve: false,
+        applied: [proposal.id],
       });
     } catch (error) {
       if (!(error instanceof PresetError)) throw error;
@@ -1125,8 +1134,12 @@ export class PresetStore {
 
   /**
    * Store a preset's change: a version of the replaced name and content first when either really changes, then the
-   * preset, then drop the versions past the limit. Nothing is written when no field changes.
-   * @param proposal - the proposal an accept applies, recorded on the version.
+   * preset, then drop the versions past the limit. Nothing is written when no field changes and no proposal is given.
+   *
+   * The record's receipts (`applied`) are taken from `current`, never from `next`: those of proposals that no longer
+   * wait are dropped, and an accepted proposal's ID is added, so the record that carries its change also carries its
+   * receipt (written even when no field changes).
+   * @param proposal - the proposal an accept applies: its receipt, and the marker on the version.
    * @returns the preset as stored and the version that holds the replaced text (null when none was written).
    */
   private async write(
@@ -1142,9 +1155,13 @@ export class PresetStore {
       current.enabled !== next.enabled ||
       current.inline !== next.inline ||
       current.auto_improve !== next.auto_improve;
-    if (!changed) return { preset: current, previous: null };
+    if (!changed && proposal === undefined) return { preset: current, previous: null };
     const previous = textChanged ? await this.addVersion(current, source, proposal) : null;
-    const stored: Preset = { ...next, updated_at: this.stamp() };
+    const receipts = (current.applied ?? []).filter(
+      (id) => id !== proposal && this.tables.proposals.get(id)?.status === "pending",
+    );
+    if (proposal !== undefined) receipts.push(proposal);
+    const stored: Preset = withReceipts({ ...next, updated_at: this.stamp() }, receipts);
     await this.tables.presets.put(stored.id, stored);
     this.emit({ presets: [stored.id], proposals: [] });
     if (previous !== null) await this.pruneVersions(stored.id);

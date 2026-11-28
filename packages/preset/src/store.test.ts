@@ -6,6 +6,7 @@ import {
   KeyedLock,
   PresetError,
   PresetStore,
+  presetInfo,
   type CallOrigin,
   type ProposeOutcome,
   type StoreOptions,
@@ -1042,11 +1043,126 @@ describe("an accept that stopped part-way", () => {
     const { store, tables, preset, proposal } = await withSelfContainingEdit();
     tables.proposals.failPuts(1);
     await expect(store.decide(proposal.id, "accept", "user")).rejects.toThrow("write failed");
-    const rev = defined(store.get(preset.id)).rev;
     await store.update({ id: preset.id, content: `${applied}- four\n` });
     const again = await store.decide(proposal.id, "accept", "user");
-    expect(again.proposal).toMatchObject({ status: "accepted", result_rev: rev });
-    expect(defined(store.get(preset.id)).content).toBe(`${applied}- four\n`);
+    const now = defined(store.get(preset.id));
+    // The rev is the preset's as it is now, the user's change included.
+    expect(again.proposal).toMatchObject({ status: "accepted", result_rev: now.rev });
+    expect(now.content).toBe(`${applied}- four\n`);
+  });
+
+  it("finishes it without applying it again after its version was pruned", async () => {
+    const { store, tables, preset, proposal } = await withSelfContainingEdit();
+    tables.proposals.failPuts(1);
+    await expect(store.decide(proposal.id, "accept", "user")).rejects.toThrow("write failed");
+    // Later user edits that keep the edit's old_text, until the accept's version is pruned.
+    let content = applied;
+    for (let index = 0; index <= PRESET_LIMITS.versions; index += 1) {
+      content = `${content}- n${String(index)}\n`;
+      await store.update({ id: preset.id, content });
+    }
+    expect(store.versions(preset.id).some((version) => version.proposal === proposal.id)).toBe(
+      false,
+    );
+    const again = await store.decide(proposal.id, "accept", "user");
+    expect(again.proposal.status).toBe("accepted");
+    expect(defined(store.get(preset.id)).content).toBe(content);
+  });
+
+  it("keeps the user's later description when a description-only accept is retried", async () => {
+    const { store, tables } = setup();
+    const preset = await seed(store);
+    const proposal = proposed(
+      await store.proposeUpdate({ preset: preset.id, description: "Agent's", note: "n" }, inTurn()),
+    );
+    tables.proposals.failPuts(1);
+    await expect(store.decide(proposal.id, "accept", "user")).rejects.toThrow("write failed");
+    // No version for a description, but the receipt is in the preset record.
+    expect(store.versions(preset.id)).toEqual([]);
+    expect(defined(store.get(preset.id))).toMatchObject({
+      description: "Agent's",
+      applied: [proposal.id],
+    });
+    await store.update({ id: preset.id, description: "User's" });
+    const again = await store.decide(proposal.id, "accept", "user");
+    expect(again.proposal.status).toBe("accepted");
+    expect(defined(store.get(preset.id)).description).toBe("User's");
+  });
+
+  it("does not create a preset twice when a create accept is retried", async () => {
+    const { store, tables } = setup();
+    const proposal = proposed(
+      await store.proposeCreate(
+        { name: "Lighting", description: "", content: "c", note: "n" },
+        inTurn(),
+      ),
+    );
+    tables.proposals.failPuts(1);
+    await expect(store.decide(proposal.id, "accept", "user")).rejects.toThrow("write failed");
+    const made = defined(store.list()[0]);
+    expect(made.applied).toEqual([proposal.id]);
+    const again = await store.decide(proposal.id, "accept", "user");
+    expect(again.proposal).toMatchObject({ status: "accepted", created_preset: made.id });
+    expect(again.preset?.id).toBe(made.id);
+    expect(store.list()).toHaveLength(1);
+  });
+
+  it("ends a proposal accepted when a reject comes after its change was written", async () => {
+    const { store, tables } = setup();
+    const created = proposed(
+      await store.proposeCreate(
+        { name: "Lighting", description: "", content: "c", note: "n" },
+        inTurn(),
+      ),
+    );
+    tables.proposals.failPuts(1);
+    await expect(store.decide(created.id, "accept", "user")).rejects.toThrow("write failed");
+    const made = defined(store.list()[0]);
+    // The preset exists: a reject cannot take that back, and the proposal must not say it was never applied.
+    const rejected = await store.decide(created.id, "reject", "user");
+    expect(rejected.proposal).toMatchObject({ status: "accepted", created_preset: made.id });
+    expect(store.list()).toHaveLength(1);
+
+    const update = proposed(
+      await store.proposeUpdate(
+        { preset: made.id, content: "changed", note: "n" },
+        { ...inTurn(), delegated: false },
+      ),
+    );
+    tables.proposals.failPuts(1);
+    await expect(store.decide(update.id, "accept", "user")).rejects.toThrow("write failed");
+    expect(defined(store.get(made.id)).content).toBe("changed");
+    const second = await store.decide(update.id, "reject", "user");
+    expect(second.proposal.status).toBe("accepted");
+    expect(defined(store.get(made.id)).content).toBe("changed");
+    // A proposal whose change was never written is rejected as before.
+    const plain = proposed(
+      await store.proposeUpdate(
+        { preset: made.id, content: "again", note: "n" },
+        { ...inTurn(), delegated: false },
+      ),
+    );
+    expect((await store.decide(plain.id, "reject", "user")).proposal.status).toBe("rejected");
+    expect(defined(store.get(made.id)).content).toBe("changed");
+  });
+
+  it("does not create a preset twice when the user renamed it before the retry", async () => {
+    const { store, tables } = setup();
+    const proposal = proposed(
+      await store.proposeCreate(
+        { name: "Lighting", description: "", content: "c", note: "n" },
+        inTurn(),
+      ),
+    );
+    tables.proposals.failPuts(1);
+    await expect(store.decide(proposal.id, "accept", "user")).rejects.toThrow("write failed");
+    const made = defined(store.list()[0]);
+    // The proposal still waits, so the rename keeps its receipt.
+    const renamed = await store.update({ id: made.id, name: "Light" });
+    expect(renamed.applied).toEqual([proposal.id]);
+    const again = await store.decide(proposal.id, "accept", "user");
+    expect(again.proposal).toMatchObject({ status: "accepted", created_preset: made.id });
+    expect(store.list().map((preset) => preset.name)).toEqual(["Light"]);
   });
 
   it("applies it once when the first accept stopped before the preset was written", async () => {
@@ -1062,6 +1178,55 @@ describe("an accept that stopped part-way", () => {
       proposal.id,
       proposal.id,
     ]);
+  });
+});
+
+describe("the receipts of accepted proposals", () => {
+  it("are dropped by the next write once the proposal is finished", async () => {
+    const { store } = setup();
+    const preset = await seed(store, { auto_improve: true, content: "a" });
+    const proposal = proposed(
+      await store.proposeUpdate({ preset: preset.id, content: "b", note: "n" }, inTurn()),
+    );
+    const accepted = await store.decide(proposal.id, "accept", "user");
+    expect(accepted.preset?.applied).toEqual([proposal.id]);
+    // The rev is the content's alone.
+    expect(accepted.preset?.rev).toBe(
+      createHash("sha256").update("b", "utf8").digest("hex").slice(0, 8),
+    );
+    // An automatic change is a write like any other.
+    await store.proposeUpdate({ preset: preset.id, edits: edit("b", "c"), note: "n" }, inTurn());
+    expect(defined(store.get(preset.id)).applied).toBeUndefined();
+  });
+
+  it("are dropped by a user's write too, and kept for a proposal that still waits", async () => {
+    const { store, tables } = setup();
+    const preset = await seed(store);
+    const done = proposed(
+      await store.proposeUpdate({ preset: preset.id, description: "one", note: "n" }, inTurn()),
+    );
+    await store.decide(done.id, "accept", "user");
+    const stuck = proposed(
+      await store.proposeUpdate({ preset: preset.id, description: "two", note: "n" }, inTurn()),
+    );
+    tables.proposals.failPuts(1);
+    await expect(store.decide(stuck.id, "accept", "user")).rejects.toThrow("write failed");
+    expect(defined(store.get(preset.id)).applied).toEqual([stuck.id]);
+    await store.update({ id: preset.id, inline: true });
+    expect(defined(store.get(preset.id)).applied).toEqual([stuck.id]);
+    await store.decide(stuck.id, "accept", "user");
+    await store.update({ id: preset.id, inline: false });
+    expect(defined(store.get(preset.id)).applied).toBeUndefined();
+  });
+
+  it("are left out of the list form", async () => {
+    const { store } = setup();
+    const proposal = proposed(
+      await store.proposeCreate({ name: "N", description: "", content: "c", note: "n" }, inTurn()),
+    );
+    const { preset } = await store.decide(proposal.id, "accept", "user");
+    expect(defined(preset).applied).toEqual([proposal.id]);
+    expect(presetInfo(defined(preset))).not.toHaveProperty("applied");
   });
 });
 

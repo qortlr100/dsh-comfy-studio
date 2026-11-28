@@ -89,10 +89,17 @@ export interface Preset {
   rev: string;
   created_at: string;
   updated_at: string;
+  /**
+   * Internal bookkeeping; a view ignores it. The IDs of accepted proposals whose change is in this record while their
+   * own record may not say so yet: the receipt is written in the same record as the change, so a crash cannot tear
+   * them apart, and accepting such a proposal again only finishes it. Never set from a route body or a tool argument;
+   * the next write of the record drops the IDs of proposals that no longer wait. `rev` does not depend on it.
+   */
+  applied?: string[];
 }
 
-/** A preset without its content, for lists. */
-export type PresetInfo = Omit<Preset, "content"> & {
+/** A preset without its content (and without its bookkeeping), for lists. */
+export type PresetInfo = Omit<Preset, "content" | "applied"> & {
   /** The length of the content in characters. */
   chars: number;
 };
