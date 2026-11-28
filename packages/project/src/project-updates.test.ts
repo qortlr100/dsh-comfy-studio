@@ -27,6 +27,7 @@ import CsProject, {
   type SessionId,
 } from "./index.ts";
 import {
+  OWN_RECORDS_HEAD,
   STATE_HEAD,
   UPDATE_HEAD,
   foldSeen,
@@ -395,6 +396,43 @@ describe("project state message", () => {
         records: { [gen.id]: "running" },
       },
     });
+  });
+
+  it("lists, after the summary, the finished records of this conversation that are outside the history", async () => {
+    const fixture = await start();
+    fixture.project.registerOperation({
+      version: "1",
+      description: "A setting outside the history.",
+      inputs: {},
+      deterministic: false,
+      outputs: [],
+      resource: "none",
+      name: "image.choose",
+      component: "image",
+      params: { model: { type: "string" } },
+      outsideHistory: true,
+      summarize: (record) => `chose ${String(record.params["model"])}`,
+      execute: () => Promise.resolve({ outputs: [] }),
+    } satisfies OperationSpec);
+    const inChat = (session: SessionId): RecordOrigin => ({
+      ...user("choose"),
+      surface: "chat",
+      session,
+    });
+    // One in the app and one in another chat: neither belongs to this conversation.
+    await fixture.run(user("choose"), "image.choose", { model: "app" });
+    await fixture.run(inChat(brandString<SessionId>("s2")), "image.choose", { model: "other" });
+    const mine = await fixture.run(inChat(SESSION), "image.choose", { model: "pika" });
+
+    const message = projectMessage(fixture.project, fixture.deps, SESSION, fixture.log.seen);
+    const text = message === null ? "" : textOf(message);
+    expect(text.split("\n").slice(-2)).toEqual([
+      OWN_RECORDS_HEAD,
+      `- done ${mine.id} (user in chat): chose pika`,
+    ]);
+    // It counts as seen: the next step has nothing to add.
+    expect(fixture.log.step()).not.toBeNull();
+    expect(fixture.log.step()).toBeNull();
   });
 
   it("gives the component summaries the session that receives the state message", async () => {

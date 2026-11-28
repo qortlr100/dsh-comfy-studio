@@ -208,6 +208,13 @@ function whoOf(record: ProjectRecord, session: SessionId): string {
   }
 }
 
+/** The line before the records of the conversation that a project state message lists after the summary. */
+export const OWN_RECORDS_HEAD =
+  "Finished records of this conversation that the summary's recent list leaves out (they are outside the history list):";
+
+/** The most such records a project state message lists (the latest ones). */
+export const OWN_RECORDS_SHOWN = 10;
+
 /** The lines of one record: `- <status> <record> (<who>): <text>`, then a done record's outputs, indented. */
 function recordLines(
   project: CsProject,
@@ -270,7 +277,9 @@ export function renderState(
  * The project message one step of a session needs, or null.
  * - No bound project: null.
  * - No project state message in the state, or one of another project: the project state message, whose source shows
- *   every record written so far (`base`), the unfinished ones in their status, and the current position.
+ *   every record written so far (`base`), the unfinished ones in their status, and the current position. After the
+ *   summary it lists, under {@link OWN_RECORDS_HEAD}, the latest finished records of this session that are outside
+ *   the history (the summary does not hold them), in the record line format below.
  * - Otherwise the project update message, or null when it would be empty. It lists, in write order, each record of the
  *   history list up to the current position, and each record outside the history (`OperationSpec.outsideHistory`, and
  *   the proposal records `proj.propose` and `proj.proposal_decide`), that
@@ -308,8 +317,36 @@ export function projectMessage(
   if (id === null) return null;
   const records = project.listRecords(id);
   const { at } = project.line(id);
+  const outside = new Set([
+    PROPOSE_OPERATION,
+    DECIDE_OPERATION,
+    ...project
+      .listOperations()
+      .filter((spec) => spec.outsideHistory === true)
+      .map((spec) => spec.name),
+  ]);
   if (seen.from === null || seen.project !== id) {
-    const text = renderState(project, deps, id, session);
+    // The summary's recent list is the history list, and `base` counts every record as seen: without these lines the
+    // finished records of this conversation outside the history (the import of the attachments of the very message
+    // that starts the chat) would never reach the agent.
+    const own = records
+      .filter(
+        (record) =>
+          record.session === session &&
+          outside.has(String(record.operation)) &&
+          finished(record.status),
+      )
+      .slice(-OWN_RECORDS_SHOWN);
+    const { proposals } = project.getState(id).components.proj;
+    const text = [
+      renderState(project, deps, id, session),
+      ...(own.length === 0
+        ? []
+        : [
+            OWN_RECORDS_HEAD,
+            ...own.flatMap((record) => recordLines(project, deps, record, session, proposals)),
+          ]),
+    ].join("\n");
     const open = Object.fromEntries(
       records
         .filter((record) => !finished(record.status))
@@ -326,14 +363,6 @@ export function projectMessage(
     });
   }
   const chain = ancestry(new Map(records.map((record) => [record.id, record])), at);
-  const outside = new Set([
-    PROPOSE_OPERATION,
-    DECIDE_OPERATION,
-    ...project
-      .listOperations()
-      .filter((spec) => spec.outsideHistory === true)
-      .map((spec) => spec.name),
-  ]);
   const shown = new Map(
     records.map((record, index) => [
       record.id,

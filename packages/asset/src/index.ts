@@ -2,8 +2,9 @@
  * The asset feature component as the `csAsset` Cordis service. It registers itself as the project layer's asset store
  * (the files of each project live in its own folder: see `store.ts`), the `asset` component with its reducer (the
  * project's asset library) and operations, and, while dsh's Connection is mounted, the routes that serve and receive
- * asset files (`routes.ts`). The ffmpeg service `csFfmpeg` is optional: without it assets have no size, duration or
- * thumbnail.
+ * asset files (`routes.ts`). It also registers the `asset` mention kind (`mention.ts`) and imports the media a person
+ * attaches in a project's chat (`chat-attachments.ts`; DSH's `attachments` service is optional). The ffmpeg service
+ * `csFfmpeg` is optional: without it assets have no size, duration or thumbnail.
  *
  * The store follows DreamVerse `@dv/asset-pool` (MIT, commit ec0ac62760).
  *
@@ -15,6 +16,8 @@ import z from "@deepseek-ai/schemastery";
 import type {} from "@cs/ffmpeg";
 import type { AssetId, ProjectId } from "@cs/project";
 import { toolNameOf } from "@cs/project";
+import { registerChatAttachments } from "./chat-attachments.ts";
+import { describeAsset } from "./mention.ts";
 import { assetOperations } from "./operations.ts";
 import { assetReducer } from "./reducer.ts";
 import { assetRoutes } from "./routes.ts";
@@ -32,6 +35,15 @@ export {
 } from "./store.ts";
 export { Thumbnails, type FfmpegPort } from "./thumbs.ts";
 export { assetRoutes, type RouteDeps } from "./routes.ts";
+export {
+  CHAT_IMPORT_WAIT_MS,
+  ChatAttachments,
+  chatMediaType,
+  imageName,
+  type AttachmentPaths,
+  type ChatAttachmentDeps,
+} from "./chat-attachments.ts";
+export { describeAsset, type MentionDeps } from "./mention.ts";
 
 declare module "@deepseek-ai/cordis" {
   interface Context {
@@ -116,20 +128,44 @@ export default class CsAsset extends Service {
       () => ctx.csProject.registerReducer(ASSET_COMPONENT, assetReducer),
       "csAsset reducer",
     );
+    const toolOf = (operation: string): string | null => {
+      const spec = ctx.csProject.listOperations().find((candidate) => candidate.name === operation);
+      return spec === undefined || spec.agent === "none" ? null : toolNameOf({ name: operation });
+    };
     const specs = assetOperations({
       entry: (asset) => this.files.find(asset),
       path: (asset) => this.files.path(asset),
       url: (asset) => this.files.url(asset),
-      toolOf: (operation) => {
-        const spec = ctx.csProject
-          .listOperations()
-          .find((candidate) => candidate.name === operation);
-        return spec === undefined || spec.agent === "none" ? null : toolNameOf({ name: operation });
-      },
+      toolOf,
     });
     for (const spec of specs) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csAsset ${spec.name}`);
     }
+    ctx.effect(
+      () =>
+        ctx.csProject.registerMentionKind({
+          kind: "asset",
+          component: ASSET_COMPONENT,
+          describe: (state, id) =>
+            describeAsset(state, id, { entry: (asset) => this.files.find(asset), toolOf }),
+        }),
+      "csAsset mention kind",
+    );
+    // The images, videos and sounds a person attaches in a project's chat become assets of the project.
+    registerChatAttachments(ctx, {
+      sessionProject: (session) => ctx.csProject.sessionProject(session),
+      holdToolCalls: (session, work) => {
+        ctx.csProject.holdToolCalls(session, work);
+      },
+      run: (request) => ctx.csProject.run(request),
+      attachments: () => ctx.get("attachments"),
+      files: this.files,
+      probe,
+      maxBytes: config.maxUploadBytes,
+      warn: (message) => {
+        log.warn(message);
+      },
+    });
     ctx.inject(["connection"], (connected) => {
       const routes = assetRoutes({
         files: this.files,

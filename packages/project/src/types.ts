@@ -78,6 +78,25 @@ export type RecordInputRef = InputRefArms[keyof InputRefArms];
 /** One version reference, such as `{prop: 'p1', version: 2}`: a reference kind's key with the ID, and the version. */
 export type VersionRef = VersionArms[KindKey];
 
+/**
+ * How the owner of a thing describes it to the agent when the user points at it in a chat message with a citation
+ * `@[label](cs:<kind>/<id>)`; `csProject.registerMentionKind` takes it.
+ */
+export interface MentionKindSpec {
+  /** The kind in the citation URI (`workflow`, `character`): lower-case letters, digits and `_`; not `record`, `input`. */
+  kind: string;
+  /** The owning component key; registered before the kind. */
+  component: string;
+  /**
+   * @param state - the project's current state.
+   * @param id - the ID the citation names.
+   * @returns what the agent should know about the thing, in English: its ID and name first, then the facts a request
+   *   about it needs, and the tool that reads the rest. A few lines; the reader cuts a long text. Null when the kind
+   *   has no such ID.
+   */
+  describe(state: ProjectState, id: string): string | null | Promise<string | null>;
+}
+
 /** How the owner of a reference kind answers for one version; `csProject.registerReferenceKind` takes it. */
 export interface ReferenceKindSpec<K extends keyof ComponentStates = keyof ComponentStates> {
   /** The stored key and the agent noun, such as `prop`. Never `asset`, `record` or `version`. */

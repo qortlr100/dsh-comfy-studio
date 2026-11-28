@@ -20,6 +20,7 @@
     "@cs/asset": "workspace:*",
     "@cs/catalog": "workspace:*",
     "@cs/character": "workspace:*",
+    "@cs/chat-references": "workspace:*",
     "@cs/document": "workspace:*",
     "@cs/ffmpeg": "workspace:*",
     "@cs/generation": "workspace:*",

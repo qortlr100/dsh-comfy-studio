@@ -63,6 +63,7 @@ import { projTools, type ProjToolDeps } from "./proj-tools.ts";
 import { registerProjectUpdates } from "./project-updates.ts";
 import { ProposalDecider, type ProposalDecision, type ProposalOutcome } from "./proposals.ts";
 import { RecordStore } from "./record-store.ts";
+import { MentionKinds } from "./mention-kinds.ts";
 import { projReducer, ReducerRegistry } from "./reducers.ts";
 import { Runner } from "./runner.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -87,6 +88,7 @@ import type {
   RecordInputRef,
   RecordOrigin,
   Reducer,
+  MentionKindSpec,
   ReferenceKindSpec,
   RunRequest,
   RunResult,
@@ -193,6 +195,7 @@ export default class CsProject extends Service {
   private readonly history: History;
   private readonly runner: Runner;
   private readonly scheduler: Scheduler;
+  private readonly mentionKinds: MentionKinds;
   /** What components do just before a project is removed ({@link beforeRemoveProject}). */
   private readonly removalListeners = new Set<(project: ProjectId) => Promise<void> | void>();
   private readonly sessions: Sessions;
@@ -273,6 +276,12 @@ export default class CsProject extends Service {
       reducers: this.reducers,
       runner: this.runner,
     });
+    this.mentionKinds = new MentionKinds(
+      (key) => this.runner.hasComponent(key),
+      (message) => {
+        ctx.logger("csProject").warn(message);
+      },
+    );
     this.sessions = new Sessions();
     this.agentTools = new AgentTools(ctx, {
       sessions: this.sessions,
@@ -772,6 +781,34 @@ export default class CsProject extends Service {
   /** @returns the registered reference kinds in registration order, for agent text. */
   listReferenceKinds(): readonly string[] {
     return this.reducers.listReferenceKinds();
+  }
+
+  /**
+   * Register a mention kind: how a component describes one of its things when the user points at it in a chat
+   * message (`@[label](cs:<kind>/<id>)`). A plugin calls it inside `ctx.effect`, after `registerComponent` of the
+   * owning key.
+   * @param spec - the kind and its describe function.
+   * @returns a function that removes the kind. Throws `kind_exists`, or `invalid_params` for a reserved or malformed
+   *   kind and for an unregistered component key.
+   */
+  registerMentionKind(spec: MentionKindSpec): () => void {
+    return this.mentionKinds.register(spec);
+  }
+
+  /** @returns the registered mention kinds in registration order. */
+  listMentionKinds(): readonly string[] {
+    return this.mentionKinds.list();
+  }
+
+  /**
+   * What the owner of a mention kind says about one of its things.
+   * @param state - the project's current state.
+   * @param kind - the kind of a citation URI (`citationTarget`).
+   * @param id - the ID the citation names.
+   * @returns the description; null for an unregistered kind and for an ID the kind does not have. Never rejects.
+   */
+  describeMention(state: ProjectState, kind: string, id: string): Promise<string | null> {
+    return this.mentionKinds.describe(state, kind, id);
   }
 
   /**
