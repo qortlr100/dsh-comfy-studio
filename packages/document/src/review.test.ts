@@ -61,6 +61,26 @@ async function lostDocument() {
   return { f, id, blob };
 }
 
+describe("changes of one document made at the same time", () => {
+  it("apply one after another, so the edits of both are in the text", async () => {
+    const f = await mount();
+    const id = await f.make("A.md", "alpha beta");
+    // Neither call waits for the other; the project layer executes them in the order they were recorded, and each
+    // computes its text from the one before.
+    await Promise.all([
+      f.run(DOC_OPERATIONS.update, {
+        doc: id,
+        edits: [{ old_text: "alpha", new_text: "ALPHA" }],
+      }),
+      f.run(DOC_OPERATIONS.update, { doc: id, edits: [{ old_text: "beta", new_text: "BETA" }] }),
+      f.run(DOC_OPERATIONS.update, { doc: id, name: "B.md" }),
+    ]);
+    expect(f.textOf(id)).toBe("ALPHA BETA");
+    expect(f.item(id).name).toBe("B.md");
+    expect(f.item(id).versions).toHaveLength(3);
+  });
+});
+
 describe("a text the asset store lost", () => {
   it("is refused by doc.read and by doc.update with edits as unknown_asset", async () => {
     const { f, id } = await lostDocument();

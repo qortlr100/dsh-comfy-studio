@@ -32,6 +32,7 @@ import type {
   RecordId,
   RecordOrigin,
   RunRequest,
+  RunResult,
 } from "./types.ts";
 
 declare module "@cs/project/types" {
@@ -732,7 +733,7 @@ describe("Runner", () => {
     expect(m.runner.listOperations()).toEqual([]);
   });
 
-  it("lets other edits run while a generation executes", async () => {
+  it("lets other edits run while a background generation executes", async () => {
     const m = startModules();
     const project = await createTestProject(m);
     const held = gate();
@@ -741,6 +742,8 @@ describe("Runner", () => {
         name: "image.generate",
         component: "image",
         resource: "gpu",
+        // A long operation is a background one; an immediate one would hold the project's line of executions.
+        background: true,
         execute: async () => {
           await held.promise;
           return { outputs: [] };
@@ -758,7 +761,65 @@ describe("Runner", () => {
     expect(edit.record?.status).toBe("done");
     expect(recordsOf(m, project, "image.generate")[0]?.status).toBe("running");
     held.resolve();
-    expect((await gen).record?.status).toBe("done");
+    expect((await gen).record?.status).toBe("pending");
+    await vi.waitFor(() => {
+      expect(recordsOf(m, project, "image.generate")[0]?.status).toBe("done");
+    });
+  });
+
+  it("executes the immediate runs of a project one after another, each on a state that holds the one before", async () => {
+    const m = startModules();
+    const project = await createTestProject(m);
+    const other = await createTestProject(m);
+    const held = gate();
+    /** What each execute found in the state it was given: the `batch.note` records that were done. */
+    const seen: string[][] = [];
+    m.runner.registerOperation(
+      operation({
+        name: "batch.note",
+        component: "batch",
+        execute: async (context) => {
+          seen.push(
+            context.state.components.proj.records
+              .filter((record) => record.operation === "batch.note" && record.status === "done")
+              .map((record) => String(record.params["text"])),
+          );
+          if (context.params["text"] === "first") await held.promise;
+          if (context.params["text"] === "broken") throw new Error("no");
+          return { outputs: [] };
+        },
+      }),
+    );
+    const add = (where: ProjectId, text: string): Promise<RunResult> =>
+      m.runner.run({ ...request(where, "batch.note"), params: { text } });
+
+    const first = add(project, "first");
+    await vi.waitFor(() => {
+      expect(recordsOf(m, project, "batch.note")[0]?.status).toBe("running");
+    });
+    const broken = add(project, "broken");
+    const third = add(project, "third");
+    // Both are recorded at once, in order, and wait for their turn.
+    await vi.waitFor(() => {
+      expect(recordsOf(m, project, "batch.note").map((record) => record.status)).toEqual([
+        "running",
+        "pending",
+        "pending",
+      ]);
+    });
+    // Another project does not wait.
+    expect((await add(other, "elsewhere")).record?.status).toBe("done");
+    expect(seen).toEqual([[], []]);
+
+    held.resolve();
+    expect((await first).record?.status).toBe("done");
+    // A failed one ends its turn too.
+    expect((await broken).record?.status).toBe("failed");
+    expect((await third).record?.status).toBe("done");
+    expect(seen).toEqual([[], [], ["first"], ["first"]]);
+    // The line is empty again: a later run starts at once.
+    expect((await add(project, "later")).record?.status).toBe("done");
+    expect(seen.at(-1)).toEqual(["first", "third"]);
   });
 
   it("loads a stored log whose operations and reference kind have no owner, and refuses a new call with that version", async () => {

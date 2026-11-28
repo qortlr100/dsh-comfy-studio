@@ -170,6 +170,14 @@ function scheduledAfter(spec: OperationSpec, request: RunRequest): RecordId[] | 
   return request.after ?? (spec.background === true ? [] : undefined);
 }
 
+/** One immediate run's place in its project's line of executions (`Runner.takeTurn`). */
+interface Turn {
+  /** Settles when every immediate run before this one in the project has ended. */
+  before: Promise<void>;
+  /** Lets the next one start. */
+  end: () => void;
+}
+
 /** The operation registry and the change path. */
 export class Runner {
   private readonly operations = new Map<string, OperationSpec>();
@@ -180,6 +188,11 @@ export class Runner {
   private readonly executingIn = new Map<RecordId, ProjectId>();
   /** Records a write discarded before they started executing; `execute` ends them at once. */
   private readonly discarded = new Set<RecordId>();
+  /**
+   * The end of each project's line of immediate executions: it settles when the last immediate run of the project
+   * that took a turn has ended (see {@link takeTurn}).
+   */
+  private readonly turns = new Map<ProjectId, Promise<void>>();
   /**
    * Records `cancel` stopped while they were neither queued nor executing; `execute` ends them at once. `cancel`
    * removes its entry once the record has finished, in case another path ended it.
@@ -300,6 +313,7 @@ export class Runner {
 
     // A background operation is always scheduled, as if the request had named `after: []`.
     const after = scheduledAfter(spec, request);
+    const turns: Turn[] = [];
     const pending = await store.lock(request.project, async () => {
       // The call is refused before the append, so that a refused call writes nothing; the state at the head is the
       // state at the new record's parent, and the lock keeps it current, so an `agent` function decides on the state
@@ -344,13 +358,49 @@ export class Runner {
           after,
           spec.pendingInputRoles ?? [],
         );
+      } else {
+        // Taken under the lock, so the turns of a project are in the order of its records.
+        turns.push(this.takeTurn(request.project));
       }
       return appended;
     });
 
-    if (after !== undefined) return { record: pending, outputs: [], report: null };
-    const final = await this.execute(request.project, pending.id, request.signal);
-    return { record: final, outputs: final.outputs, report: final.report ?? null };
+    const [turn] = turns;
+    if (after !== undefined || turn === undefined) {
+      return { record: pending, outputs: [], report: null };
+    }
+    // An immediate run executes after every immediate run before it in its project has ended, so its `execute` reads
+    // a state that holds what they wrote. Its checks ran before the append and may have seen less: an operation
+    // whose result depends on the state computes it again in `execute`.
+    await turn.before;
+    try {
+      const final = await this.execute(request.project, pending.id, request.signal);
+      return { record: final, outputs: final.outputs, report: final.report ?? null };
+    } finally {
+      turn.end();
+    }
+  }
+
+  /**
+   * Take the next turn in a project's line of immediate executions. The caller holds the project lock and has just
+   * appended the record, so turns follow record order.
+   * @param project - the project.
+   * @returns the turn: `before` settles when every earlier immediate run of the project has ended (it never
+   *   rejects); the caller calls `end` once its own has.
+   */
+  private takeTurn(project: ProjectId): Turn {
+    const before = this.turns.get(project) ?? Promise.resolve();
+    const mine = Promise.withResolvers<undefined>();
+    const ended = mine.promise.then(() => undefined);
+    this.turns.set(project, ended);
+    return {
+      before,
+      end: () => {
+        mine.resolve(undefined);
+        // The last turn of the line leaves nothing behind.
+        if (this.turns.get(project) === ended) this.turns.delete(project);
+      },
+    };
   }
 
   /**
