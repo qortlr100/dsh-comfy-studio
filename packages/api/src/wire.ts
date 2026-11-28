@@ -1,7 +1,8 @@
 /**
  * The JSON the browser receives: the project's current state (`ProjectState` with its component slices sent verbatim)
- * with the assets the state mentions, and the history list. Records travel as `ProjectRecord`, unchanged. The
- * operation declarations are in `wire-operation.ts`.
+ * with the assets the state mentions, and the history list. Records travel as `ProjectRecord`; the state reply cuts
+ * the long strings of their params (see {@link WIRE_PARAM_CHARS}). The operation declarations are in
+ * `wire-operation.ts`.
  *
  * This module holds types and pure functions only and imports no host type, so a browser half can import its types
  * (checked by `@cs/ui-shell`'s browser program).
@@ -69,7 +70,10 @@ export interface WireState {
   head: RecordId;
   /** The last step of the history list; redo can move the current position up to it. */
   tip: RecordId;
-  /** One slice per registered reducer, as Project computed them. */
+  /**
+   * One slice per registered reducer, as Project computed them, except that a string longer than
+   * {@link WIRE_PARAM_CHARS} in the params of a record or a proposal of `proj` is cut.
+   */
   components: ComponentStates;
   /** Every asset the current state mentions (see {@link mentionedAssets}) that the asset store holds. */
   assets: ProjectAsset[];
@@ -147,6 +151,84 @@ export function mentionedAssets(
 }
 
 /**
+ * The longest string in the params of a record or of a proposal that the state reply carries whole. A longer one (a
+ * document's text, which every step of the history would otherwise repeat on each state read) is cut to this many
+ * characters and ends with `…`. The record file and the event stream keep it whole.
+ */
+export const WIRE_PARAM_CHARS = 4000;
+
+/**
+ * @param value - a JSON value of a record's params.
+ * @returns the value with its long strings cut; the same value (by identity) when it holds none.
+ */
+function cutLongStrings(value: unknown): unknown {
+  if (typeof value === "string") {
+    if (value.length <= WIRE_PARAM_CHARS) return value;
+    // Not between the two halves of a surrogate pair.
+    const last = value.charCodeAt(WIRE_PARAM_CHARS - 1);
+    const end = last >= 0xd800 && last <= 0xdbff ? WIRE_PARAM_CHARS - 1 : WIRE_PARAM_CHARS;
+    return `${value.slice(0, end)}…`;
+  }
+  if (Array.isArray(value)) {
+    const items: unknown[] = value;
+    const cut = items.map(cutLongStrings);
+    return cut.some((item, index) => item !== items[index]) ? cut : value;
+  }
+  if (typeof value !== "object" || value === null) return value;
+  return cutParams(value);
+}
+
+/**
+ * @param params - an object of a record's params.
+ * @returns it with the long strings below it cut; the same object when it holds none.
+ */
+function cutParams<T extends object>(params: T): T | Record<string, unknown> {
+  const entries = Object.entries(params);
+  const cut = entries.map(([key, item]): [string, unknown] => [key, cutLongStrings(item)]);
+  return cut.some(([, item], index) => item !== entries[index]?.[1])
+    ? Object.fromEntries(cut)
+    : params;
+}
+
+/**
+ * @param holder - a record or a proposal.
+ * @returns it with the long strings of its params cut; the same object when there is none.
+ */
+function withCutParams<T extends { params: Record<string, unknown> }>(holder: T): T {
+  // A sample record of a test may lack params.
+  const given: Record<string, unknown> | undefined = holder.params;
+  if (given === undefined) return holder;
+  const params = cutParams(given);
+  return params === given ? holder : { ...holder, params };
+}
+
+/**
+ * @param components - the slices as Project computed them.
+ * @returns the slices for the wire: the records and the proposals of `proj` with the long strings of their params cut.
+ *   The same object when nothing is cut.
+ */
+function wireComponents(components: ComponentStates): ComponentStates {
+  const { proj } = components;
+  const records = proj.records.map(withCutParams);
+  const given = Object.entries(proj.proposals);
+  const proposals = given.map(([id, proposal]): [string, Proposal] => [
+    id,
+    withCutParams(proposal),
+  ]);
+  const sameRecords = records.every((record, index) => record === proj.records[index]);
+  const sameProposals = proposals.every(([, proposal], index) => proposal === given[index]?.[1]);
+  if (sameRecords && sameProposals) return components;
+  return {
+    ...components,
+    proj: {
+      ...proj,
+      records: sameRecords ? proj.records : records,
+      proposals: sameProposals ? proj.proposals : Object.fromEntries(proposals),
+    },
+  };
+}
+
+/**
  * Turn the project's current state into the wire form.
  * @param state - the current state.
  * @param line - the last step and the current position.
@@ -175,7 +257,7 @@ export function toWireState(
     project: state.project,
     head: line.at,
     tip: line.tip,
-    components: state.components,
+    components: wireComponents(state.components),
     assets,
   };
 }

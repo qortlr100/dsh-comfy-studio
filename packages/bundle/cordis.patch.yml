@@ -47,6 +47,11 @@
     - id: cs-character
       name: "@cs/character"
 
+    # The document feature component: a project's documents (plans, prompt sheets, review notes,
+    # links). An agent writes and edits them; each change keeps what it replaced as a version.
+    - id: cs-document
+      name: "@cs/document"
+
     # Our agent preset (decided by the user, 2026-11-28; docs/archive/PLAN_1-4.md "고른 것"). The agent
     # changes a project only through the project layer's operations, so it gets no shell and no
     # file tools. Our own tools (cs_proj_* and the operation tools) are not listed here:
