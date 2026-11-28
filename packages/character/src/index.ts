@@ -8,6 +8,7 @@
 import type { ProjectState } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
+import { CHARACTER_MENTION_KIND, describeCharacter } from "./mention.ts";
 import { characterOperations } from "./operations.ts";
 import { findCharacter, sliceOf } from "./read.ts";
 import { charReducer } from "./reducer.ts";
@@ -46,6 +47,15 @@ export default class CsCharacter extends Service {
     ctx.effect(
       () => ctx.csProject.registerReducer(CHAR_COMPONENT, charReducer),
       "csCharacter reducer",
+    );
+    ctx.effect(
+      () =>
+        ctx.csProject.registerMentionKind({
+          kind: CHARACTER_MENTION_KIND,
+          component: CHAR_COMPONENT,
+          describe: describeCharacter,
+        }),
+      "csCharacter mention kind",
     );
     const specs = characterOperations({
       assets: () => ctx.csProject.assets(),

@@ -209,10 +209,13 @@ export function componentPatch(): string {
   return patchFile([{ insert: [{ id: "cs-test-memo", name: COMPONENT_PATH }] }], "memo.patch.yml");
 }
 
-/** The prompts of the chat tests start with `cs-turn:<name>`; scripts answer by that name. */
+/**
+ * The prompts of the chat tests start with `cs-turn:<name>`; scripts answer by that name. The prompt starts a line,
+ * not always the message: dsh puts its note about an attached image before the text the user typed.
+ */
 export function turnOf(request: FakeRequest): string | undefined {
   const prompts = request.messages.flatMap((message) => {
-    const name = message.role === "user" ? /^cs-turn:(\S+)/.exec(message.text)?.[1] : undefined;
+    const name = message.role === "user" ? /^cs-turn:(\S+)/m.exec(message.text)?.[1] : undefined;
     return name === undefined ? [] : [name];
   });
   return prompts.at(-1);

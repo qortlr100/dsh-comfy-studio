@@ -13,6 +13,7 @@ import type { ProjectState, RecordId } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { readGraph } from "./files.ts";
+import { describeWorkflow, WORKFLOW_MENTION_KIND } from "./mention.ts";
 import { workflowOperations } from "./operations.ts";
 import { workflowReducer } from "./reducer.ts";
 import {
@@ -71,6 +72,15 @@ export default class CsWorkflow extends Service {
     ctx.effect(
       () => ctx.csProject.registerReducer(WORKFLOW_COMPONENT, workflowReducer),
       "csWorkflow reducer",
+    );
+    ctx.effect(
+      () =>
+        ctx.csProject.registerMentionKind({
+          kind: WORKFLOW_MENTION_KIND,
+          component: WORKFLOW_COMPONENT,
+          describe: describeWorkflow,
+        }),
+      "csWorkflow mention kind",
     );
     const assets = ctx.csProject.assets();
     const specs = workflowOperations({

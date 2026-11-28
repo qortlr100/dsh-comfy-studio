@@ -264,6 +264,8 @@ Lock scope: the decider takes the project lock only to append its record; the ac
 
 ## 11. Chat sessions, agent tools and agent context (`sessions.ts`, `agent-tools.ts`, `proj-tools.ts`, `agent-context.ts`, `project-updates.ts`)
 
+**Mention kinds (`mention-kinds.ts`).** A component registers what a citation kind means: `csProject.registerMentionKind({ kind, component, describe(state, id) })` returns the disposer; the kind is lower-case letters, digits and `_`, not `record` or `input`, its component must be registered, and a registered kind is refused with `kind_exists`. `csProject.describeMention(state, kind, id)` answers the owner's text, or null for an unregistered kind, an ID the owner does not have, and an owner that throws (logged); it never rejects. `csProject.listMentionKinds()` lists the kinds. The project layer does not read citations itself; `@cs/chat-references` does.
+
 **Sessions.** `hold(session, work)` chains `work` behind earlier held work; `ready(session)` settles after all of it, whether it fulfilled or rejected.
 
 **Turn.** `turnOf(ctx, exec)` reads the turn of a tool call from DSH: the `lastTurn` that the DSH agent registry reports for the calling agent's session (`ctx.get('agents')?.turnBoundaryOf(session).lastTurn`), as a string `TurnId` such as `"3"`, unique within the session. A call without an agent, without the `agents` registry, or before the session's first turn has turn `null`. Operation tools and `cs_proj_*` tools both use it.

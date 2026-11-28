@@ -263,7 +263,13 @@ test("the patch file wires the server in and close() cleans up", async () => {
             baseURL: llm.baseURL,
             headers: { Authorization: "Bearer cs-test" },
             models: [
-              { id: FAKE_MODEL, name: "Test model", contextWindow: 262144, maxTokens: 16384 },
+              {
+                id: FAKE_MODEL,
+                name: "Test model",
+                contextWindow: 262144,
+                maxTokens: 16384,
+                input: ["text", "image"],
+              },
             ],
           },
         },

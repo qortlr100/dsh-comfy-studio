@@ -9,9 +9,9 @@
 | 저장소      | https://github.com/fastvideo-project/dreamverse-harness                                      |
 | 커밋        | `ec0ac62760e3b7b2ba058941eaf6a15c3a16a3cf`                                                    |
 | 라이선스    | MIT                                                                                          |
-| 가져온 것   | `packages/dv/project/`의 `src/`, `tests/`, `CONTRACTS.md`. `packages/dv/api/`의 `src/` 가운데 `index.ts`, `api.ts`, `wire.ts`, `events.ts`, `summaries.ts`, `projects-admin.ts`. `packages/dv/models/`의 `src/index.ts`와 `src/types.ts`의 틀. `packages/dv/ffmpeg/`의 `src/index.ts`와 `tests/ffmpeg.spec.ts`. `packages/dv/asset-pool/`의 `src/index.ts` 가운데 저장소 부분과 `src/types.ts`의 `Asset` |
-| 이 저장소의 자리 | `packages/project/`(`@cs/project`). 시험은 `src/*.test.ts`와 `src/testing/`으로 옮겼다. `packages/api/`(`@cs/api`). `packages/catalog/`(`@cs/catalog`). `packages/ffmpeg/`(`@cs/ffmpeg`). `packages/asset/src/store.ts`(`@cs/asset`) |
-| 가져온 때   | 2026-11-27(단계 2-0), 2026-11-28(단계 2-2, 2-1, 3-0), 2026-11-29(단계 2-3b)                  |
+| 가져온 것   | `packages/dv/project/`의 `src/`, `tests/`, `CONTRACTS.md`. `packages/dv/api/`의 `src/` 가운데 `index.ts`, `api.ts`, `wire.ts`, `events.ts`, `summaries.ts`, `projects-admin.ts`. `packages/dv/models/`의 `src/index.ts`와 `src/types.ts`의 틀. `packages/dv/ffmpeg/`의 `src/index.ts`와 `tests/ffmpeg.spec.ts`. `packages/dv/asset-pool/`의 `src/index.ts` 가운데 저장소 부분과 `src/types.ts`의 `Asset`. `packages/dv/chat-references/`의 `src/index.ts`와 `src/expand.ts`의 방식 |
+| 이 저장소의 자리 | `packages/project/`(`@cs/project`). 시험은 `src/*.test.ts`와 `src/testing/`으로 옮겼다. `packages/api/`(`@cs/api`). `packages/catalog/`(`@cs/catalog`). `packages/ffmpeg/`(`@cs/ffmpeg`). `packages/asset/src/store.ts`(`@cs/asset`). `packages/chat-references/`(`@cs/chat-references`)와 `packages/asset/src/chat-attachments.ts` |
+| 가져온 때   | 2026-11-27(단계 2-0), 2026-11-28(단계 2-2, 2-1, 3-0), 2026-11-29(단계 2-3b, 2-5)             |
 
 `packages/project/`에서 바꾼 것(상세는 `docs/archive/PLAN_2-0.md`):
 
@@ -55,6 +55,12 @@
 - 이름: `@dv/asset-pool` → `@cs/asset`, 디렉터리 `.dreamverse/assets` → `.comfy-studio/assets`.
 - 가져오지 않은 것: 연산(`asset.import`, `asset.grab_still`, `asset.cut_segment`, `asset.place`), 캔버스에 기대는 부분, 인증 없는 날 라우트(`/dv/assets/<id>`). 연산, 리듀서, 라우트, 썸네일은 새로 썼다.
 - 동작을 고친 곳: 파일로 받은 것은 전체를 메모리에 올리지 않고 조각으로 읽어 해시를 내며 복사한다. 색인의 줄은 스키마로 읽고 틀린 줄과 파일이 없는 줄은 건너뛴다.
+
+`packages/chat-references/`와 `packages/asset/src/chat-attachments.ts`가 본으로 삼은 것(상세는 `docs/archive/PLAN_2-5.md`):
+
+- 파일을 옮기지 않고 다시 썼다. 본으로 삼은 것은 `packages/dv/chat-references/src/`의 방식이다: `agent/pre-step`에서 사용자 메시지의 인용을 풀어 user 역할 메시지 하나를 덧붙이는 것, 채팅 첨부를 프로젝트의 에셋으로 들이고 그 세션의 도구 호출을 기다리게 하는 것.
+- 바꾼 것: 종류마다의 설명을 한 패키지가 다 하지 않고 프로젝트 계층의 등록 자리에 주인이 꽂는다. 첨부 가져오기는 에셋 기능 컴포넌트가 하고, 세션 이벤트가 아니라 pre-step에서 시작해 그 스텝이 끝나기를 기다린다.
+- 가져오지 않은 것: 캔버스에 놓기, 클립·타임라인·버전 종류.
 
 `packages/ui-shell/`이 본으로 삼은 것(상세는 `docs/archive/PLAN_3-0.md`):
 

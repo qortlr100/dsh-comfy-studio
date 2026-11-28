@@ -300,8 +300,16 @@ export async function startFakeLlm(script: FakeScript): Promise<FakeLlm> {
                 // The fake server checks no credentials, but dsh's OpenAI-compatible client
                 // sends nothing without a key or this header. A placeholder, not a secret.
                 headers: { Authorization: "Bearer cs-test" },
+                // The model takes images: dsh lets the composer send attached images only to such
+                // a model, and gives it the image parts of a tool result as they are.
                 models: [
-                  { id: FAKE_MODEL, name: "Test model", contextWindow: 262144, maxTokens: 16384 },
+                  {
+                    id: FAKE_MODEL,
+                    name: "Test model",
+                    contextWindow: 262144,
+                    maxTokens: 16384,
+                    input: ["text", "image"],
+                  },
                 ],
               },
             },
