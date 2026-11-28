@@ -202,11 +202,27 @@ export async function lineBoundary(path: string, size: number): Promise<number> 
  * @param relative - its path under the root, `/`-separated; empty for the root.
  * @returns the regular files, as relative path and absolute path; symbolic links and special files are skipped.
  */
+/**
+ * @param error - what a file system call threw.
+ * @returns whether the file or directory is not there (any more).
+ */
+function isGone(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
 async function* walk(
   directory: string,
   relative: string,
 ): AsyncGenerator<{ relative: string; absolute: string }> {
-  const listed = await readdir(directory, { withFileTypes: true });
+  let listed;
+  try {
+    listed = await readdir(directory, { withFileTypes: true });
+  } catch (error: unknown) {
+    // Gone since it was listed (or a project without the folder): nothing of it to back up. A directory that is
+    // there and cannot be read is an error: a backup that silently lacked it would pass as whole.
+    if (isGone(error)) return;
+    throw error;
+  }
   listed.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const item of listed) {
     const path = relative === "" ? item.name : `${relative}/${item.name}`;
@@ -283,10 +299,19 @@ export async function* backupEntries(
     let stats;
     try {
       stats = await lstat(absolute);
-    } catch {
+    } catch (error: unknown) {
+      // Not there: a project without assets has no index, and a file can go between the listing and here. Anything
+      // else (no permission, an I/O error) fails the backup instead of leaving the file out of it unsaid.
+      if (isGone(error)) return null;
+      throw error;
+    }
+    if (!stats.isFile()) {
+      // A log that is there and is not a file would leave an archive whose `line.json` names records it lacks.
+      if (FIRST.includes(relative)) {
+        throw new Error(`The project's ${PROJECT_DIR}/${relative} is not a regular file.`);
+      }
       return null;
     }
-    if (!stats.isFile()) return null;
     taken.add(relative);
     const name = `${PROJECT_DIR}/${relative}`;
     if (!APPEND_ONLY.has(relative)) {
@@ -299,14 +324,10 @@ export async function* backupEntries(
     const entry = await one(relative);
     if (entry !== null) yield entry;
   }
-  try {
-    for await (const file of walk(root, "")) {
-      if (taken.has(file.relative)) continue;
-      const entry = await one(file.relative);
-      if (entry !== null) yield entry;
-    }
-  } catch (error: unknown) {
-    // A project without a `.comfy-studio` folder has nothing to back up beyond `backup.json`.
-    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+  // A project without a `.comfy-studio` folder has nothing to back up beyond `backup.json`.
+  for await (const file of walk(root, "")) {
+    if (taken.has(file.relative)) continue;
+    const entry = await one(file.relative);
+    if (entry !== null) yield entry;
   }
 }

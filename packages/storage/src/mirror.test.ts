@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
+  chmodSync,
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -165,6 +168,63 @@ describe("planFiles", () => {
     expect(files.some((file) => file.path.startsWith("linked"))).toBe(false);
   });
 
+  it("finds the asset index that appears with the project's first asset while the snapshots are taken", async () => {
+    // A project without assets yet: no index when the copy begins.
+    const project = projectFolder();
+    for (const name of project.objects) rmSync(join(project.dir, "assets", "objects", name));
+    rmSync(join(project.dir, "assets", "index.jsonl"));
+    let imported = "";
+    const files = await planFiles(project.folder, (path) => {
+      // The import lands after line.json was read and before the records are: object, index line, record.
+      if (path !== "line.json") return;
+      imported = writeObject(project, "first asset");
+      appendFileSync(join(project.dir, "assets", "index.jsonl"), `{"id":"${imported}"}\n`);
+      appendFileSync(
+        join(project.dir, "records.jsonl"),
+        '{"id":"r3","operation":"asset.import"}\n',
+      );
+    });
+    const sizes = Object.fromEntries(files.map((file) => [file.path, file.size]));
+    // The records in the copy name the import, so the copy holds its index line and its object too.
+    expect(sizes["records.jsonl"]).toBe(statSync(join(project.dir, "records.jsonl")).size);
+    expect(sizes["assets/index.jsonl"]).toBe(
+      statSync(join(project.dir, "assets", "index.jsonl")).size,
+    );
+    expect(files.map((file) => file.path)).toEqual([
+      `assets/objects/${imported}`,
+      "assets/index.jsonl",
+      "records.jsonl",
+      "line.json",
+    ]);
+  });
+
+  it("keeps a log that is there and cannot be read as an unreadable file of the plan", async () => {
+    const project = projectFolder();
+    // A directory where the log should be: there, and not readable as a file, whoever runs the test.
+    rmSync(join(project.dir, "records.jsonl"));
+    mkdirSync(join(project.dir, "records.jsonl"));
+    const files = await planFiles(project.folder);
+    expect(files.find((file) => file.path === "records.jsonl")).toMatchObject({
+      unreadable: "not a regular file",
+      size: 0,
+    });
+    expect(files.at(-1)?.path).toBe("line.json");
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "does not pass over a folder of objects it may not list",
+    async () => {
+      const project = projectFolder();
+      const objects = join(project.dir, "assets", "objects");
+      chmodSync(objects, 0o000);
+      try {
+        await expect(planFiles(project.folder)).rejects.toMatchObject({ code: "EACCES" });
+      } finally {
+        chmodSync(objects, 0o755);
+      }
+    },
+  );
+
   it("refuses a folder without .comfy-studio", async () => {
     await expect(planFiles(tempDir())).rejects.toThrow();
   });
@@ -302,6 +362,31 @@ describe("a copy job", () => {
     );
     expect(putOrder(fake)).toEqual(["assets/index.jsonl", "records.jsonl"]);
     // The replica is the state after job 1: its line.json names only records it holds.
+    expect(replicaLogs(fake)).toEqual(before);
+  });
+
+  it("does not send line.json when records.jsonl cannot be read: the replica keeps the older pair", async () => {
+    const fake = await fakeS3();
+    const project = projectFolder();
+    const jobs = mirrors(fake, project.folder);
+    jobs.start(PROJECT);
+    expect((await finished(jobs)).failed).toBe(0);
+    const before = replicaLogs(fake);
+
+    // line.json moves on, and the records cannot be read (a directory stands where the log should be).
+    rmSync(join(project.dir, "records.jsonl"));
+    mkdirSync(join(project.dir, "records.jsonl"));
+    moveLine(project, '{"tip":"r3","at":"r3"}\n');
+    fake.requests.length = 0;
+    jobs.start(PROJECT);
+    const job = await finished(jobs);
+    expect(job).toMatchObject({ status: "done", failed: 2, error: null });
+    expect(job.failures.map((failure) => failure.path)).toEqual(["records.jsonl", "line.json"]);
+    expect(job.failures[0]?.message).toBe("The local file could not be read (not a regular file).");
+    expect(job.failures[1]?.message).toContain(
+      "Not sent, because records.jsonl could not be copied",
+    );
+    expect(putOrder(fake)).toEqual(["assets/index.jsonl"]);
     expect(replicaLogs(fake)).toEqual(before);
   });
 

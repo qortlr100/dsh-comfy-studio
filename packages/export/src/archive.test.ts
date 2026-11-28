@@ -386,6 +386,17 @@ describe("backupEntries", () => {
     );
   });
 
+  it("fails instead of leaving out a log that is there and cannot be read", async () => {
+    const m = await mount();
+    // A directory where the records should be: there, and not readable as a file, whoever runs the test.
+    const records = join(m.folder, PROJECT_DIR, "records.jsonl");
+    rmSync(records);
+    mkdirSync(records);
+    await expect(collect(zipStream(backupEntries(depsOf(m), m.project)))).rejects.toThrow(
+      /records\.jsonl is not a regular file/,
+    );
+  });
+
   it("cuts a log at its size when the walk reached it, so a later append is not in the archive", async () => {
     const m = await mount();
     const records = join(m.folder, PROJECT_DIR, "records.jsonl");

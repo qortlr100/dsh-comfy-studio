@@ -72,6 +72,32 @@ export interface PlannedFile {
   sha256: string | null;
   /** The bytes of a small file other than a log, read when the job began. */
   bytes?: Uint8Array;
+  /**
+   * Set when the file is there but its snapshot could not be taken (the error's code, such as `EACCES`): the file is
+   * not sent and counts as failed, so a log after it in the chain is not sent either.
+   */
+  unreadable?: string;
+}
+
+/** The logs every project has, in the order their snapshots are taken: the last written first. */
+const CHAIN_SNAPSHOT_ORDER = ["line.json", "records.jsonl", "assets/index.jsonl"] as const;
+
+/**
+ * @param error - what a file system call threw.
+ * @returns whether the file or directory is not there (any more).
+ */
+function isGone(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+/**
+ * @param error - what a file system call threw.
+ * @returns its code, or a word for an error without one.
+ */
+function codeOf(error: unknown): string {
+  return error instanceof Error && "code" in error && typeof error.code === "string"
+    ? error.code
+    : "unreadable";
 }
 
 /**
@@ -103,8 +129,10 @@ function rank(path: string): number {
 
 /**
  * @param dir - the `.comfy-studio` directory.
- * @returns every regular file under it that belongs to a replica, as path → absolute path and size; directories that
- *   cannot be read are left out, symbolic links are not followed.
+ * @returns every regular file under it that belongs to a replica, as path → absolute path and size; symbolic links
+ *   are not followed, and what went away since it was listed is left out.
+ * @throws the file system's error for a directory or file that is there and cannot be read: a listing that silently
+ *   lacked a folder of objects would let the logs go to a replica without them.
  */
 async function walk(dir: string): Promise<Map<string, { absolute: string; size: number }>> {
   const found = new Map<string, { absolute: string; size: number }>();
@@ -113,8 +141,9 @@ async function walk(dir: string): Promise<Map<string, { absolute: string; size: 
     let entries;
     try {
       entries = await readdir(absolute, { withFileTypes: true });
-    } catch {
-      return;
+    } catch (error) {
+      if (isGone(error) && relative !== "") return;
+      throw error;
     }
     for (const entry of entries) {
       const path = relative === "" ? entry.name : `${relative}/${entry.name}`;
@@ -124,8 +153,9 @@ async function walk(dir: string): Promise<Map<string, { absolute: string; size: 
         try {
           const info = await lstat(join(dir, path));
           if (info.isFile()) found.set(path, { absolute: join(dir, path), size: info.size });
-        } catch {
+        } catch (error) {
           // Gone since the listing: not part of this copy.
+          if (!isGone(error)) throw error;
         }
       }
     }
@@ -162,61 +192,70 @@ async function wholeLines(path: string, size: number): Promise<number> {
  * The files of a project's replica, in the order they are sent, with the snapshot of each mutable file taken in the
  * order the module comment gives.
  * @param projectFolder - the project folder (the one that holds `.comfy-studio`).
+ * @param observe - told after the snapshot of each of the project's logs was taken; for tests, which change the
+ *   folder between two snapshots the way a running project does.
  * @returns the objects first (by path), then the other files by {@link rank}.
- * @throws Error when the folder has no `.comfy-studio` directory.
+ * @throws Error when the folder has no `.comfy-studio` directory, and the file system's error for a directory that is
+ *   there and cannot be listed.
  */
-export async function planFiles(projectFolder: string): Promise<PlannedFile[]> {
+export async function planFiles(
+  projectFolder: string,
+  observe?: (path: string) => void,
+): Promise<PlannedFile[]> {
   const dir = join(projectFolder, PROJECT_DIR);
   const info = await lstat(dir);
   if (!info.isDirectory()) throw new Error("The project folder has no .comfy-studio directory.");
 
-  // The mutable files, then their snapshots from the last written to the first written.
-  const first = await walk(dir);
-  const mutable = [...first].filter(([path]) => !OBJECT_PATH.test(path));
-  mutable.sort(([a], [b]) => rank(b) - rank(a) || (a < b ? -1 : a > b ? 1 : 0));
-  const others: PlannedFile[] = [];
-  for (const [path, { absolute }] of mutable) {
+  /**
+   * @param path - a mutable file's path under `.comfy-studio`.
+   * @returns its snapshot; null when the file is not there; an `unreadable` entry when it is there and cannot be read.
+   */
+  const snapshot = async (path: string): Promise<PlannedFile | null> => {
+    const absolute = join(dir, ...path.split("/"));
+    const plain = { path, absolute, immutable: false, sha256: null };
     try {
       const now = await lstat(absolute);
-      if (!now.isFile()) continue;
-      if (path.endsWith(".jsonl")) {
-        others.push({
-          path,
-          absolute,
-          size: await wholeLines(absolute, now.size),
-          immutable: false,
-          sha256: null,
-        });
-      } else if (now.size <= SNAPSHOT_LIMIT_BYTES) {
-        const handle = await open(absolute, READ_NO_FOLLOW);
-        let bytes: Buffer;
-        try {
-          bytes = await handle.readFile();
-        } finally {
-          await handle.close();
-        }
-        others.push({
-          path,
-          absolute,
-          size: bytes.byteLength,
-          immutable: false,
-          sha256: null,
-          bytes,
-        });
-      } else {
-        others.push({ path, absolute, size: now.size, immutable: false, sha256: null });
+      if (!now.isFile()) return { ...plain, size: 0, unreadable: "not a regular file" };
+      if (path.endsWith(".jsonl")) return { ...plain, size: await wholeLines(absolute, now.size) };
+      if (now.size > SNAPSHOT_LIMIT_BYTES) return { ...plain, size: now.size };
+      const handle = await open(absolute, READ_NO_FOLLOW);
+      try {
+        const bytes = await handle.readFile();
+        return { ...plain, size: bytes.byteLength, bytes };
+      } finally {
+        await handle.close();
       }
-    } catch {
-      // Gone since the listing (a temporary file renamed away): not part of this copy.
+    } catch (error) {
+      // Gone (a temporary file renamed away, a log the project does not have yet): not part of this copy.
+      if (isGone(error)) return null;
+      return { ...plain, size: 0, unreadable: codeOf(error) };
     }
+  };
+
+  // The logs every project has, by their paths and not from a listing taken earlier, from the last written to the
+  // first written: a log that appears while the snapshots are taken (the index, with the project's first asset) is
+  // still found when a record that names its content is in the snapshot of the records.
+  const others: PlannedFile[] = [];
+  const chain = new Set<string>(CHAIN_SNAPSHOT_ORDER);
+  for (const path of CHAIN_SNAPSHOT_ORDER) {
+    const taken = await snapshot(path);
+    if (taken !== null) others.push(taken);
+    observe?.(path);
   }
 
-  // The objects after the logs, so that every object the logs name is in the list.
+  // Everything else after the logs, so that every object the logs name is in the list.
+  const listed = await walk(dir);
   const objects: PlannedFile[] = [];
-  for (const [path, { absolute, size }] of await walk(dir)) {
+  const rest: string[] = [];
+  for (const [path, { absolute, size }] of listed) {
     const match = OBJECT_PATH.exec(path);
     if (match?.[1] !== undefined)
       objects.push({ path, absolute, size, immutable: true, sha256: match[1] });
+    else if (!chain.has(path)) rest.push(path);
+  }
+  for (const path of rest.toSorted()) {
+    const taken = await snapshot(path);
+    if (taken !== null) others.push(taken);
   }
   objects.sort((a, b) => (a.path < b.path ? -1 : 1));
   others.sort((a, b) => rank(a.path) - rank(b.path) || (a.path < b.path ? -1 : 1));
@@ -522,6 +561,11 @@ export class Mirrors {
         continue;
       }
       const held = `${file.path} could not be copied: the later logs would name what the replica's ${file.path} lacks`;
+      if (file.unreadable !== undefined) {
+        this.fail(running, file.path, `The local file could not be read (${file.unreadable}).`);
+        if (inChain) blocker = held;
+        continue;
+      }
       if (tooLarge(file)) {
         if (inChain) blocker = held;
         continue;
