@@ -99,7 +99,7 @@ interface CharacterRole { key: string; label: string }
 
 확인한 것:
 
-- `pnpm check` 통과(단위 시험 1236개. 이 갈래의 것은 `packages/character` 82개와 프로젝트 계층의 `proposed`).
+- `pnpm check` 통과(단위 시험 1252개. 이 갈래의 것은 `packages/character` 97개와 프로젝트 계층의 `proposed`).
 - `pnpm test:integration` 통과(30개). 새 시험 `tests/integration/character.test.ts`가 실제 dsh에서 본다: 새 프로젝트에 역할 여섯이 있다 → 가짜 LLM이 `cs_char_create`를 부르면 제안으로 남고 캐릭터는 없다 → 승인하면 생긴다 → 에이전트가 두 칸을 바꾸는 제안을 낸다(제안에 그때의 값 `base`가 실린다) → 그 사이 사용자가 한 칸을 고친다 → 승인하면 사용자가 고친 칸은 건너뛰고 나머지만 바뀐다 → 에이전트가 올린 이미지를 레퍼런스로 더한다(바로 실행, 역할은 라벨 "전신"으로 찾는다). 모델이 받는 도구에 삭제·복사·역할 수정이 없다.
 - 실제 모델로는 확인하지 못했다(도구 설명을 읽고 맞는 도구를 고르는지).
 
