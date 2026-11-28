@@ -48,6 +48,7 @@ import type {
   HistoryQuery,
   OperationOutput,
   ProjectId,
+  OperationImage,
   ProjectRecord,
   ProjectState,
   RecordId,
@@ -621,17 +622,25 @@ export class AgentTools {
     const before = new Set(this.deps.listHistory({ project }).map((entry) => entry.record.id));
     const result = await this.deps.run(request);
     const record = result.record;
-    // A read writes no record: its answer is the report.
+    // A read writes no record: its answer is the report, and the pictures it shows.
     if (record === null) {
+      const returned = result.images ?? [];
+      const shown = await this.shownImages(returned);
+      const missing = returned.length - shown.length;
       return {
         project,
         record: "",
         status: "done",
-        summary: `${toolNameOf(spec)} answered`,
+        // The report may speak of pictures: say so when some of them could not be attached.
+        summary:
+          missing === 0
+            ? `${toolNameOf(spec)} answered`
+            : `${toolNameOf(spec)} answered; ${String(missing)} of its ${String(returned.length)} pictures could not be attached and are not shown`,
         outputs: [],
         scheduled: [],
         params: toJson(request.params),
         ...(result.report === null ? {} : { report: toJson(result.report) }),
+        ...(shown.length === 0 ? {} : { images: shown.map(toJson) }),
       };
     }
     if (record.status === "failed" || record.status === "cancelled") throw failureOf(spec, record);
@@ -664,6 +673,37 @@ export class AgentTools {
         return false;
       }
     });
+  }
+
+  /**
+   * Attachment references of the pictures a read returned, when an attachment service is mounted. They are saved in
+   * DSH's attachment store, the only place a tool result's image can live; without the service the read's text is all
+   * the caller gets. A picture the store refuses is left out.
+   */
+  private async shownImages(images: OperationImage[]): Promise<ImageAttachmentRef[]> {
+    const attachments = this.ctx.get("attachments");
+    if (attachments === undefined) return [];
+    const refs: ImageAttachmentRef[] = [];
+    for (const image of images) {
+      try {
+        refs.push(
+          await attachments.saveImage({
+            data: image.data,
+            mediaType: image.mediaType,
+            ...(image.name === undefined ? {} : { name: image.name }),
+          }),
+        );
+      } catch (error) {
+        // The store refuses bytes that are not the declared type, or are too large: the read's text still answers.
+        this.ctx
+          .logger("csProject")
+          .warn(
+            "could not attach a picture of a read: %s",
+            error instanceof Error ? error.message : String(error),
+          );
+      }
+    }
+    return refs;
   }
 
   /** Attachment references of the image outputs, when an attachment service is mounted. */

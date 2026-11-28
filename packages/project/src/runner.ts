@@ -937,7 +937,14 @@ export class Runner {
         signal: request.signal ?? new AbortController().signal,
         importAsset: (source, meta) => assets.importAsset(request.project, source, meta, null),
       });
-      return { record: null, outputs: result.outputs, report: result.report ?? null };
+      return {
+        record: null,
+        outputs: result.outputs,
+        report: result.report ?? null,
+        ...(result.images === undefined || result.images.length === 0
+          ? {}
+          : { images: result.images }),
+      };
     } finally {
       await rm(scratchDir, { recursive: true, force: true });
     }

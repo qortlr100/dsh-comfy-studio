@@ -926,9 +926,10 @@ export default class CsProject extends Service {
   assets(): AssetReader {
     return {
       has: (asset) => this.currentAssetStore().has(asset),
-      get: (asset) => this.currentAssetStore().get(asset),
+      get: (asset, project) => this.currentAssetStore().get(asset, project),
       read: (asset) => this.currentAssetStore().read(asset),
       url: (asset) => this.currentAssetStore().url(asset),
+      path: (asset, project) => this.currentAssetStore().path?.(asset, project) ?? null,
     };
   }
 

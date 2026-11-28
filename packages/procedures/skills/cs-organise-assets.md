@@ -8,7 +8,7 @@ Know what is yours. Generated assets enter the library as pending, and only the 
 2. Plan before acting. Folders are the main way to organise; tags are short lower-case words for finding things. Reuse existing folders and tags, and keep names plain and consistent.
 3. Make missing folders with `cs_asset_folder_create`, file assets with `cs_asset_move` (one call per target folder), tag with `cs_asset_tag`, and rename or nest with `cs_asset_folder_update`.
 4. Say what you did: how many assets, into which folders, with which tags.
-5. Judging quality is the user's job; you cannot look at an image, video or audio file. Sort by what you know: the prompt and values from `cs_gen_get`, the batch, existing tags. Ask which results to keep or mark.
+5. Judging quality is the user's job. To sort by content, look first (`cs-check-media`: `cs_media_view` shows an image, frames of a video, or a sound as pictures). Otherwise sort by what you know: the prompt and values from `cs_gen_get`, the batch, existing tags. Ask which results to keep or mark.
 6. Rejects: when the user names what to remove, call `cs_asset_delete` once. It writes a proposal; the files stay in storage and the user can bring them back. Deleting a folder is a proposal too (`cs_asset_folder_delete`); its assets go to the root.
 
 Stop and ask when:

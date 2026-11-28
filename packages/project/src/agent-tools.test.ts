@@ -50,6 +50,8 @@ class MemoryAttachments {
   readonly saved: Array<{ mediaType: string }> = [];
 
   saveImage(input: { data: Uint8Array; mediaType: string; name?: string }) {
+    // Like the real store, which refuses bytes that are not the declared image type.
+    if (input.data.byteLength === 0) return Promise.reject(new Error("IMAGE_TYPE_MISMATCH"));
     this.saved.push(input);
     return Promise.resolve({
       attachmentId: `att-${this.saved.length}`,
@@ -624,6 +626,68 @@ describe("agent tools", () => {
     expect(
       value(await fixture.call("cs_asset_crop", { reason: "still", prompt: "q" })).images,
     ).toBeUndefined();
+  });
+
+  it("gives the pictures a read returns to the agent as images after the text, and stores no asset", async () => {
+    const fixture = await start();
+    const projectId = await boundProject(fixture);
+    const picture = Uint8Array.from([1, 2, 3]);
+    fixture.project.registerOperation(
+      operation({
+        name: "inspect.view",
+        component: "inspect",
+        readOnly: true,
+        outputs: [],
+        execute: () =>
+          Promise.resolve({
+            outputs: [],
+            report: { frames: 2 },
+            images: [
+              { data: picture, mediaType: "image/webp", name: "frame at 1 s" },
+              { data: picture, mediaType: "image/png" },
+            ],
+          }),
+      }),
+    );
+    const before = fixture.project.listHistory({ project: projectId }).length;
+    const read = await fixture.call("cs_inspect_view", { reason: "look" });
+    expect(value(read).images).toEqual([
+      expect.objectContaining({ attachmentId: "att-1", mediaType: "image/webp" }),
+      expect.objectContaining({ attachmentId: "att-2", mediaType: "image/png" }),
+    ]);
+    expect(read.content.map((block) => block.type)).toEqual(["text", "image", "image"]);
+    expect(fixture.project.listHistory({ project: projectId })).toHaveLength(before);
+    expect(fixture.assets.files.size).toBe(0);
+  });
+
+  it("keeps a read's answer when the attachment store refuses one of its pictures, and says one is missing", async () => {
+    const fixture = await start();
+    await boundProject(fixture);
+    fixture.project.registerOperation(
+      operation({
+        name: "inspect.view",
+        component: "inspect",
+        readOnly: true,
+        outputs: [],
+        execute: () =>
+          Promise.resolve({
+            outputs: [],
+            report: { frames: 2 },
+            images: [
+              { data: new Uint8Array(), mediaType: "image/png" },
+              { data: Uint8Array.from([1]), mediaType: "image/png" },
+            ],
+          }),
+      }),
+    );
+    const read = await fixture.call("cs_inspect_view", { reason: "look" });
+    expect(read.isError).toBe(false);
+    expect(value(read)).toMatchObject({
+      summary:
+        "cs_inspect_view answered; 1 of its 2 pictures could not be attached and are not shown",
+      report: { frames: 2 },
+    });
+    expect(read.content.map((block) => block.type)).toEqual(["text", "image"]);
   });
 
   it("lets an operation prepare its call, keeps tool-only arguments out of params, and schedules behind unfinished producers", async () => {

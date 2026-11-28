@@ -64,6 +64,11 @@ export const PROCEDURES: readonly Procedure[] = [
     description:
       "Load when the user wants work done later or on a repeat: choosing the target, writing a standalone prompt, the rrule form, pausing, deletion.",
   },
+  {
+    name: "cs-check-media",
+    description:
+      "Load when you must know what an image, video or sound really shows: checking a result against the request, comparing takes, finding defects, reading speech.",
+  },
 ];
 
 /**

@@ -2,6 +2,7 @@
 // as our shell draws it, and the reading of the requests the fake model got. Used by
 // chat.test.ts, preset.test.ts and dsh-features.test.ts.
 
+import { crc32, deflateSync } from "node:zlib";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
@@ -108,6 +109,10 @@ export const SCHED_TOOLS = [
   "cs_sched_update",
 ];
 
+/** The media inspection tools; `cs_media_transcribe` exists only with a configured transcription server. */
+export const MEDIA_TOOLS = ["cs_media_inspect", "cs_media_view"];
+export const MEDIA_TRANSCRIBE_TOOL = "cs_media_transcribe";
+
 /** Every tool of ours that reaches an agent with the bundle alone (no generation provider). */
 export const BUNDLE_TOOLS = [
   ...PROJECT_TOOLS,
@@ -118,6 +123,7 @@ export const BUNDLE_TOOLS = [
   ...DOC_TOOLS,
   ...PRESET_TOOLS,
   ...SCHED_TOOLS,
+  ...MEDIA_TOOLS,
 ];
 
 export const STEP_TIMEOUT_MS = 10_000;
@@ -350,4 +356,36 @@ export async function sessionRows(page: Page): Promise<SessionRow[]> {
       active: row.hasAttribute("data-active"),
     }))`,
   );
+}
+
+/** A PNG chunk: length, type, data and the checksum of type and data. */
+function pngChunk(type: string, data: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const head = Buffer.alloc(4);
+  head.writeUInt32BE(data.length);
+  const sum = Buffer.alloc(4);
+  sum.writeUInt32BE(crc32(body));
+  return Buffer.concat([head, body, sum]);
+}
+
+/** A valid PNG of one colour (dsh refuses a file that is not an image; ffmpeg must be able to read it). */
+export function solidPng(
+  width: number,
+  height: number,
+  [red, green, blue]: readonly [number, number, number],
+): Buffer {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([
+    Buffer.from([0]),
+    Buffer.concat(Array.from({ length: width }, () => Buffer.from([red, green, blue]))),
+  ]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
 }

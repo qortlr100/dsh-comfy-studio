@@ -4,7 +4,6 @@
 // attaches in a project's chat becomes an asset of the project whose ID the model learns in the
 // same turn (@cs/asset).
 
-import { crc32, deflateSync } from "node:zlib";
 import type { Page } from "playwright-core";
 import { afterEach, expect, test } from "vitest";
 import type { FakeReply, FakeRequest, FakeScript } from "../harness/llm.ts";
@@ -16,6 +15,7 @@ import {
   removeTempFiles,
   seeText,
   send,
+  solidPng,
   TURN_TIMEOUT_MS,
   turnOf,
   visibleChat,
@@ -38,31 +38,6 @@ interface WireStateBody {
     char: { items: Record<string, { id: string; name: string }> };
     asset: { items: Record<string, { origin: string; review: string }> };
   };
-}
-
-/** A PNG chunk: length, type, data and the checksum of type and data. */
-function chunk(type: string, data: Buffer): Buffer {
-  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
-  const head = Buffer.alloc(4);
-  head.writeUInt32BE(data.length);
-  const sum = Buffer.alloc(4);
-  sum.writeUInt32BE(crc32(body));
-  return Buffer.concat([head, body, sum]);
-}
-
-/** A valid 2×2 PNG of one colour (dsh refuses a file that is not an image). */
-function png(red: number, green: number, blue: number): Buffer {
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(2, 0);
-  header.writeUInt32BE(2, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  const row = [0, red, green, blue, red, green, blue];
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", header),
-    chunk("IDAT", deflateSync(Buffer.from([...row, ...row]))),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
 }
 
 /**
@@ -195,7 +170,7 @@ test("an image attached in a project's chat becomes an asset, and the model lear
     const chat = visibleChat(page);
 
     // The message that starts the chat carries an image: the project state message lists the import.
-    await attach(page, "fox.png", png(200, 80, 20));
+    await attach(page, "fox.png", solidPng(2, 2, [200, 80, 20]));
     await send(page, "cs-turn:first what is in this picture");
     await seeText(chat, "answered (first)");
     await waitIdle(page);
@@ -206,7 +181,7 @@ test("an image attached in a project's chat becomes an asset, and the model lear
     const fox = assetAfter(firstText, "Finished records of this conversation");
 
     // A later message with another image: the project update message of that turn lists it.
-    await attach(page, "owl.png", png(20, 80, 200));
+    await attach(page, "owl.png", solidPng(2, 2, [20, 80, 200]));
     await send(page, "cs-turn:second and in this one");
     await seeText(chat, "answered (second)");
     await waitIdle(page);

@@ -177,7 +177,7 @@ export function apply(ctx: Context): void {
 <프로젝트 폴더>/.comfy-studio/assets/thumbs/<sha256>.webp    썸네일. 지워도 다시 만든다
 ```
 
-에셋 id는 바이트의 SHA-256이다. 같은 파일을 한 프로젝트에 두 번 넣으면 에셋 하나다. `.comfy-studio/` 가운데 `assets/`는 이 컴포넌트만 읽고 쓴다. 크기(가로·세로)와 길이는 ffmpeg 서비스(`@cs/ffmpeg`, `ctx.csFfmpeg`)가 있으면 읽어 색인에 덧붙이고 썸네일도 그것으로 만든다. ffmpeg이 없으면 그 칸들이 비고 썸네일이 없을 뿐 나머지는 그대로 돈다. ffmpeg은 에셋을 읽을 때 로컬 파일만 연다(`-protocol_whitelist file`).
+에셋 id는 바이트의 SHA-256이다. 같은 파일을 한 프로젝트에 두 번 넣으면 에셋 하나다. `.comfy-studio/` 가운데 `assets/`는 이 컴포넌트만 읽고 쓴다. 크기(가로·세로)와 길이는 ffmpeg 서비스(`@cs/ffmpeg`, `ctx.csFfmpeg`)가 있으면 읽어 색인에 덧붙이고 썸네일도 그것으로 만든다. ffmpeg이 없으면 그 칸들이 비고 썸네일이 없을 뿐 나머지는 그대로 돈다. ffmpeg 서비스는 입력을 스스로 좁힌다(2-6에서 고쳤다): 입력은 절대 경로의 실제 파일이어야 하고, 모든 입력 앞에 로컬 파일만 여는 프로토콜 목록, 미디어 형식의 목록(`formatWhitelist`. 다른 파일을 여는 재생 목록·DASH·concat은 없다), 픽셀 수의 한도를 붙이며, 입력은 확장자 없는 링크 이름으로 넘겨 내용으로만 형식을 가리게 한다. 올린 파일이 다른 로컬 파일을 가리키는 매니페스트여도 ffmpeg이 그것을 따라가지 않는다(**띄워 확인**: `packages/ffmpeg/src/index.test.ts`가 실제 ffmpeg으로 DASH·HLS·ffconcat을 본다, 2026-11-29).
 
 **라이브러리.** 상태 조각 `asset`은 `{ items, folders, marks }`다(`@cs/asset/types`). 리듀서가 기록에서 계산한다.
 
@@ -319,7 +319,7 @@ export function apply(ctx: Context): void {
 
 네 계층의 넷째다(2-4). 기능 컴포넌트의 도구를 어떤 순서로 쓸지를 적은 dsh 스킬이고, 데이터도 도구도 가지지 않는다. 아래는 조합 시험 `tests/integration/procedures.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-4.md`.
 
-- 절차 하나가 스킬 하나다: `cs-generate`, `cs-write-prompts`, `cs-edit-workflow`, `cs-characters`, `cs-organise-assets`, `cs-documents`, `cs-remember`, `cs-schedules`. 글은 `packages/procedures/skills/<이름>.md`(영어, 420낱말 안)이다.
+- 절차 하나가 스킬 하나다: `cs-generate`, `cs-write-prompts`, `cs-edit-workflow`, `cs-characters`, `cs-organise-assets`, `cs-documents`, `cs-remember`, `cs-schedules`, `cs-check-media`(2-6에서 더했다). 글은 `packages/procedures/skills/<이름>.md`(영어, 420낱말 안)이다.
 - 에이전트는 스킬 목록에서 이름과 한 줄 설명("언제 읽는가")을 보고 dsh의 `skill` 도구로 본문을 읽는다.
 - 도구 설명과 나눈다: 파라미터와 한도는 도구가 말하고, 절차는 순서, 단계 사이에 확인할 것, 멈추고 물을 때, 하지 말 것을 말한다.
 - **절차가 부르는 도구는 실제로 있어야 한다.** 조합 시험이 글의 `cs_…` 이름을 실제 에이전트의 도구 목록과 맞춰 본다. 도구를 바꾸면 그 도구를 부르는 절차를 같이 고친다.
@@ -336,6 +336,18 @@ export function apply(ctx: Context): void {
 - **에이전트는 그 턴에 에셋 id를 안다.** 가져오기는 그 스텝의 `agent/pre-step`에서 시작하고 스텝이 끝나기를 기다린다(30초까지. 도구 호출은 끝날 때까지 기다린다). id는 프로젝트 갱신 메시지로 간다. 채팅의 첫 메시지라면 프로젝트 상태 메시지가 요약 뒤에 "이 대화의 끝난 기록 가운데 히스토리 밖의 것"으로 싣는다.
 - 그 밖의 파일(문서, 압축 파일)은 들이지 않는다. 가져오기가 실패해도 턴은 돈다(경고만 남는다).
 - 채팅 입력창의 `@` 메뉴에 우리 항목을 넣는 것은 계획 3이다. 그때까지 언급은 글로 적은 인용으로만 온다.
+
+### 미디어 검수 — `@cs/media`
+
+에이전트가 프로젝트의 에셋을 본다(2-6). 상태가 없는 기능 컴포넌트이고 연산은 모두 읽기다(기록을 쓰지 않는다). 아래는 조합 시험 `tests/integration/media.test.ts`와 실제 ffmpeg으로 도는 단위 시험으로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-6.md`.
+
+- `cs_media_inspect`: 글만 답한다. 컨테이너·영상·오디오의 사실, 앞 900초의 음량(통합 LUFS, LRA, 트루 피크)과 무음·검은 화면·정지 구간, 장면 전환, 경고. 이미지는 크기와 PNG에 든 글 조각.
+- `cs_media_view`: 그림을 답한다. 이미지는 줄인 그림(`detail`, `region`), 영상은 프레임(`times` 또는 `count`, 12장까지), 오디오는 스펙트로그램과 파형.
+- `cs_media_transcribe`: 받아쓰기. **받아쓰기 서버가 설정된 때만 있다**(`CS_TRANSCRIBE_BASE_URL`, `CS_TRANSCRIBE_MODEL`, 열쇠가 필요하면 그 자격 증명 참조의 이름을 `CS_TRANSCRIBE_KEY_REF`). 오디오가 그 서버로 나간다. 열쇠는 dsh의 자격 증명 저장소에서 요청마다 읽고, 글·기록·로그에 남기지 않는다.
+- **그림은 에셋이 아니다.** 읽기 연산이 `images`로 돌려주면 프로젝트 계층의 에이전트 도구가 dsh의 첨부 저장소에 저장해 도구 결과에 싣는다. 그 턴의 결과에만 있고 프로젝트에 남지 않는다.
+- **이 프로젝트의 에셋만 본다.** 에셋 저장소는 모든 프로젝트의 것을 답하므로, 연산이 그 프로젝트의 폴더에 사본이 있는지(또는 그 프로젝트의 기록이 만든 것인지)를 먼저 가린다.
+- **명령은 전부 우리 코드가 짠다.** 에이전트는 숫자와 구간만 준다. ffmpeg의 입력 제한은 `@cs/ffmpeg`이 건다(위 "에셋").
+- ffmpeg이 없으면 `inspect`는 저장소가 아는 사실만 답하고, `view`는 이미지를 그대로 싣고 영상·오디오는 거절한다.
 
 ## 두 계약
 
@@ -605,8 +617,9 @@ packages/
   document/          @cs/document      프로젝트 문서 기능 컴포넌트(2-3g): 글 문서와 링크, 부분 수정, 버전
   preset/            @cs/preset        프리셋(2-3f): dsh home의 저장소, dsh 스킬과 시스템 프롬프트 절, 제안 후 승인, 자동 개선
   schedule/          @cs/schedule      예약 기능 컴포넌트(2-3i): dsh 예약 서비스 위의 에이전트 도구, 이 프로젝트가 만든 예약만, 삭제는 제안
-  procedures/        @cs/procedures    작업 절차(2-4): 기능 컴포넌트의 도구를 쓰는 순서를 적은 dsh 스킬 여덟
+  procedures/        @cs/procedures    작업 절차(2-4): 기능 컴포넌트의 도구를 쓰는 순서를 적은 dsh 스킬 아홉
   chat-references/   @cs/chat-references 채팅 참조(2-5): 사용자 메시지의 cs: 언급을 주인의 설명으로 풀어 에이전트에게 준다
+  media/             @cs/media         미디어 검수(2-6): 에셋의 사실과 분석, 프레임·스펙트로그램, 받아쓰기. 읽기 도구만
   <이름>/            기능 컴포넌트 하나에 패키지 하나
   ui-kit/            자체 부품과 화면 공용 브라우저 코드
   ui-shell/          셸(브랜드, 내비게이터, 가운데 틀, 우측 탭)

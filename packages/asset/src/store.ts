@@ -298,6 +298,34 @@ export class AssetFiles {
   }
 
   /**
+   * @param project - a project.
+   * @param asset - an asset ID.
+   * @returns the absolute path of the asset's bytes in that project's own folder; null when that folder does not hold
+   *   the asset (another project's folder may) or the project is unknown.
+   */
+  pathIn(project: ProjectId, asset: AssetId): string | null {
+    return this.entryIn(project, asset) === undefined
+      ? null
+      : join(this.assetsDir(project), OBJECTS_DIR, asset);
+  }
+
+  /**
+   * @param project - a project.
+   * @param asset - an asset ID.
+   * @returns the entry of the asset in that project's own folder; undefined when that folder does not hold it or the
+   *   project is unknown.
+   */
+  private entryIn(project: ProjectId, asset: AssetId): StoredAsset | undefined {
+    let dir: string;
+    try {
+      dir = this.assetsDir(project);
+    } catch {
+      return undefined;
+    }
+    return this.entries(dir).get(asset);
+  }
+
+  /**
    * @param asset - an asset ID.
    * @returns the absolute path where the asset's thumbnail lives (the file may not exist yet).
    * @throws ProjectError `unknown_asset`.
@@ -375,11 +403,14 @@ export class AssetFiles {
 
   /**
    * @param asset - an asset ID.
+   * @param project - when given and that project's own folder holds the asset, its entry there is used: the same
+   *   bytes can lie in several folders under different names and media types.
    * @returns what the project layer's `AssetStore.get` answers.
    * @throws ProjectError `unknown_asset`.
    */
-  facts(asset: AssetId): AssetFacts {
-    const entry = this.get(asset);
+  facts(asset: AssetId, project?: ProjectId): AssetFacts {
+    const entry =
+      (project === undefined ? undefined : this.entryIn(project, asset)) ?? this.get(asset);
     return {
       mime: entry.mime,
       name: entry.name,
@@ -564,7 +595,10 @@ function writeAll(fd: number, bytes: Uint8Array): void {
 /** The part of the ffmpeg service that reads media facts. */
 export interface ProbePort {
   /** @returns the facts ffprobe reads from a file; a value is null when the file has none. */
-  probe(path: string): Promise<{
+  probe(
+    path: string,
+    options?: { timeoutMs?: number },
+  ): Promise<{
     durationSec: number | null;
     videoDurationSec?: number | null;
     width: number | null;
@@ -572,6 +606,9 @@ export interface ProbePort {
     hasAudio?: boolean;
   }>;
 }
+
+/** How long reading a file's media facts may take; a file ffprobe cannot read in that time gets none. */
+const PROBE_TIMEOUT_MS = 30_000;
 
 /**
  * Read the pixel size and duration of an image, video or audio asset with ffprobe and add what its entry lacks. It is
@@ -591,7 +628,7 @@ export async function probeMedia(
   const kind = kindOfMime(entry.mime);
   if (kind === "file") return;
   try {
-    const probed = await ffmpeg.probe(files.path(asset));
+    const probed = await ffmpeg.probe(files.path(asset), { timeoutMs: PROBE_TIMEOUT_MS });
     if (kind === "audio") {
       // An audio file's video stream is its cover picture, so its size is not stored.
       files.describe(asset, { width: null, height: null, durationSec: probed.durationSec });

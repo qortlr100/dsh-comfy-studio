@@ -110,9 +110,11 @@ export default class CsAsset extends Service {
       () =>
         ctx.csProject.registerAssetStore({
           has: (asset) => this.files.has(asset),
-          get: (asset) => this.files.facts(asset),
+          get: (asset, project) => this.files.facts(asset, project),
           read: (asset) => this.files.read(asset),
           url: (asset) => this.files.url(asset),
+          path: (asset, project) =>
+            project === undefined ? this.files.path(asset) : this.files.pathIn(project, asset),
           importAsset: (project, source, meta, createdBy) => {
             const asset = this.files.importAsset(project, source, meta, createdBy);
             // An operation's output: read its pixel size and duration in the background. The import itself is

@@ -1312,7 +1312,7 @@ describe("the asset reader of the project layer", () => {
     const f = await mountApi();
     const project = await f.newProject();
     const reader = f.project.assets();
-    expect(Object.keys(reader).toSorted()).toEqual(["get", "has", "read", "url"]);
+    expect(Object.keys(reader).toSorted()).toEqual(["get", "has", "path", "read", "url"]);
     const snap = await f.api.runOperation({ project, operation: "probe_note.snap" });
     const asset = defined(snap.outputs[0], "the output");
     // The reader was made before the asset existed.

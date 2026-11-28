@@ -11,7 +11,7 @@ Use this when the user wants new media made by running a workflow (a ComfyUI gra
 7. Use only model file names the graph or the field choices show. If the server lacks one, say what is missing and offer a same-family file from the choices. Never invent or swap one silently.
 8. Call `cs_gen_run`; keep `count` small unless asked.
 9. A proposal: say what you proposed and do not call again. A queued run: `cs_proj_wait` on the record, then `cs_gen_get`. When a project update says your proposal was accepted and ran as a record, wait on that record the same way.
-10. Report by asset ID: what was made, values used, any failed run and why. Outputs arrive pending; the user adopts them.
+10. Report by asset ID: what was made, values used, any failed run and why. Before you describe a result, look at it (`cs-check-media`). Outputs arrive pending; the user adopts them.
 
 Stop and ask when:
 - Several workflows or targets fit, or the model family is unclear.
