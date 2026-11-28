@@ -66,6 +66,25 @@
     - id: cs-schedule
       name: "@cs/schedule"
 
+    # Media inspection: read-only tools that turn a project's assets into what an agent can
+    # read (cs_media_inspect: facts and analysis; cs_media_view: the image, frames of a video,
+    # a spectrogram and waveform of a sound). All commands are built by the plugin; the agent
+    # gives no arguments to ffmpeg. cs_media_transcribe exists only when a transcription server
+    # is configured: CS_TRANSCRIBE_BASE_URL (an OpenAI-compatible /v1 address) and
+    # CS_TRANSCRIBE_MODEL, and CS_TRANSCRIBE_KEY_REF naming the credential reference of its key
+    # (left out for a server without a key). The key itself lives in dsh's credential store.
+    - id: cs-media
+      name: "@cs/media"
+      config:
+        transcription: !!js >-
+          process.env.CS_TRANSCRIBE_BASE_URL && process.env.CS_TRANSCRIBE_MODEL
+            ? {
+                baseURL: process.env.CS_TRANSCRIBE_BASE_URL,
+                model: process.env.CS_TRANSCRIBE_MODEL,
+                apiKeyEnv: process.env.CS_TRANSCRIBE_KEY_REF || undefined,
+              }
+            : undefined
+
     # The work procedures: dsh skills that say in which order to use the tools above for one
     # kind of task (generate, edit a workflow, write prompts, characters, assets, documents,
     # presets, schedules). An agent loads one with dsh's skill tool when a task fits.

@@ -253,6 +253,20 @@ export interface OperationResult {
   outputs: AssetId[];
   /** Facts besides the outputs, such as the seed a generation drew; a read returns its answer here. */
   report?: Record<string, unknown>;
+  /**
+   * Pictures a read-only operation shows its caller (frames of a video, a spectrogram): they are not assets and
+   * are stored nowhere by the project layer. An agent's tool result carries them as images after the text. Ignored
+   * on an operation that writes a record, whose pictures are its image outputs.
+   */
+  images?: OperationImage[];
+}
+
+/** A picture a read-only operation shows its caller. */
+export interface OperationImage {
+  data: Uint8Array;
+  mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+  /** A short name, such as `frame at 2.5 s`; shown where the host shows attachment names. */
+  name?: string;
 }
 
 /** What an operation's execute function receives. */
@@ -470,6 +484,8 @@ export interface RunResult {
   record: ProjectRecord | null;
   outputs: AssetId[];
   report: Record<string, unknown> | null;
+  /** The pictures a read returned ({@link OperationResult.images}); absent otherwise. */
+  images?: OperationImage[];
 }
 
 /** What `csProject.check` returns: whether `run` would accept a call on the current state. */
@@ -532,7 +548,17 @@ export interface AssetFacts {
 }
 
 /** The read side of the {@link AssetStore}: what a caller outside the project layer may ask about an asset. */
-export type AssetReader = Pick<AssetStore, "has" | "get" | "read" | "url">;
+export type AssetReader = Pick<AssetStore, "has" | "get" | "read" | "url"> & {
+  /**
+   * @param asset - an asset the store holds.
+   * @param project - when given, only this project's own copy counts: the same bytes can lie in several project
+   *   folders, and a caller that must know whether an asset is this project's asks with the project.
+   * @returns the path of the asset's file on this machine, for a program that reads files (ffmpeg); null when the
+   *   store keeps no local file of it (with `project`: none in that project's folder), and the caller then copies
+   *   the bytes of `read` to a file of its own. The file is the store's: read it, never write or move it.
+   */
+  path(asset: AssetId, project?: ProjectId): string | null;
+};
 
 /** What a subscriber learns about a project change. */
 export type ProjectEvent =
@@ -553,9 +579,11 @@ export interface AssetStore {
   has(asset: AssetId): boolean;
   /**
    * @param asset - an asset the pool holds.
+   * @param project - when given and that project's own folder holds the asset, the facts of that copy: the same
+   *   bytes can lie in several project folders under different names and media types. A store may ignore it.
    * @returns its media type, display name, and the facts the store knows. Throws for an unknown asset.
    */
-  get(asset: AssetId): AssetFacts;
+  get(asset: AssetId, project?: ProjectId): AssetFacts;
   /**
    * @param asset - an asset the pool holds.
    * @returns its bytes. Throws for an unknown asset.
@@ -580,4 +608,11 @@ export interface AssetStore {
    * @returns the URL that serves its bytes, as the agent and chat cards show it.
    */
   url(asset: AssetId): string;
+  /**
+   * Optional: the asset's file on this machine, see {@link AssetReader}. A store without local files leaves it out.
+   * @param asset - an asset the store holds.
+   * @param project - when given, only the copy in this project's folder counts.
+   * @returns the path, or null.
+   */
+  path?(asset: AssetId, project?: ProjectId): string | null;
 }

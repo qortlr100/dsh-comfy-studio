@@ -24,6 +24,7 @@
     "@cs/document": "workspace:*",
     "@cs/ffmpeg": "workspace:*",
     "@cs/generation": "workspace:*",
+    "@cs/media": "workspace:*",
     "@cs/preset": "workspace:*",
     "@cs/procedures": "workspace:*",
     "@cs/project": "workspace:*",

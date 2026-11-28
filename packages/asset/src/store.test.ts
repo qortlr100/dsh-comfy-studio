@@ -93,6 +93,29 @@ describe("AssetFiles.importAsset", () => {
     expect(existsSync(join(root, "p2", PROJECT_DIR, "assets", "objects", b))).toBe(true);
   });
 
+  it("answers the path and the facts of one project's own copy, and nothing for a project without one", () => {
+    const { files, addProject, root } = testStore();
+    const one = addProject("p1");
+    const two = addProject("p2");
+    const three = addProject("p3");
+    const id = files.importAsset(
+      one,
+      new Uint8Array([9]),
+      { mime: "image/png", name: "a.png" },
+      null,
+    );
+    files.importAsset(two, new Uint8Array([9]), { mime: "image/jpeg", name: "b.jpg" }, null);
+    expect(files.pathIn(one, id)).toBe(join(root, "p1", PROJECT_DIR, "assets", "objects", id));
+    expect(files.pathIn(two, id)).toBe(join(root, "p2", PROJECT_DIR, "assets", "objects", id));
+    expect(files.pathIn(three, id)).toBeNull();
+    expect(files.pathIn(brandString<ProjectId>("nope"), id)).toBeNull();
+    // The same bytes under two names: each project reads its own.
+    expect(files.facts(id, one)).toMatchObject({ mime: "image/png", name: "a.png" });
+    expect(files.facts(id, two)).toMatchObject({ mime: "image/jpeg", name: "b.jpg" });
+    // A project without a copy gets whichever the store finds, as without a project.
+    expect(files.facts(id, three)).toEqual(files.facts(id));
+  });
+
   it("refuses an unknown project before writing anything", () => {
     const { files, root } = testStore();
     const unknown = brandString<ProjectId>("nope");

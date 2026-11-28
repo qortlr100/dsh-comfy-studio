@@ -7,6 +7,7 @@ import { afterEach, expect, test } from "vitest";
 import type { FakeReply, FakeScript } from "../harness/llm.ts";
 import {
   GEN_RUN_TOOL,
+  MEDIA_TRANSCRIBE_TOOL,
   afterTool,
   agentRequests,
   createProject,
@@ -65,8 +66,9 @@ test("the procedures are in the model's skill list, load with the skill tool, an
     expect(loaded).toContain("# Generate Images, Video or Audio");
     expect(loaded).toContain(generate?.text.trim().split("\n").at(-1));
 
-    // Every tool a procedure names exists. The run tool is there only with a generation provider.
-    const tools = new Set([...(first?.tools ?? []), GEN_RUN_TOOL]);
+    // Every tool a procedure names exists. The run tool is there only with a generation provider, and the
+    // transcription tool only with a configured transcription server.
+    const tools = new Set([...(first?.tools ?? []), GEN_RUN_TOOL, MEDIA_TRANSCRIBE_TOOL]);
     for (const procedure of PROCEDURES) {
       const named = [...procedure.text.matchAll(/`((?:cs_)?[a-z]+(?:_[a-z]+)+)`/g)]
         .map((match) => match[1] ?? "")
