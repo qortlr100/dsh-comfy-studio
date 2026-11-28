@@ -142,7 +142,9 @@ function numbered(part: string, n: number, file: boolean): string {
  * - A file whose path equals an earlier file, or an earlier directory (a prefix of an earlier path), gets ` (2)`,
  *   ` (3)`… before its extension: `A.txt`, `a.txt` give `A.txt`, `a (2).txt`; `x/y`, then `x` give `x/y`, `x (2)`.
  * - A directory part whose path equals an earlier file is renamed the same way (`x`, `x/y.png` give `x`,
- *   `x (2)/y.png`), and every later entry under that directory lands in the renamed one.
+ *   `x (2)/y.png`), and every later entry under that directory lands in the renamed one. The new name is the renamed
+ *   directory's alone: it is free of every directory before it, and a directory that asks for that very name later
+ *   gets another (`x`, `x/y.png`, `x (2)/z.png` give `x`, `x (2)/y.png`, `x (2) (2)/z.png`).
  * - Directories that differ only in case are one directory, with the spelling seen first: `Shots/a.png`,
  *   `shots/b.png` give `Shots/a.png`, `Shots/b.png`; `Shots/a.png`, `shots/A.png` give `Shots/a.png`,
  *   `Shots/a (2).png`.
@@ -157,6 +159,11 @@ export function uniquePaths(): (path: string) => string {
   const spellings = new Map<string, string>();
   /** Lower-case path a caller asked for (under the renamed parents) → the directory it was given. */
   const given = new Map<string, string>();
+  /**
+   * Lower-case paths of the directories that were renamed away from a file: each belongs to the one directory it was
+   * made for, so another directory that asks for that very name does not join it.
+   */
+  const renamed = new Set<string>();
   const counters = new Map<string, number>();
   return (path) => {
     const parts = path.split("/");
@@ -167,11 +174,18 @@ export function uniquePaths(): (path: string) => string {
       if (spelling === undefined) {
         let candidate = `${base}${part}`;
         let n = 2;
-        while (files.has(candidate.toLowerCase())) {
+        let moved = false;
+        // A directory keeps its name unless a file or a renamed directory has it; once it is being renamed, the new
+        // name must be free of every directory too, or two directories would become one.
+        const taken = (key: string): boolean =>
+          files.has(key) || renamed.has(key) || (moved && spellings.has(key));
+        while (taken(candidate.toLowerCase())) {
           candidate = `${base}${numbered(part, n, false)}`;
           n += 1;
+          moved = true;
         }
-        spelling = spellings.get(candidate.toLowerCase()) ?? candidate;
+        spelling = moved ? candidate : (spellings.get(candidate.toLowerCase()) ?? candidate);
+        if (moved) renamed.add(spelling.toLowerCase());
         spellings.set(spelling.toLowerCase(), spelling);
         given.set(asked, spelling);
       }
@@ -451,7 +465,11 @@ async function* archive(
           break;
         }
         if (bytesRead === 0) {
-          failure = new Error(`file is shorter than it was: ${file}`);
+          // Cut short since it was opened. Without `onMissing` that is an error like any failed read: a caller that
+          // wants a whole archive or none (a backup) must not get a valid archive with a shortened file.
+          const short = new Error(`file is shorter than it was: ${file}`);
+          if (!onMissing) throw short;
+          failure = short;
           break;
         }
         const chunk = bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead);

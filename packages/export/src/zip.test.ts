@@ -334,6 +334,40 @@ describe("zipStream", () => {
       checkWithTools("midread", buf, { names: ["broken.bin", "after.txt"], sizes: [MiB, 2] });
     });
 
+    it("errors the stream when a file ends before its size without onMissing, and reports it with", async () => {
+      // Cut short after it was opened: the reads give one chunk and then nothing.
+      const cutShort = (): ReturnType<typeof fakeHandle> =>
+        fakeHandle({
+          size: 2 * MiB,
+          read: (call, buffer) => {
+            if (call === 2) return 0;
+            buffer.fill(5);
+            return buffer.length;
+          },
+        });
+      const strict = cutShort();
+      await expect(
+        collect(
+          zipStreamWith({ openFile: () => Promise.resolve(strict) })([
+            { name: "records.jsonl", source: { file: "x" } },
+          ]),
+        ),
+      ).rejects.toThrow(/shorter than it was/);
+      expect(strict.closed).toBe(1);
+
+      const lenient = cutShort();
+      const seen: unknown[] = [];
+      const buf = await collect(
+        zipStreamWith({ openFile: () => Promise.resolve(lenient) })(
+          [{ name: "hero.png", source: { file: "x" } }],
+          { onMissing: (_entry, error) => seen.push(error) },
+        ),
+      );
+      expect(seen).toHaveLength(1);
+      expect(readZip(buf).entries[0]?.data.length).toBe(MiB);
+      expect(lenient.closed).toBe(1);
+    });
+
     it("errors the stream and closes the file when a read fails without onMissing", async () => {
       const handle = fakeHandle({
         size: 100,
@@ -587,6 +621,33 @@ describe("uniquePaths", () => {
     expect(unique("F/z.png")).toBe("f (2)/z (2).png");
     expect(unique("f/deep/a.txt")).toBe("f (2)/deep/a.txt");
   });
+  it("keeps a renamed directory apart from a directory that has that name already or asks for it later", () => {
+    // Asked later: the real `Shots (2)` does not join the `Shots` that was renamed to it.
+    const later = uniquePaths();
+    expect(later("assets/Shots")).toBe("assets/Shots");
+    expect(later("assets/Shots/one.png")).toBe("assets/Shots (2)/one.png");
+    expect(later("assets/Shots (2)/two.png")).toBe("assets/Shots (2) (2)/two.png");
+    expect(later("assets/shots (2)/three.png")).toBe("assets/Shots (2) (2)/three.png");
+    expect(later("assets/Shots/four.png")).toBe("assets/Shots (2)/four.png");
+    // There already: the rename steps past it.
+    const earlier = uniquePaths();
+    expect(earlier("assets/Shots (2)/two.png")).toBe("assets/Shots (2)/two.png");
+    expect(earlier("assets/Shots")).toBe("assets/Shots");
+    expect(earlier("assets/Shots/one.png")).toBe("assets/Shots (3)/one.png");
+    expect(earlier("assets/Shots (2)/five.png")).toBe("assets/Shots (2)/five.png");
+    // A second pass over these names changes nothing.
+    const again = uniquePaths();
+    for (const name of [
+      "assets/Shots",
+      "assets/Shots (2)/one.png",
+      "assets/Shots (2) (2)/two.png",
+      "assets/Shots (2) (2)/three.png",
+      "assets/Shots (2)/four.png",
+    ]) {
+      expect(again(name)).toBe(name);
+    }
+  });
+
   it("makes directories that differ in case one directory", () => {
     const unique = uniquePaths();
     expect(unique("Shots/a.png")).toBe("Shots/a.png");
