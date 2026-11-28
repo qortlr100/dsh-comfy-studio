@@ -944,6 +944,70 @@ describe("Runner", () => {
     expect(started).toEqual(["first"]);
   });
 
+  it("closes a project for its removal: no new call, and the immediate runs under way end first", async () => {
+    const m = startModules();
+    const project = await createTestProject(m);
+    const other = await createTestProject(m);
+    const held = gate();
+    m.runner.registerOperation(
+      operation({
+        name: "batch.note",
+        component: "batch",
+        execute: async (context) => {
+          if (context.params["text"] === "first") await held.promise;
+          return { outputs: [] };
+        },
+      }),
+    );
+    const add = (where: ProjectId, text: string): Promise<RunResult> =>
+      m.runner.run({ ...request(where, "batch.note"), params: { text } });
+
+    const first = add(project, "first");
+    const second = add(project, "second");
+    await vi.waitFor(() => {
+      expect(recordsOf(m, project, "batch.note")).toHaveLength(2);
+    });
+    let closed = false;
+    const closing = m.runner.close(project, 60_000).then(() => {
+      closed = true;
+      return undefined;
+    });
+    // New calls are refused at once, writes and reads alike; another project is untouched.
+    await expect(add(project, "late")).rejects.toMatchObject({ code: "unknown_project" });
+    expect((await add(other, "elsewhere")).record?.status).toBe("done");
+    expect(recordsOf(m, project, "batch.note")).toHaveLength(2);
+    expect(closed).toBe(false);
+
+    // The runs that were recorded end before the close does.
+    held.resolve();
+    await closing;
+    expect((await first).record?.status).toBe("done");
+    expect((await second).record?.status).toBe("done");
+
+    // A run that does not end is waited for no longer than asked.
+    const stuck = gate();
+    m.runner.registerOperation(
+      operation({
+        name: "batch.stuck",
+        component: "batch",
+        execute: async () => {
+          await stuck.promise;
+          return { outputs: [] };
+        },
+      }),
+    );
+    m.runner.reopen(project);
+    const hanging = m.runner.run(request(project, "batch.stuck"));
+    await vi.waitFor(() => {
+      expect(recordsOf(m, project, "batch.stuck")[0]?.status).toBe("running");
+    });
+    await m.runner.close(project, 20);
+    stuck.resolve();
+    await hanging;
+    m.runner.reopen(project);
+    expect((await add(project, "again")).record?.status).toBe("done");
+  });
+
   it("loads a stored log whose operations and reference kind have no owner, and refuses a new call with that version", async () => {
     const m = startModules();
     // The stored shapes of real logs: an old generation name that no operation has, a `deliver.batch_export` record whose

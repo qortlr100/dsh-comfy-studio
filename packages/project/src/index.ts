@@ -130,6 +130,9 @@ const RESERVED_KINDS = { asset: true, record: true, version: true };
 /** The folder name of the default projects folder, in the home directory. */
 export const DEFAULT_PROJECTS_FOLDER = "comfy-studio-projects";
 
+/** The longest a removal waits for the project's immediate runs that are under way (`Runner.close`). */
+export const REMOVAL_WAIT_MS = 10_000;
+
 /**
  * The asset store while no plugin has registered one: it holds no asset. A project then has no asset to name as an
  * input and no output to describe, so reads and summaries answer as for a project without assets; only an operation
@@ -452,12 +455,28 @@ export default class CsProject extends Service {
 
   /**
    * Remove a project: unregister its Workspace and forget its records in memory. The folder, its `.comfy-studio/`
-   * directory and the chat logs stay on disk. Writes no record. The {@link beforeRemoveProject} listeners run first.
+   * directory and the chat logs stay on disk. Writes no record. First the project stops taking calls and the
+   * immediate runs under way end (at most {@link REMOVAL_WAIT_MS}); then the {@link beforeRemoveProject} listeners
+   * run.
    * @param project - the project.
    */
   async removeProject(project: ProjectId): Promise<void> {
     // An unknown project is refused before any listener runs.
     this.store.getProject(project);
+    // No new call from here on, and the immediate runs under way have ended: a listener reads what they left.
+    await this.runner.close(project, REMOVAL_WAIT_MS);
+    try {
+      await this.removeClosed(project);
+    } finally {
+      this.runner.reopen(project);
+    }
+  }
+
+  /**
+   * The removal of a project that takes no call any more ({@link removeProject}).
+   * @param project - the project.
+   */
+  private async removeClosed(project: ProjectId): Promise<void> {
     for (const listener of this.removalListeners) {
       try {
         await listener(project);

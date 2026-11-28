@@ -836,6 +836,28 @@ describe("removing the project", () => {
     expect(f.csProject.listProjects()).toEqual([]);
   });
 
+  it("pauses a schedule whose create is still under way when the removal starts, and takes no call after", async () => {
+    const f = await mount();
+    const release = f.fake.hold();
+    const params = { title: "In flight", prompt: "P", rrule: ONCE };
+    const creating = f.run(SCHED_OPERATIONS.create, params, { agent: true });
+    await vi.waitFor(() => {
+      expect(f.fake.creates).toHaveLength(1);
+    });
+    // The removal waits for the create: its schedule is owned when the listener looks.
+    const removing = f.csProject.removeProject(f.project);
+    expect((await refusal(f.run(SCHED_OPERATIONS.create, params, { agent: true }))).code).toBe(
+      "unknown_project",
+    );
+    expect(f.fake.edits).toHaveLength(0);
+    release();
+    expect((await creating).record?.status).toBe("done");
+    await removing;
+    const [made] = [...f.fake.entries.values()];
+    expect(made).toMatchObject({ title: "In flight", status: "paused" });
+    expect(f.fake.edits).toHaveLength(1);
+  });
+
   it("does nothing, and throws nothing, while the dsh schedule service is not mounted", async () => {
     const f = await mount();
     await make(f);

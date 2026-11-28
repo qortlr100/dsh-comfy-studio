@@ -222,6 +222,8 @@ export class Runner {
   private readonly turns = new Map<ProjectId, Promise<void>>();
   /** The waker of each immediate run that waits for its turn, by its record. */
   private readonly waiting = new Map<RecordId, () => void>();
+  /** The projects that are being removed: they take no new call ({@link close}). */
+  private readonly closing = new Set<ProjectId>();
   /**
    * Records `cancel` stopped while they were neither queued nor executing; `execute` ends them at once. `cancel`
    * removes its entry once the record has finished, in case another path ended it.
@@ -337,6 +339,7 @@ export class Runner {
       );
     refuseAgent(spec, request, null);
     store.getProject(request.project);
+    this.refuseClosing(request.project);
 
     if (spec.readOnly === true) return await this.runRead(spec, request);
 
@@ -350,6 +353,8 @@ export class Runner {
       const state = reducers.getState(request.project);
       refuseAgent(spec, request, state);
       const inputs = await this.refuse(spec, request, state, after !== undefined);
+      // A removal that began while this call waited for the lock or was being checked: nothing is written.
+      this.refuseClosing(request.project);
       // The operation names the records it replaces itself; the caller may name more.
       const supersedes = [
         ...new Set([
@@ -415,6 +420,49 @@ export class Runner {
       this.waiting.delete(pending.id);
       turn.end();
     }
+  }
+
+  /**
+   * @param project - a project.
+   * @throws ProjectError `unknown_project` while the project is being removed.
+   */
+  private refuseClosing(project: ProjectId): void {
+    if (this.closing.has(project))
+      throw new ProjectError("unknown_project", `Project ${project} is being removed.`);
+  }
+
+  /**
+   * Begin the removal of a project: from now on `run` refuses its calls (read-only ones too) with `unknown_project`,
+   * and the returned promise settles once the immediate runs that were already recorded have ended, so what they
+   * changed outside the project (a schedule they made) is in the state the removal's listeners read. A run that
+   * does not end is not waited for longer than `waitMs`; scheduled records are not waited for (the removal forgets
+   * and aborts them). {@link reopen} ends it.
+   * @param project - the project.
+   * @param waitMs - the longest wait for the immediate runs.
+   */
+  async close(project: ProjectId, waitMs: number): Promise<void> {
+    this.closing.add(project);
+    // A call that holds the lock now has passed the check; it has taken its turn when the lock is ours.
+    await this.deps.store.lock(project, () => undefined);
+    const line = this.turns.get(project);
+    if (line === undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, waitMs);
+    });
+    try {
+      await Promise.race([line, waited]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * End what {@link close} began: after the removal (the project is gone, and so are its calls), or when it failed.
+   * @param project - the project.
+   */
+  reopen(project: ProjectId): void {
+    this.closing.delete(project);
   }
 
   /**
