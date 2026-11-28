@@ -315,6 +315,16 @@ export function apply(ctx: Context): void {
 | `sched.delete` | 제안 | 지운다 |
 | `sched.list` | 읽기 | 이 프로젝트의 예약마다 상태, 규칙, 다음 때 |
 
+### 작업 절차 — `@cs/procedures`
+
+네 계층의 넷째다(2-4). 기능 컴포넌트의 도구를 어떤 순서로 쓸지를 적은 dsh 스킬이고, 데이터도 도구도 가지지 않는다. 아래는 조합 시험 `tests/integration/procedures.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-4.md`.
+
+- 절차 하나가 스킬 하나다: `cs-generate`, `cs-write-prompts`, `cs-edit-workflow`, `cs-characters`, `cs-organise-assets`, `cs-documents`, `cs-remember`, `cs-schedules`. 글은 `packages/procedures/skills/<이름>.md`(영어, 420낱말 안)이다.
+- 에이전트는 스킬 목록에서 이름과 한 줄 설명("언제 읽는가")을 보고 dsh의 `skill` 도구로 본문을 읽는다.
+- 도구 설명과 나눈다: 파라미터와 한도는 도구가 말하고, 절차는 순서, 단계 사이에 확인할 것, 멈추고 물을 때, 하지 말 것을 말한다.
+- **절차가 부르는 도구는 실제로 있어야 한다.** 조합 시험이 글의 `cs_…` 이름을 실제 에이전트의 도구 목록과 맞춰 본다. 도구를 바꾸면 그 도구를 부르는 절차를 같이 고친다.
+- 사용자가 고치는 규칙과 메모는 프리셋이다(위 "프리셋"). 절차는 코드와 같이 판이 올라가는 글이다.
+
 ## 두 계약
 
 계획 2가 먼저 정해야 하는 것이다. 이 둘이 정해져야 계획 3(화면)과 계획 4(Comfy 연결)가 따로 갈 수 있다. 화면용 API는 2-2에서, 카탈로그 계약은 2-1에서 만들었다.
@@ -583,6 +593,7 @@ packages/
   document/          @cs/document      프로젝트 문서 기능 컴포넌트(2-3g): 글 문서와 링크, 부분 수정, 버전
   preset/            @cs/preset        프리셋(2-3f): dsh home의 저장소, dsh 스킬과 시스템 프롬프트 절, 제안 후 승인, 자동 개선
   schedule/          @cs/schedule      예약 기능 컴포넌트(2-3i): dsh 예약 서비스 위의 에이전트 도구, 이 프로젝트가 만든 예약만, 삭제는 제안
+  procedures/        @cs/procedures    작업 절차(2-4): 기능 컴포넌트의 도구를 쓰는 순서를 적은 dsh 스킬 여덟
   <이름>/            기능 컴포넌트 하나에 패키지 하나
   ui-kit/            자체 부품과 화면 공용 브라우저 코드
   ui-shell/          셸(브랜드, 내비게이터, 가운데 틀, 우측 탭)
