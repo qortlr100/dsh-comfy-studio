@@ -185,7 +185,7 @@ project_files project_file_versions tags asset_tags presets preset_versions agen
 | 웹 검색                                     | `web_search`, `lib/search`                  | dsh의 검색 자리(`ctx.web.registerSearchProvider`)에 꽂는 우리 플러그인 | 옮긴다(작다). dsh가 주는 검색 백엔드는 DeepSeek 계정이 있어야 한다 |
 | 프리셋, 자동 개선                           | `presets`, `preset_versions`                | 계획 2의 기능 컴포넌트(저장, 버전, 제안 후 승인, 자동 적용). 에이전트에게 싣는 길은 dsh 스킬 서비스 | 옮긴다                                            |
 | 스킬 가져오기                               | `presets/skill-source.ts`                   | dsh 스킬 폴더(프로젝트의 `.dsh/skills`, home의 `skills`)      | dsh. 가져오는 화면은 만들지 않는다. 폴더에 넣으면 실린다 |
-| 역할 에이전트, 위임                         | `agents`, `delegate`                        | dsh 서브에이전트(`subagent`). 역할은 에이전트 프리셋, 검수와 재시도의 순서는 작업 절차(2-4)의 스킬 | dsh(띄워 확인, 1-4). 검수 판정과 위임 카드는 dsh에 없다 |
+| 역할 에이전트, 위임                         | `agents`, `delegate`                        | dsh 서브에이전트(`subagent`). 역할은 에이전트 프리셋, 검수와 재시도의 순서는 작업 절차의 스킬(`@cs/procedures`. 검수를 맡기는 절차는 2-6 뒤에 쓴다) | dsh(띄워 확인, 1-4). 검수 판정과 위임 카드는 dsh에 없다 |
 | 기억                                        | 프리셋                                      | 프리셋 기능 컴포넌트                                          | 따로 만들지 않는다                                |
 | 대화 검색                                   | `messages_fts`, `search_conversations`      | dsh 세션 검색. 입력은 우리 내비게이터                         | dsh. 내비게이터에 검색 입력을 잇는 일이 남았다(3-6). 에이전트가 쓰는 검색 도구는 dsh에 없다 |
 | 첨부(이미지·오디오·영상)                    | `attachments`                               | dsh 첨부                                                      | dsh. 이미지는 모델에게 이미지로 간다(띄워 확인, 1-4). 오디오·영상은 파일로 받기만 하고, 에이전트에게 보이는 변환은 미디어 검수(2-6)가, 첨부가 에셋이 되는 것은 2-5가 만든다 |

@@ -1,0 +1,83 @@
+// The work procedures (@cs/procedures, stage 2-4, docs/archive/PLAN_2-4.md) on a real dsh: the
+// model gets each procedure in its skill list and loads a text with dsh's skill tool, and every
+// tool a procedure names is one the agent really has.
+
+import { readdirSync, readFileSync } from "node:fs";
+import { afterEach, expect, test } from "vitest";
+import type { FakeReply, FakeScript } from "../harness/llm.ts";
+import {
+  GEN_RUN_TOOL,
+  afterTool,
+  agentRequests,
+  createProject,
+  isTitleRequest,
+  removeTempFiles,
+  seeText,
+  send,
+  turnOf,
+  visibleChat,
+  waitIdle,
+  withChat,
+} from "./chat-rig.ts";
+
+afterEach(removeTempFiles);
+
+/** The procedures as the package ships them: the name and the text of every skill file. */
+const SKILLS_FOLDER = new URL("../../packages/procedures/skills/", import.meta.url);
+const PROCEDURES = readdirSync(SKILLS_FOLDER)
+  .filter((file) => file.endsWith(".md"))
+  .map((file) => ({
+    name: file.slice(0, -".md".length),
+    text: readFileSync(new URL(file, SKILLS_FOLDER), "utf8"),
+  }));
+
+/** One turn: the model loads a procedure and answers. */
+const script: FakeScript = (request): FakeReply => {
+  if (isTitleRequest(request)) return { text: "Procedure chat" };
+  const turn = turnOf(request);
+  if (typeof turn !== "string") return { text: "plain reply" };
+  if (afterTool(request)) return { text: `loaded (${turn})` };
+  return { toolCalls: [{ name: "skill", arguments: { name: "cs-generate" } }] };
+};
+
+test("the procedures are in the model's skill list, load with the skill tool, and name tools the agent has", async () => {
+  await withChat(script, async ({ llm, session, page }) => {
+    await createProject(page);
+    await send(page, "cs-turn:load go");
+    await seeText(visibleChat(page), "loaded (load)");
+    await waitIdle(page);
+
+    expect(PROCEDURES.length).toBeGreaterThanOrEqual(8);
+    const [first] = agentRequests(llm, "load");
+    const listed = (first?.messages ?? [])
+      .filter((message) => message.role === "user")
+      .map((message) => message.text)
+      .join("\n");
+    for (const procedure of PROCEDURES) {
+      expect(listed).toContain(`\`${procedure.name}\`: Load `);
+    }
+
+    // The skill tool answers with the procedure's text.
+    const loaded = agentRequests(llm, "load")
+      .at(-1)
+      ?.messages.findLast((message) => message.role === "tool")?.text;
+    const generate = PROCEDURES.find((procedure) => procedure.name === "cs-generate");
+    expect(loaded).toContain("# Generate Images, Video or Audio");
+    expect(loaded).toContain(generate?.text.trim().split("\n").at(-1));
+
+    // Every tool a procedure names exists. The run tool is there only with a generation provider.
+    const tools = new Set([...(first?.tools ?? []), GEN_RUN_TOOL]);
+    for (const procedure of PROCEDURES) {
+      const named = [...procedure.text.matchAll(/`((?:cs_)?[a-z]+(?:_[a-z]+)+)`/g)]
+        .map((match) => match[1] ?? "")
+        .filter((name) => name.startsWith("cs_"));
+      expect(named.length, procedure.name).toBeGreaterThan(0);
+      for (const name of named) expect(tools, `${procedure.name}: ${name}`).toContain(name);
+    }
+    // The tools of dsh that the procedures lean on.
+    expect(tools).toContain("skill");
+
+    expect(llm.requests.map((request) => request.state)).not.toContain("failed");
+    expect(session.issues).toEqual([]);
+  });
+});
