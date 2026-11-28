@@ -493,9 +493,16 @@ export class Runner {
     }
     return await store.lock(request.project, async () => {
       const state = reducers.getState(request.project);
-      await this.refuse(spec, request, state, scheduledAfter(spec, request) !== undefined);
+      const scheduled = scheduledAfter(spec, request) !== undefined;
+      await this.refuse(spec, request, state, scheduled);
+      let params = request.params;
+      if (spec.proposed !== undefined) {
+        // What the operation adds is what an accepted proposal runs with, so it passes the same checks.
+        params = spec.proposed(request.params, state);
+        await this.refuse(spec, { ...request, params }, state, scheduled);
+      }
       const inputs = request.inputs.map(({ role, ref }) => ({ role, ref }));
-      const paramsKey = canonicalJson(request.params);
+      const paramsKey = canonicalJson(params);
       const inputsKey = canonicalJson(inputs);
       // What the accepted call would replace is part of the call: a proposal that names other records is another one.
       const linksKey = canonicalJson({
@@ -523,7 +530,7 @@ export class Runner {
         params: {
           operation: spec.name,
           operation_version: spec.version,
-          params: request.params,
+          params,
           inputs,
           based_on: request.based_on ?? null,
           supersedes: request.supersedes ?? [],

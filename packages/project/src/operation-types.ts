@@ -77,6 +77,14 @@ export interface OperationSpec {
    */
   agent?: AgentCall | ((state: ProjectState) => AgentCall);
   /**
+   * The params a proposal of this call stores, from the params of the call and the state it was checked against:
+   * what the operation wants an accepted proposal to know about the moment it was proposed (the values it would
+   * replace, so that the accepted call can leave alone what the user changed since, and a view can show before and
+   * after). `propose` calls it after the call passed its checks and checks the returned params the same way; a
+   * `ProjectError` it throws refuses the proposal. Without it a proposal stores the params as given.
+   */
+  proposed?(params: Record<string, unknown>, state: ProjectState): Record<string, unknown>;
+  /**
    * Always scheduled: `run` writes the record as `pending` and returns at once, as for a request with `after: []`; the
    * scheduler executes it within the resource limits, without the request's stop signal (`csProject.cancel` stops it).
    * Registration refuses it on a `readOnly` or an `outsideHistory` operation (`invalid_params`).
