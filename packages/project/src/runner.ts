@@ -170,10 +170,37 @@ function scheduledAfter(spec: OperationSpec, request: RunRequest): RecordId[] | 
   return request.after ?? (spec.background === true ? [] : undefined);
 }
 
+/**
+ * @param before - what to wait for; it never rejects.
+ * @param signal - the run request's signal.
+ * @returns once `before` has settled, or at once when the signal is or becomes aborted.
+ */
+async function waitUnlessStopped(before: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (signal === undefined) {
+    await before;
+    return;
+  }
+  if (signal.aborted) return;
+  const stopped = Promise.withResolvers<undefined>();
+  const onAbort = (): void => {
+    stopped.resolve(undefined);
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    await Promise.race([before, stopped.promise]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 /** One immediate run's place in its project's line of executions (`Runner.takeTurn`). */
 interface Turn {
   /** Settles when every immediate run before this one in the project has ended. */
   before: Promise<void>;
+  /** Settles when {@link wake} is called. */
+  woken: Promise<void>;
+  /** Stops the wait for `before`: the record was stopped or discarded, and its execution only has to end it. */
+  wake: () => void;
   /** Lets the next one start. */
   end: () => void;
 }
@@ -193,6 +220,8 @@ export class Runner {
    * that took a turn has ended (see {@link takeTurn}).
    */
   private readonly turns = new Map<ProjectId, Promise<void>>();
+  /** The waker of each immediate run that waits for its turn, by its record. */
+  private readonly waiting = new Map<RecordId, () => void>();
   /**
    * Records `cancel` stopped while they were neither queued nor executing; `execute` ends them at once. `cancel`
    * removes its entry once the record has finished, in case another path ended it.
@@ -359,8 +388,11 @@ export class Runner {
           spec.pendingInputRoles ?? [],
         );
       } else {
-        // Taken under the lock, so the turns of a project are in the order of its records.
-        turns.push(this.takeTurn(request.project));
+        // Taken under the lock, so the turns of a project are in the order of its records, and a `cancel` or a
+        // discarding write that marks the record always finds its waker.
+        const turn = this.takeTurn(request.project);
+        turns.push(turn);
+        this.waiting.set(appended.id, turn.wake);
       }
       return appended;
     });
@@ -371,12 +403,16 @@ export class Runner {
     }
     // An immediate run executes after every immediate run before it in its project has ended, so its `execute` reads
     // a state that holds what they wrote. Its checks ran before the append and may have seen less: an operation
-    // whose result depends on the state computes it again in `execute`.
-    await turn.before;
+    // whose result depends on the state computes it again in `execute`. A call whose turn is stopped while it waits
+    // does not wait on: `execute` ends it `cancelled` without starting the operation. Neither does a record that the
+    // user's `cancel` stopped or that a write discarded: `execute` ends those at once too.
     try {
+      await waitUnlessStopped(Promise.race([turn.before, turn.woken]), request.signal);
+      this.waiting.delete(pending.id);
       const final = await this.execute(request.project, pending.id, request.signal);
       return { record: final, outputs: final.outputs, report: final.report ?? null };
     } finally {
+      this.waiting.delete(pending.id);
       turn.end();
     }
   }
@@ -391,10 +427,16 @@ export class Runner {
   private takeTurn(project: ProjectId): Turn {
     const before = this.turns.get(project) ?? Promise.resolve();
     const mine = Promise.withResolvers<undefined>();
-    const ended = mine.promise.then(() => undefined);
+    // A stopped call ends its own turn before the ones ahead of it have ended; the next one still waits for those.
+    const ended = Promise.all([before, mine.promise]).then(() => undefined);
     this.turns.set(project, ended);
+    const woken = Promise.withResolvers<undefined>();
     return {
       before,
+      woken: woken.promise.then(() => undefined),
+      wake: () => {
+        woken.resolve(undefined);
+      },
       end: () => {
         mine.resolve(undefined);
         // The last turn of the line leaves nothing behind.
@@ -430,6 +472,14 @@ export class Runner {
         message: `Operation ${String(pending.operation)} is not registered.`,
       });
     }
+    // A request that was stopped before its operation started (while it waited for its turn, or earlier) starts
+    // nothing: an operation that never looks at its signal would otherwise run to the end.
+    if (signal?.aborted === true) {
+      return await this.finish(project, record, "cancelled", {
+        code: "stopped",
+        message: `The turn was stopped before ${spec.name} started.`,
+      });
+    }
     // A pending input role may name a generation that is still running or failed: the operation handles the null asset.
     const pendingRoles = new Set(spec.pendingInputRoles ?? []);
     const unresolved = pending.inputs.find(
@@ -458,7 +508,7 @@ export class Runner {
     const stop = (): void => {
       controller.abort("stopped");
     };
-    if (signal?.aborted === true) stop();
+    // The signal is not aborted yet: a request that was is ended above, and nothing was awaited since.
     signal?.addEventListener("abort", stop, { once: true });
     this.executing.set(record, controller);
     this.executingIn.set(record, project);
@@ -664,6 +714,7 @@ export class Runner {
         });
       }
       this.stopped.add(record);
+      this.waiting.get(record)?.();
       return null;
     });
     if (ended !== null) return ended;
@@ -944,7 +995,10 @@ export class Runner {
           finished_at: new Date().toISOString(),
           error: DISCARDED,
         });
-      else this.discarded.add(record.id);
+      else {
+        this.discarded.add(record.id);
+        this.waiting.get(record.id)?.();
+      }
     }
     return appended;
   }

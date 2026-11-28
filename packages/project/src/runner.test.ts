@@ -822,6 +822,108 @@ describe("Runner", () => {
     expect(seen.at(-1)).toEqual(["first", "third"]);
   });
 
+  it("ends a call that is stopped while it waits for its turn without starting it, and keeps the order behind it", async () => {
+    const m = startModules();
+    const project = await createTestProject(m);
+    const held = gate();
+    const started: string[] = [];
+    m.runner.registerOperation(
+      operation({
+        name: "batch.note",
+        component: "batch",
+        // Like most operations, it never looks at its signal.
+        execute: async (context) => {
+          started.push(String(context.params["text"]));
+          if (context.params["text"] === "first") await held.promise;
+          return { outputs: [] };
+        },
+      }),
+    );
+    const add = (text: string, signal?: AbortSignal): Promise<RunResult> =>
+      m.runner.run({
+        ...request(project, "batch.note"),
+        params: { text },
+        ...(signal === undefined ? {} : { signal }),
+      });
+
+    const first = add("first");
+    await vi.waitFor(() => {
+      expect(started).toEqual(["first"]);
+    });
+    const turn = new AbortController();
+    const stopped = add("stopped", turn.signal);
+    const third = add("third");
+    await vi.waitFor(() => {
+      expect(recordsOf(m, project, "batch.note")).toHaveLength(3);
+    });
+
+    // The chat is stopped while the call waits: it ends at once, without waiting for the one ahead.
+    turn.abort();
+    const ended = await stopped;
+    expect(ended.record).toMatchObject({
+      status: "cancelled",
+      error: { code: "stopped", message: "The turn was stopped before batch.note started." },
+    });
+    // The one behind it still waits for the first.
+    expect(started).toEqual(["first"]);
+    expect(recordsOf(m, project, "batch.note").map((record) => record.status)).toEqual([
+      "running",
+      "cancelled",
+      "pending",
+    ]);
+
+    held.resolve();
+    expect((await first).record?.status).toBe("done");
+    expect((await third).record?.status).toBe("done");
+    expect(started).toEqual(["first", "third"]);
+
+    // A request that is already stopped when it is made starts nothing either.
+    const gone = new AbortController();
+    gone.abort();
+    expect((await add("late", gone.signal)).record?.status).toBe("cancelled");
+    expect(started).toEqual(["first", "third"]);
+  });
+
+  it("ends a waiting call the user cancels at once, without waiting for the one ahead", async () => {
+    const m = startModules();
+    const project = await createTestProject(m);
+    const held = gate();
+    const started: string[] = [];
+    m.runner.registerOperation(
+      operation({
+        name: "batch.note",
+        component: "batch",
+        execute: async (context) => {
+          started.push(String(context.params["text"]));
+          if (context.params["text"] === "first") await held.promise;
+          return { outputs: [] };
+        },
+      }),
+    );
+    const add = (text: string): Promise<RunResult> =>
+      m.runner.run({ ...request(project, "batch.note"), params: { text } });
+
+    const first = add("first");
+    await vi.waitFor(() => {
+      expect(started).toEqual(["first"]);
+    });
+    const waiting = add("waiting");
+    await vi.waitFor(() => {
+      expect(recordsOf(m, project, "batch.note")).toHaveLength(2);
+    });
+    const record = recordsOf(m, project, "batch.note")[1];
+    if (record === undefined) throw new Error("The second record is missing.");
+
+    const cancelled = await m.runner.cancel(project, record.id, userOrigin());
+    expect(cancelled).toMatchObject({ status: "cancelled", error: { code: "stopped" } });
+    expect((await waiting).record?.status).toBe("cancelled");
+    expect(recordsOf(m, project, "batch.note")[0]?.status).toBe("running");
+
+    held.resolve();
+    expect((await first).record?.status).toBe("done");
+    expect(started).toEqual(["first"]);
+  });
+
   it("loads a stored log whose operations and reference kind have no owner, and refuses a new call with that version", async () => {
     const m = startModules();
     // The stored shapes of real logs: an old generation name that no operation has, a `deliver.batch_export` record whose
