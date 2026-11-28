@@ -872,6 +872,12 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
     agent: "propose",
     summarize: (record) =>
       `removed ${plural(reportCount(record, "removed"), "reference")} from ${quotedName(record)}`,
+    // A proposal names the character by its ID: a name can change hands before the user decides.
+    proposed(params, state) {
+      const parsed = characterParams.safeParse(params);
+      if (!parsed.success) return params;
+      return { ...params, character: requireCharacter(sliceOf(state), parsed.data.character).id };
+    },
     precondition(request, state) {
       const params = parseParams(characterParams, request.params);
       const item = requireCharacter(sliceOf(state), params.character);

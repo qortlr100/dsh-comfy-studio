@@ -363,6 +363,43 @@ describe("proposals of char.update", () => {
     expect(f.item(id).appearance).toBe("tall");
   });
 
+  it("pins a reference-removal proposal to the character's ID, whatever name it was made with", async () => {
+    const f = await mount();
+    const [image] = images(f, 1);
+    const shared = f.defined(image);
+    const hana = await f.make("Hana");
+    await f.run(
+      CHAR_OPERATIONS.addReferences,
+      { character: hana, role: "full" },
+      { inputs: { image: [shared] } },
+    );
+    const proposal = await f.propose(
+      CHAR_OPERATIONS.removeReference,
+      { character: "hana" },
+      { inputs: { image: [shared] } },
+    );
+    expect(standIn<Record<string, unknown>>(proposal.params["params"])).toEqual({
+      character: hana,
+    });
+
+    // The name changes hands: the first character is renamed and another takes the old name and the same image.
+    await f.run(CHAR_OPERATIONS.update, { character: hana, changes: { name: "Hana the first" } });
+    const other = await f.make("Hana");
+    await f.run(
+      CHAR_OPERATIONS.addReferences,
+      { character: other, role: "full" },
+      { inputs: { image: [shared] } },
+    );
+    // Running the stored call removes the reference from the character it was proposed for.
+    await f.run(
+      CHAR_OPERATIONS.removeReference,
+      standIn<Record<string, unknown>>(proposal.params["params"]),
+      { inputs: { image: [shared] } },
+    );
+    expect(f.item(hana).references).toEqual([]);
+    expect(f.item(other).references.map((reference) => reference.asset)).toEqual([shared]);
+  });
+
   it("stores no `changes` when only the portrait changes, and refuses a proposal that changes nothing", async () => {
     const f = await mount();
     const [portrait] = images(f, 1);
