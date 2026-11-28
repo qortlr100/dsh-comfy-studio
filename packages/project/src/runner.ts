@@ -466,8 +466,9 @@ export class Runner {
   }
 
   /**
-   * Take the next turn in a project's line of immediate executions. The caller holds the project lock and has just
-   * appended the record, so turns follow record order.
+   * Take the next turn in a project's line of executions. An immediate run takes it under the project lock, having
+   * just appended its record, so those turns follow record order; a scheduled record of a quick operation
+   * ({@link executeScheduled}) takes it when the scheduler starts it.
    * @param project - the project.
    * @returns the turn: `before` settles when every earlier immediate run of the project has ended (it never
    *   rejects); the caller calls `end` once its own has.
@@ -494,6 +495,34 @@ export class Runner {
         mine.resolve(undefined);
       },
     };
+  }
+
+  /**
+   * Execute a record the scheduler started. Long work runs beside everything else: a `background` operation, and
+   * one that holds a `cpu` or `gpu` place (the scheduler limits those itself). Any other scheduled record (a quick
+   * operation called with `after`) first takes a turn in its project's line of executions, like an immediate run,
+   * from the moment the scheduler starts it: its `execute` too reads what the runs before it wrote, and two such
+   * calls of one project never compute on the same state.
+   * @param project - the project.
+   * @param record - a `pending` record that left the scheduler's queue.
+   * @returns the record in its final status.
+   */
+  async executeScheduled(project: ProjectId, record: RecordId): Promise<ProjectRecord> {
+    const operation = this.deps.store.getRecord(project, record).operation;
+    const spec = operation === null ? undefined : this.operations.get(operation);
+    if (spec === undefined || spec.background === true || spec.resource !== "none")
+      return await this.execute(project, record);
+    const turn = this.takeTurn(project);
+    this.waiting.set(record, turn.wake);
+    try {
+      // A `cancel` or a discarding write wakes it; `execute` then ends the record at once.
+      await Promise.race([turn.before, turn.woken]);
+      this.waiting.delete(record);
+      return await this.execute(project, record);
+    } finally {
+      this.waiting.delete(record);
+      turn.end();
+    }
   }
 
   /**

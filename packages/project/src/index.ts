@@ -251,7 +251,7 @@ export default class CsProject extends Service {
     // The scheduler runs ready records through the runner, which is created next; the callback reads it at call time.
     this.scheduler = new Scheduler(
       this.store,
-      (project, record) => this.runner.execute(project, record),
+      (project, record) => this.runner.executeScheduled(project, record),
       {
         cpu: config.cpuConcurrency,
         gpu: config.gpuConcurrency,

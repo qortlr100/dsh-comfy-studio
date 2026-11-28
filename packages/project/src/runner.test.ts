@@ -1008,6 +1008,53 @@ describe("Runner", () => {
     expect((await add(project, "again")).record?.status).toBe("done");
   });
 
+  it("puts a scheduled call of a quick operation into the project's line, and leaves long work out of it", async () => {
+    const m = startModules();
+    const project = await createTestProject(m);
+    const held = gate();
+    const running = { now: 0, most: 0 };
+    const seen: string[][] = [];
+    m.runner.registerOperation(
+      operation({
+        name: "batch.note",
+        component: "batch",
+        execute: async (context) => {
+          running.now += 1;
+          running.most = Math.max(running.most, running.now);
+          seen.push(
+            context.state.components.proj.records
+              .filter((record) => record.operation === "batch.note" && record.status === "done")
+              .map((record) => String(record.params["text"])),
+          );
+          await held.promise;
+          running.now -= 1;
+          return { outputs: [] };
+        },
+      }),
+    );
+    const add = (text: string, scheduled: boolean): Promise<RunResult> =>
+      m.runner.run({
+        ...request(project, "batch.note"),
+        params: { text },
+        ...(scheduled ? { after: [] } : {}),
+      });
+
+    // Two scheduled calls and an immediate one: the scheduler starts both scheduled ones at once, yet they execute
+    // one at a time, each on a state that holds the one before.
+    const first = await add("first", true);
+    const second = await add("second", true);
+    const third = add("third", false);
+    await vi.waitFor(() => {
+      expect(seen).toHaveLength(1);
+    });
+    held.resolve();
+    expect((await third).record?.status).toBe("done");
+    if (first.record === null || second.record === null) throw new Error("No record was written.");
+    await m.scheduler.wait(project, [first.record.id, second.record.id]);
+    expect(running.most).toBe(1);
+    expect(seen.map((texts) => texts.length)).toEqual([0, 1, 2]);
+  });
+
   it("loads a stored log whose operations and reference kind have no owner, and refuses a new call with that version", async () => {
     const m = startModules();
     // The stored shapes of real logs: an old generation name that no operation has, a `deliver.batch_export` record whose

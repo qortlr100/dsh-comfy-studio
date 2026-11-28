@@ -218,6 +218,8 @@ describe("Scheduler", () => {
       operation({
         name: "image.generate_ref2va",
         component: "image",
+        // Long work holds a place of the scheduler; a quick scheduled call would stand in the project's line.
+        resource: "gpu",
         execute: async () => {
           await held.promise;
           throw new Error("The generator ran out of memory.");
