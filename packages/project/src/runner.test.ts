@@ -872,16 +872,36 @@ describe("Runner", () => {
       "pending",
     ]);
 
+    // So does one that joins the line after the stopped call, also when the stopped call was the last in line.
+    const lastTurn = new AbortController();
+    const lastStopped = add("stopped last", lastTurn.signal);
+    await vi.waitFor(() => {
+      expect(recordsOf(m, project, "batch.note")).toHaveLength(4);
+    });
+    lastTurn.abort();
+    expect((await lastStopped).record?.status).toBe("cancelled");
+    const fifth = add("fifth");
+    await vi.waitFor(() => {
+      expect(recordsOf(m, project, "batch.note")).toHaveLength(5);
+    });
+    // Time for a call that did not wait to start.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    expect(started).toEqual(["first"]);
+    expect(recordsOf(m, project, "batch.note").at(-1)?.status).toBe("pending");
+
     held.resolve();
     expect((await first).record?.status).toBe("done");
     expect((await third).record?.status).toBe("done");
-    expect(started).toEqual(["first", "third"]);
+    expect((await fifth).record?.status).toBe("done");
+    expect(started).toEqual(["first", "third", "fifth"]);
 
     // A request that is already stopped when it is made starts nothing either.
     const gone = new AbortController();
     gone.abort();
     expect((await add("late", gone.signal)).record?.status).toBe("cancelled");
-    expect(started).toEqual(["first", "third"]);
+    expect(started).toEqual(["first", "third", "fifth"]);
   });
 
   it("ends a waiting call the user cancels at once, without waiting for the one ahead", async () => {

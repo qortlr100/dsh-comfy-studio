@@ -428,7 +428,12 @@ export class Runner {
     const before = this.turns.get(project) ?? Promise.resolve();
     const mine = Promise.withResolvers<undefined>();
     // A stopped call ends its own turn before the ones ahead of it have ended; the next one still waits for those.
-    const ended = Promise.all([before, mine.promise]).then(() => undefined);
+    // So the line is forgotten only once it has really ended (and no newer turn has joined it): a call that comes
+    // after a stopped last one must not find the line empty while an earlier operation still runs.
+    const ended: Promise<void> = Promise.all([before, mine.promise]).then(() => {
+      if (this.turns.get(project) === ended) this.turns.delete(project);
+      return undefined;
+    });
     this.turns.set(project, ended);
     const woken = Promise.withResolvers<undefined>();
     return {
@@ -439,8 +444,6 @@ export class Runner {
       },
       end: () => {
         mine.resolve(undefined);
-        // The last turn of the line leaves nothing behind.
-        if (this.turns.get(project) === ended) this.turns.delete(project);
       },
     };
   }
