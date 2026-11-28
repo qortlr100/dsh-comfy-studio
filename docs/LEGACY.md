@@ -61,7 +61,7 @@
 | `presets`    | 923   | 프리셋 순수 로직, 스킬 가져오기                   | 새로 썼다: `@cs/preset`(2-3f). 에이전트에게 싣는 길은 dsh 스킬. 스킬 가져오기는 만들지 않았다. `match.ts`는 4-0에서 옮겼다 |
 | `chat`       | 897   | 턴 서비스, 턴 허브, SSE                           | dsh                                                |
 | `search`     | 772   | 웹 검색                                           | 페이지 가져오기는 dsh, 검색은 dsh의 검색 자리에 꽂는 우리 플러그인(2-3) |
-| `storage`    | 562   | 로컬·S3 스토리지, SigV4                           | 새로 쓴다(2-8). `sigv4.ts`·`keys.ts`는 4-0에서 옮겼다 |
+| `storage`    | 562   | 로컬·S3 스토리지, SigV4                           | 새로 썼다(2-8. `@cs/storage`). `sigv4.ts`·`keys.ts`는 4-0에서 옮겼다 |
 | `characters` | 377   | 캐릭터 순수 로직                                  | 기능 컴포넌트(계획 2)                              |
 | `mcp`        | 312   | MCP 클라이언트                                    | dsh                                                |
 | `agents`     | 226   | 역할 에이전트                                     | dsh 서브에이전트와 에이전트 프리셋                 |
@@ -201,7 +201,7 @@ project_files project_file_versions tags asset_tags presets preset_versions agen
 | 캐릭터                                      | `characters` 외 3개 테이블                  | 캐릭터 기능 컴포넌트 `@cs/character`(2-3e)                    | 새로 썼다(2-3e). 캐릭터는 프로젝트의 기록이고 다른 프로젝트에서 복사한다(연결은 없다). 도구는 `cs_char_list`, `cs_char_get`, `cs_char_create`·`cs_char_update`(제안), `cs_char_add_references`, `cs_char_remove_reference`(제안)다. 턴마다 프로필을 문맥에 싣는 것은 2-5에서 본다 |
 | 미디어 검수(ffmpeg, 받아쓰기)               | `lib/media`                                 | 미디어 검수 기능 컴포넌트 `@cs/media`(2-6)                    | 새로 썼다(2-6). 도구는 `cs_media_inspect`, `cs_media_view`, 설정된 때만 `cs_media_transcribe`. 이미지 보기는 `cs_media_view` 하나에 합쳤다 |
 | Blender 렌더                                | `lib/media/blender.ts`, `lib/renders`       | 기능 컴포넌트                                                 | 옮긴다(2-7)                                       |
-| S3 호환 스토리지, 백업·내보내기             | `lib/storage`, `lib/zip.ts`                 | 에셋 저장소의 뒤                                              | 옮긴다(2-8)                                       |
+| S3 호환 스토리지, 백업·내보내기             | `lib/storage`, `lib/zip.ts`                 | `@cs/storage`(복제), `@cs/export`(내보내기·백업)              | 새로 썼다(2-8). 기존은 스토리지 드라이버가 파일의 자리였고, 새 앱은 로컬 폴더가 원본이고 S3는 복제본이다 |
 | 사용량·요금                                 | `usage_events`                              | —                                                             | 뺀다                                              |
 
 옮기는 순서(2-3. 사용자가 정했다): 에셋 → 워크플로 → 생성·배치·검토 → 캐릭터 → 프리셋 → 프로젝트 문서 → 웹 검색. 그 뒤에 미디어 검수, Blender 렌더, S3 스토리지와 백업이 온다(2-6~2-8).

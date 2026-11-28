@@ -17,6 +17,7 @@ import type {} from "@cs/ffmpeg";
 import type { AssetId, ProjectId } from "@cs/project";
 import { toolNameOf } from "@cs/project";
 import { registerChatAttachments } from "./chat-attachments.ts";
+import { assetExporter } from "./export.ts";
 import { describeAsset } from "./mention.ts";
 import { assetOperations } from "./operations.ts";
 import { assetReducer } from "./reducer.ts";
@@ -152,6 +153,23 @@ export default class CsAsset extends Service {
             describeAsset(state, id, { entry: (asset) => this.files.find(asset), toolOf }),
         }),
       "csAsset mention kind",
+    );
+    ctx.effect(
+      () =>
+        ctx.csProject.registerExporter(
+          assetExporter({
+            entry: (project, asset) => {
+              try {
+                // The project's own copy first: the same bytes can lie in several folders under other names.
+                const facts = this.files.facts(asset, project);
+                return { name: facts.name, size_bytes: facts.size_bytes ?? 0 };
+              } catch {
+                return undefined;
+              }
+            },
+          }),
+        ),
+      "csAsset exporter",
     );
     // The images, videos and sounds a person attaches in a project's chat become assets of the project.
     registerChatAttachments(ctx, {

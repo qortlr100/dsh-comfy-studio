@@ -8,6 +8,7 @@
 import type { ProjectState } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
+import { characterExporter } from "./export.ts";
 import { CHARACTER_MENTION_KIND, describeCharacter } from "./mention.ts";
 import { characterOperations } from "./operations.ts";
 import { findCharacter, sliceOf } from "./read.ts";
@@ -56,6 +57,22 @@ export default class CsCharacter extends Service {
           describe: describeCharacter,
         }),
       "csCharacter mention kind",
+    );
+    ctx.effect(
+      () =>
+        ctx.csProject.registerExporter(
+          characterExporter({
+            nameOf: (project, asset) => {
+              try {
+                // The project's own copy: the same bytes can lie in several folders under other names.
+                return ctx.csProject.assets().get(asset, project).name;
+              } catch {
+                return null;
+              }
+            },
+          }),
+        ),
+      "csCharacter exporter",
     );
     const specs = characterOperations({
       assets: () => ctx.csProject.assets(),

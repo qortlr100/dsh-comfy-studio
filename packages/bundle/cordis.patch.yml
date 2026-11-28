@@ -85,6 +85,34 @@
               }
             : undefined
 
+    # Export and backup: downloads for the signed-in user (GET /api/cs/export, /api/cs/backup).
+    # The export is the project as files a person can read (each component contributes its own
+    # folder); the backup is the project's own .comfy-studio folder as it is. No agent tool.
+    - id: cs-export
+      name: "@cs/export"
+
+    # S3-compatible storage: copies a project's own folder to a bucket as a replica; the local
+    # folder stays the original, and a copy job deletes nothing on either side. No agent tool.
+    # It is configured only when CS_S3_ENDPOINT and CS_S3_BUCKET are set: also CS_S3_REGION,
+    # CS_S3_PREFIX, CS_S3_PATH_STYLE=1 for path-style addressing, and CS_S3_ACCESS_KEY_REF and
+    # CS_S3_SECRET_KEY_REF naming the credential references of the two keys. The keys themselves
+    # live in dsh's credential store.
+    - id: cs-storage
+      name: "@cs/storage"
+      config:
+        s3: !!js >-
+          process.env.CS_S3_ENDPOINT && process.env.CS_S3_BUCKET
+            ? {
+                endpoint: process.env.CS_S3_ENDPOINT,
+                region: process.env.CS_S3_REGION || "us-east-1",
+                bucket: process.env.CS_S3_BUCKET,
+                prefix: process.env.CS_S3_PREFIX || "",
+                pathStyle: process.env.CS_S3_PATH_STYLE === "1",
+                accessKeyEnv: process.env.CS_S3_ACCESS_KEY_REF || "CS_S3_ACCESS_KEY_ID",
+                secretKeyEnv: process.env.CS_S3_SECRET_KEY_REF || "CS_S3_SECRET_ACCESS_KEY",
+              }
+            : undefined
+
     # The work procedures: dsh skills that say in which order to use the tools above for one
     # kind of task (generate, edit a workflow, write prompts, characters, assets, documents,
     # presets, schedules). An agent loads one with dsh's skill tool when a task fits.

@@ -8,6 +8,7 @@
 import type { ProjectState } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
+import { documentExporter } from "./export.ts";
 import { describeDocument, DOCUMENT_MENTION_KIND } from "./mention.ts";
 import { documentOperations } from "./operations.ts";
 import { findDocument, sliceOf } from "./read.ts";
@@ -57,6 +58,13 @@ export default class CsDocument extends Service {
           describe: (state, id) => describeDocument(state, id, (item) => this.readText(item)),
         }),
       "csDocument mention kind",
+    );
+    ctx.effect(
+      () =>
+        ctx.csProject.registerExporter(
+          documentExporter({ readText: (item) => this.readText(item) }),
+        ),
+      "csDocument exporter",
     );
     const specs = documentOperations({ assets: () => ctx.csProject.assets() });
     for (const spec of specs) {

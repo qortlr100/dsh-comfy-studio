@@ -22,6 +22,7 @@
     "@cs/character": "workspace:*",
     "@cs/chat-references": "workspace:*",
     "@cs/document": "workspace:*",
+    "@cs/export": "workspace:*",
     "@cs/ffmpeg": "workspace:*",
     "@cs/generation": "workspace:*",
     "@cs/media": "workspace:*",
@@ -29,6 +30,7 @@
     "@cs/procedures": "workspace:*",
     "@cs/project": "workspace:*",
     "@cs/schedule": "workspace:*",
+    "@cs/storage": "workspace:*",
     "@cs/ui-shell": "workspace:*",
     "@cs/workflow": "workspace:*"
   }
