@@ -53,7 +53,10 @@ export interface RunCall {
   supersedes?: readonly string[];
 }
 
-/** A refused request: the view API's `{error, code}` body, or `http_error` for another body. */
+/**
+ * A refused request: the code and the sentence of the server's body — `{error, code}` from the
+ * view API, `{code, message}` from the preset routes — or `http_error` for another body.
+ */
 export interface ApiFailure extends Error {
   readonly status: number;
   readonly code: string;
@@ -76,12 +79,19 @@ export interface ViewApi {
   redo(): Promise<void>;
   /** `POST /api/cs/record/cancel`: stop a record that has not finished. */
   cancelRecord(record: string): Promise<ProjectRecord>;
+  /** `POST /api/cs/stale/accept`: keep a stale record's result as it is. */
+  acceptStale(record: string): Promise<ProjectRecord>;
   /** `POST /api/cs/proposal/decide`. */
   decideProposal(proposal: string, decision: "accept" | "reject"): Promise<WireProposalDecision>;
   /** `POST /api/cs/history` for the open project; `query` holds the route's filters. */
   history(query?: Readonly<Record<string, unknown>>): Promise<WireHistory>;
   /** `GET` a route of a feature component. Values are URL-encoded; undefined ones are left out. */
   get(path: string, query?: Readonly<Record<string, string | undefined>>): Promise<unknown>;
+  /**
+   * `GET` a route that answers text, not JSON (a document's body: `/api/cs/asset?id=`).
+   * The answer is read as UTF-8 whatever its content type.
+   */
+  text(path: string, query?: Readonly<Record<string, string | undefined>>): Promise<string>;
   /** `POST` JSON to a route of a feature component. */
   post(path: string, body: unknown): Promise<unknown>;
   /**

@@ -7,6 +7,16 @@
     # service (`csShell`) and registers itself in the slot `cs.center.view`.
     - id: cs-ui-gallery
       name: "@cs/ui-gallery"
+    - id: cs-ui-character
+      name: "@cs/ui-character"
+    - id: cs-ui-document
+      name: "@cs/ui-document"
+    - id: cs-ui-preset
+      name: "@cs/ui-preset"
+    - id: cs-ui-history
+      name: "@cs/ui-history"
+    - id: cs-ui-manage
+      name: "@cs/ui-manage"
 
     # The cards in the chat: the results of our operation tools and the agent's proposals.
     # Waits for `csShell` like the views; registers in dsh's chat slots, not in the frame.

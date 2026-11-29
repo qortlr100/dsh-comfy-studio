@@ -61,8 +61,10 @@ function fakeShell(options: { failRun?: (call: RunCall) => unknown } = {}) {
         return Promise.resolve(emptyRecord);
       },
       decideProposal: () => Promise.reject(new Error("unused")),
+      acceptStale: () => Promise.reject(new Error("unused")),
       history: () => Promise.reject(new Error("unused")),
       get: () => Promise.reject(new Error("unused")),
+      text: () => Promise.reject(new Error("unused")),
       post: () => Promise.reject(new Error("unused")),
       upload(path, query, body) {
         const settle = deferred();

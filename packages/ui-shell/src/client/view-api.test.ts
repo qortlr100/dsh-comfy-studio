@@ -224,6 +224,33 @@ describe("createViewApi", () => {
     });
   });
 
+  it("accepts a stale record as the user", async () => {
+    const { api, calls } = setup(() => json(record));
+    await expect(api.acceptStale("r1")).resolves.toMatchObject({ id: "r1" });
+    expect(calls[0]?.url).toBe("/api/cs/stale/accept");
+    expect(bodyOf(calls[0])).toEqual({
+      project: "p1",
+      record: "r1",
+      surface: "view",
+      session: "s1",
+    });
+  });
+
+  it("reads a text answer as it is, whatever its content type", async () => {
+    const { api, calls } = setup(
+      () =>
+        new Response("# title\nbody", { headers: { "content-type": "application/octet-stream" } }),
+    );
+    await expect(api.text("/api/cs/asset", { id: "a1", none: undefined })).resolves.toBe(
+      "# title\nbody",
+    );
+    expect(calls[0]?.url).toBe("/api/cs/asset?id=a1");
+    const refused = setup(() => json({ error: "no such asset", code: "unknown_asset" }, 404));
+    await expect(refused.api.text("/api/cs/asset", { id: "zz" })).rejects.toMatchObject({
+      code: "unknown_asset",
+    });
+  });
+
   it("rejects every call while no project is open, without a request", async () => {
     const { api, calls } = setup(() => json({}), { projectId: null, sessionId: null });
     const blob = new Blob([]);
@@ -234,8 +261,10 @@ describe("createViewApi", () => {
       api.redo(),
       api.cancelRecord("r1"),
       api.decideProposal("q1", "accept"),
+      api.acceptStale("r1"),
       api.history(),
       api.get("/api/cs/x"),
+      api.text("/api/cs/x"),
       api.post("/api/cs/x", {}),
       api.upload("/api/cs/x", {}, blob),
     ]);

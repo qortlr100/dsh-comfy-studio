@@ -241,6 +241,17 @@ export function createViewApi(fetchImpl: typeof fetch, open: () => OpenProject):
       if (!isDecision(answer)) throw malformed("/api/cs/proposal/decide");
       return answer;
     },
+    async acceptStale(record) {
+      const { project, session } = target();
+      const answer = await postJson(fetchImpl, "/api/cs/stale/accept", {
+        project,
+        record,
+        surface: "view",
+        session,
+      });
+      if (!isProjectRecord(answer)) throw malformed("/api/cs/stale/accept");
+      return answer;
+    },
     async history(query) {
       const { project } = target();
       // The open project wins over a `project` in the filters: the call is for the open one.
@@ -251,6 +262,12 @@ export function createViewApi(fetchImpl: typeof fetch, open: () => OpenProject):
     async get(path, query = {}) {
       target();
       return send(fetchImpl, withQuery(path, query));
+    },
+    async text(path, query = {}) {
+      target();
+      const response = await fetchImpl(withQuery(path, query));
+      if (!response.ok) throw await failureOf(response);
+      return response.text();
     },
     async post(path, body) {
       target();
