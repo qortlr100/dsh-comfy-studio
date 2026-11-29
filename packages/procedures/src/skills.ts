@@ -69,6 +69,11 @@ export const PROCEDURES: readonly Procedure[] = [
     description:
       "Load when you must know what an image, video or sound really shows: checking a result against the request, comparing takes, finding defects, reading speech.",
   },
+  {
+    name: "cs-render-blender",
+    description:
+      "Load when a shot needs a Blender render (controlled camera motion, layout, depth) as a preview or an input: one frame first, then the animation.",
+  },
 ];
 
 /**

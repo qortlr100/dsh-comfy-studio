@@ -319,7 +319,7 @@ export function apply(ctx: Context): void {
 
 네 계층의 넷째다(2-4). 기능 컴포넌트의 도구를 어떤 순서로 쓸지를 적은 dsh 스킬이고, 데이터도 도구도 가지지 않는다. 아래는 조합 시험 `tests/integration/procedures.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-4.md`.
 
-- 절차 하나가 스킬 하나다: `cs-generate`, `cs-write-prompts`, `cs-edit-workflow`, `cs-characters`, `cs-organise-assets`, `cs-documents`, `cs-remember`, `cs-schedules`, `cs-check-media`(2-6에서 더했다). 글은 `packages/procedures/skills/<이름>.md`(영어, 420낱말 안)이다.
+- 절차 하나가 스킬 하나다: `cs-generate`, `cs-write-prompts`, `cs-edit-workflow`, `cs-characters`, `cs-organise-assets`, `cs-documents`, `cs-remember`, `cs-schedules`, `cs-check-media`(2-6에서 더했다), `cs-render-blender`(2-7에서 더했다). 글은 `packages/procedures/skills/<이름>.md`(영어, 420낱말 안)이다.
 - 에이전트는 스킬 목록에서 이름과 한 줄 설명("언제 읽는가")을 보고 dsh의 `skill` 도구로 본문을 읽는다.
 - 도구 설명과 나눈다: 파라미터와 한도는 도구가 말하고, 절차는 순서, 단계 사이에 확인할 것, 멈추고 물을 때, 하지 말 것을 말한다.
 - **절차가 부르는 도구는 실제로 있어야 한다.** 조합 시험이 글의 `cs_…` 이름을 실제 에이전트의 도구 목록과 맞춰 본다. 도구를 바꾸면 그 도구를 부르는 절차를 같이 고친다.
@@ -348,6 +348,19 @@ export function apply(ctx: Context): void {
 - **이 프로젝트의 에셋만 본다.** 에셋 저장소는 모든 프로젝트의 것을 답하므로, 연산이 그 프로젝트의 폴더에 사본이 있는지(또는 그 프로젝트의 기록이 만든 것인지)를 먼저 가린다.
 - **명령은 전부 우리 코드가 짠다.** 에이전트는 숫자와 구간만 준다. ffmpeg의 입력 제한은 `@cs/ffmpeg`이 건다(위 "에셋").
 - ffmpeg이 없으면 `inspect`는 저장소가 아는 사실만 답하고, `view`는 이미지를 그대로 싣고 영상·오디오는 거절한다.
+
+### Blender 렌더 — `@cs/blender`
+
+에이전트가 쓴 Blender 스크립트를 따로 떠 있는 작업 서버에서 렌더하고 결과를 에셋으로 들인다(2-7). 통제된 움직임·구도·깊이를 생성의 입력으로 쓰는 것이 목적이다. 아래는 조합 시험 `tests/integration/blender.test.ts`(가짜 작업 서버, 그리고 `CS_TEST_BLENDER_URL`을 준 때 실제 작업 서버)로 확인했다(**띄워 확인**, 2026-11-29). 작업 서버의 규약과 상세는 `docs/archive/PLAN_2-7.md`.
+
+- **스크립트는 작업 서버 안에서만 돈다.** 작업 서버는 이 저장소에 없는 HTTP 서비스이고(`CS_BLENDER_URL`), 인증이 없어 믿는 내부 네트워크에만 둔다. 격리는 그쪽의 몫이다. 주소를 주지 않으면 연산을 등록하지 않는다(도구가 없다).
+- **에이전트의 렌더는 기본이 제안이다.** `blender.render`의 `agent`는 상태를 받는 함수다: 프로젝트 설정 `agent_run`(`blender.settings`, 사용자만)이 꺼져 있으면 제안, 켜져 있으면 실행. 제안인 동안 작업 서버는 아무것도 받지 않는다.
+- `blender.render`(배경, 자원 `none`. 작업 서버가 스스로 줄을 세운다): 입력은 `blend`(`.blend` 파일 하나)와 `files`(스크립트가 읽을 파일, 16개까지), 인자는 `script`와 렌더 설정(프레임 범위, 크기, fps, 샘플, 출력 `mp4`·`png`, 엔진, 장치). 설정은 스크립트 뒤에 작업 서버가 강제한다. 우리 한도는 작업 서버보다 좁다(1920×1080, 480프레임, 샘플 256, `png`는 24프레임, 60분).
+- **입력의 이름은 코드가 되지 못한다.** 스크립트 앞에 붙이는 머리말(`CS_FILES`, `CS_INPUTS`, `CS_NAMES`)은 값을 ASCII로만 된 JSON 하나로 실어 `json.loads`로 읽는다. 올리는 이름은 우리가 짓는다(`file-<n>.<확장자>`, `scene.blend`).
+- **작업 서버가 준 것은 믿지 않는다.** 작업 id와 결과 이름은 모양을 검사한 뒤에만 주소에 쓰고 로컬 경로에는 쓰지 않는다. 리다이렉트를 따라가지 않는다. 답은 크기 한도 안에서만 읽고, 오류 글과 로그는 자르고 제어 문자를 지워 기록에 싣는다. 모델이 읽는 글에 작업 서버의 주소는 없다.
+- 흐름: 만들기 → 올리기 → 시작 → 2초마다 상태 → 결과를 받아 검토 대기 에셋으로 들이기 → 작업 지우기. 끝나면(성공·실패·취소) 작업 서버의 작업을 늘 지운다. 취소는 사용자만 한다(기록의 취소). 작업 서버가 잠깐 닿지 않는 것은 60초까지 견딘다.
+- `blender.status`(읽기): 작업 서버의 상태와 우리 한도, 에이전트의 렌더가 바로 도는지. `record`를 주면 돌고 있는 그 렌더의 진행.
+- **남는 것**: dsh가 렌더 도중에 꺼지면 기록은 다음에 뜰 때 취소로 끝나고 작업 서버의 작업은 거기에 남는다.
 
 ### 내보내기와 백업 — `@cs/export`
 
@@ -635,9 +648,10 @@ packages/
   document/          @cs/document      프로젝트 문서 기능 컴포넌트(2-3g): 글 문서와 링크, 부분 수정, 버전
   preset/            @cs/preset        프리셋(2-3f): dsh home의 저장소, dsh 스킬과 시스템 프롬프트 절, 제안 후 승인, 자동 개선
   schedule/          @cs/schedule      예약 기능 컴포넌트(2-3i): dsh 예약 서비스 위의 에이전트 도구, 이 프로젝트가 만든 예약만, 삭제는 제안
-  procedures/        @cs/procedures    작업 절차(2-4): 기능 컴포넌트의 도구를 쓰는 순서를 적은 dsh 스킬 아홉
+  procedures/        @cs/procedures    작업 절차(2-4): 기능 컴포넌트의 도구를 쓰는 순서를 적은 dsh 스킬 열
   chat-references/   @cs/chat-references 채팅 참조(2-5): 사용자 메시지의 cs: 언급을 주인의 설명으로 풀어 에이전트에게 준다
   media/             @cs/media         미디어 검수(2-6): 에셋의 사실과 분석, 프레임·스펙트로그램, 받아쓰기. 읽기 도구만
+  blender/           @cs/blender       Blender 렌더(2-7): 에이전트가 쓴 스크립트를 작업 서버에서 렌더해 에셋으로 들인다
   web-search/        @cs/web-search    웹 검색 백엔드(2-3h): dsh의 검색 자리에 SearXNG를 꽂는다. 기능 컴포넌트가 아니다
   export/            @cs/export        내보내기와 백업(2-8): ZIP 쓰기, 화면용 라우트. 에이전트 도구 없음
   storage/           @cs/storage       S3 호환 스토리지(2-8): 프로젝트 폴더의 복제, 상태 확인. 에이전트 도구 없음

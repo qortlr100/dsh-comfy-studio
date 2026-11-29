@@ -113,6 +113,17 @@
               }
             : undefined
 
+    # Blender rendering: an agent-written Blender script is rendered on a separate render
+    # worker and the result comes into the project as assets waiting for review. An agent's
+    # render is a proposal the user accepts unless the project's setting lets it run at once.
+    # The operations exist only when CS_BLENDER_URL names the worker. The worker has no
+    # authentication and runs the scripts: it belongs on a trusted internal network, and
+    # isolating what it runs is its job.
+    - id: cs-blender
+      name: "@cs/blender"
+      config:
+        baseURL: !!js process.env.CS_BLENDER_URL || undefined
+
     # Web search backend: registers a SearXNG instance at dsh's search-provider slot, so dsh's
     # own web_search tool (the preset's tool-web row below) searches through it. It is ready
     # only when CS_SEARXNG_URL names the instance (its JSON output format must be enabled);
@@ -126,7 +137,8 @@
 
     # The work procedures: dsh skills that say in which order to use the tools above for one
     # kind of task (generate, edit a workflow, write prompts, characters, assets, documents,
-    # presets, schedules). An agent loads one with dsh's skill tool when a task fits.
+    # presets, schedules, checking media, rendering with Blender). An agent loads one with
+    # dsh's skill tool when a task fits.
     - id: cs-procedures
       name: "@cs/procedures"
 

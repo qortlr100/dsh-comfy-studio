@@ -56,7 +56,7 @@
 | `comfy`      | 5,786 | ComfyUI 연동                                      | 계획 4가 옮긴다(아래)                              |
 | `tools`      | 5,519 | 에이전트 도구 정의                                | 기능 컴포넌트의 연산이 된다(계획 2)                |
 | `llm`        | 2,489 | 프로바이더 추상화, OAuth                          | dsh                                                |
-| `media`      | 1,604 | ffmpeg, 받아쓰기, Blender, PNG 텍스트, 생성 정보  | 새로 쓴다: 미디어 검수(2-6), Blender 렌더(2-7). `png-text.ts`는 4-0에서 옮겼다 |
+| `media`      | 1,604 | ffmpeg, 받아쓰기, Blender, PNG 텍스트, 생성 정보  | 새로 썼다: 미디어 검수(2-6, `@cs/media`), Blender 렌더(2-7, `@cs/blender`). `png-text.ts`는 4-0에서 옮겼다 |
 | `db`         | 1,063 | 스키마와 마이그레이션                             | 기록과 리듀서로 바뀐다                             |
 | `presets`    | 923   | 프리셋 순수 로직, 스킬 가져오기                   | 새로 썼다: `@cs/preset`(2-3f). 에이전트에게 싣는 길은 dsh 스킬. 스킬 가져오기는 만들지 않았다. `match.ts`는 4-0에서 옮겼다 |
 | `chat`       | 897   | 턴 서비스, 턴 허브, SSE                           | dsh                                                |
@@ -200,7 +200,7 @@ project_files project_file_versions tags asset_tags presets preset_versions agen
 | 프로젝트, 작업 공간                         | `projects`, `(workspace)` 라우트            | dsh 작업공간(폴더) 하나가 프로젝트 하나 + 프로젝트 계층       | 다시 설계한다                                     |
 | 캐릭터                                      | `characters` 외 3개 테이블                  | 캐릭터 기능 컴포넌트 `@cs/character`(2-3e)                    | 새로 썼다(2-3e). 캐릭터는 프로젝트의 기록이고 다른 프로젝트에서 복사한다(연결은 없다). 도구는 `cs_char_list`, `cs_char_get`, `cs_char_create`·`cs_char_update`(제안), `cs_char_add_references`, `cs_char_remove_reference`(제안)다. 턴마다 프로필을 문맥에 싣는 것은 2-5에서 본다 |
 | 미디어 검수(ffmpeg, 받아쓰기)               | `lib/media`                                 | 미디어 검수 기능 컴포넌트 `@cs/media`(2-6)                    | 새로 썼다(2-6). 도구는 `cs_media_inspect`, `cs_media_view`, 설정된 때만 `cs_media_transcribe`. 이미지 보기는 `cs_media_view` 하나에 합쳤다 |
-| Blender 렌더                                | `lib/media/blender.ts`, `lib/renders`       | 기능 컴포넌트                                                 | 옮긴다(2-7)                                       |
+| Blender 렌더                                | `lib/media/blender.ts`, `lib/renders`       | 기능 컴포넌트 `@cs/blender`                                   | 새로 썼다(2-7). 도구는 `cs_blender_render`와 `cs_blender_status`다. 에이전트의 렌더는 기본이 제안이고 결과는 검토 대기다(기존은 바로 채택) |
 | S3 호환 스토리지, 백업·내보내기             | `lib/storage`, `lib/zip.ts`                 | `@cs/storage`(복제), `@cs/export`(내보내기·백업)              | 새로 썼다(2-8). 기존은 스토리지 드라이버가 파일의 자리였고, 새 앱은 로컬 폴더가 원본이고 S3는 복제본이다 |
 | 사용량·요금                                 | `usage_events`                              | —                                                             | 뺀다                                              |
 
