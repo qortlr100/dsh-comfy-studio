@@ -9,6 +9,7 @@ import {
   absorbStored,
   changeOf,
   draftChanges,
+  draftAfterSave,
   draftOf,
   draftProblems,
   foldedText,
@@ -229,6 +230,25 @@ describe("the draft", () => {
         content: "x".repeat(PRESET_LIMITS.contentChars + 1),
       }),
     ).toEqual({ name: "tooLong", description: "oneLine", content: "tooLong" });
+  });
+});
+
+describe("draftAfterSave", () => {
+  it("takes the stored value of what was sent and keeps what was typed while the save was out", () => {
+    const sent = { ...draftOf(preset()), name: " New name ", content: "sent text" };
+    const saved = preset({ name: "New name", content: "sent text" });
+    // Nothing typed meanwhile: the draft is the stored preset.
+    expect(draftAfterSave(sent, sent, saved)).toEqual(draftOf(saved));
+    // Typed on after the save was sent: that text and that switch stay.
+    const now = { ...sent, content: "sent text and more", inline: !sent.inline };
+    const after = draftAfterSave(sent, now, saved);
+    expect(after).toEqual({
+      ...draftOf(saved),
+      content: "sent text and more",
+      inline: !sent.inline,
+    });
+    // What stayed is a change against the stored preset, so the editor still offers to save it.
+    expect(Object.keys(draftChanges(saved, after)).toSorted()).toEqual(["content", "inline"]);
   });
 });
 

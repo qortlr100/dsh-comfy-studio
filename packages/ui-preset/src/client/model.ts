@@ -187,6 +187,26 @@ export function draftOf(preset: Preset): PresetDraft {
   };
 }
 
+/**
+ * The draft after a save of ours: a field that still holds what was sent takes the stored value,
+ * a field the user changed while the save was out keeps what they typed.
+ * @param sent - the draft as it was when the save was sent.
+ * @param now - the draft as it is when the answer arrives.
+ * @param saved - the preset the save left.
+ * @returns the draft to go on with.
+ */
+export function draftAfterSave(sent: PresetDraft, now: PresetDraft, saved: Preset): PresetDraft {
+  const stored = draftOf(saved);
+  return {
+    name: now.name === sent.name ? stored.name : now.name,
+    description: now.description === sent.description ? stored.description : now.description,
+    content: now.content === sent.content ? stored.content : now.content,
+    enabled: now.enabled === sent.enabled ? stored.enabled : now.enabled,
+    inline: now.inline === sent.inline ? stored.inline : now.inline,
+    autoImprove: now.autoImprove === sent.autoImprove ? stored.autoImprove : now.autoImprove,
+  };
+}
+
 /** The fields an update may send, without the id. */
 export type PresetChanges = Omit<PresetUpdateBody, "id">;
 

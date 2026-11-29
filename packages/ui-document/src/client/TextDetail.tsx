@@ -167,6 +167,9 @@ export function TextDetail({
               invalid={textProblem !== null}
               spellCheck={false}
               value={text}
+              // While a newer text is on its way the pane still shows the older one: a draft begun
+              // now would be typed on the old text and saved over the new one without a notice.
+              readOnly={stale && draftText === null}
               data-cs-doc-body=""
               onChange={(event) => {
                 const value = event.currentTarget.value;

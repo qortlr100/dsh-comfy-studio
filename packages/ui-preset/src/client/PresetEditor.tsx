@@ -18,6 +18,7 @@ import {
   NEW_EDIT,
   absorbStored,
   draftChanges,
+  draftAfterSave,
   draftOf,
   draftProblems,
 } from "./model.ts";
@@ -111,6 +112,9 @@ export function PresetEditor({ row, pending, actions, onCreated, onDeleted }: Pr
   const problems = draftProblems(draft);
   const blocked = Object.keys(problems).length > 0;
   const takenNow = nameTaken !== null && draft.name.trim() === nameTaken;
+  // The form of a new preset gives way to the stored preset's editor when the create answers:
+  // nothing typed meanwhile could be kept, so the text fields are read-only until then.
+  const creating = saving && base === null;
 
   const problemText = (problem: DraftProblem | undefined): string | undefined =>
     problem === undefined || (problem === "required" && !tried) ? undefined : e.problems[problem];
@@ -128,6 +132,8 @@ export function PresetEditor({ row, pending, actions, onCreated, onDeleted }: Pr
     setTried(true);
     if (blocked || takenNow || saving) return;
     const name = draft.name.trim();
+    /** The draft as it is sent; what is typed after this is kept when the answer arrives. */
+    const sent = draft;
     const send = async (): Promise<void> => {
       setSaving(true);
       if (base === null) {
@@ -151,7 +157,11 @@ export function PresetEditor({ row, pending, actions, onCreated, onDeleted }: Pr
       const result = await actions.update({ id: base.id, ...changes });
       setSaving(false);
       if (result.ok) {
-        setEdit({ base: result.preset, draft: draftOf(result.preset), stale: false });
+        setEdit((current) => ({
+          base: result.preset,
+          draft: draftAfterSave(sent, current.draft, result.preset),
+          stale: false,
+        }));
         setTried(false);
       } else if (result.nameTaken) {
         setNameTaken(name);
@@ -194,6 +204,7 @@ export function PresetEditor({ row, pending, actions, onCreated, onDeleted }: Pr
             id={fieldId("name")}
             className={styles.input}
             value={draft.name}
+            readOnly={creating}
             aria-invalid={nameError !== undefined}
             data-cs-preset-name=""
             onChange={(event) => {
@@ -211,6 +222,7 @@ export function PresetEditor({ row, pending, actions, onCreated, onDeleted }: Pr
             id={fieldId("description")}
             className={styles.input}
             value={draft.description}
+            readOnly={creating}
             data-cs-preset-description=""
             onChange={(event) => {
               change({ description: event.target.value });
@@ -232,6 +244,7 @@ export function PresetEditor({ row, pending, actions, onCreated, onDeleted }: Pr
             maxRows={24}
             invalid={problemText(problems.content) !== undefined}
             value={draft.content}
+            readOnly={creating}
             data-cs-preset-content=""
             onChange={(event) => {
               change({ content: event.target.value });
