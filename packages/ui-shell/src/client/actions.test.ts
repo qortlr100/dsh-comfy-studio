@@ -1,6 +1,7 @@
 import type { WireProject } from "@cs/api/wire";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SEAT_WAIT_MS, createShellActions, projectReader } from "./actions.ts";
+import { ApiError } from "./api.ts";
 import type { ShellClient } from "./contract.ts";
 import type { HostSessionList, HostSource, HostWorkspaceList, ShellHost } from "./host.ts";
 import type { SessionInfo, WorkspaceRow } from "./navigation.ts";
@@ -425,6 +426,35 @@ describe("renameProject and removeProject", () => {
     expect(calls).toEqual(["leavePage", "collapseRightPanel"]);
   });
 
+  it("marks the project as being removed until the center has left it", async () => {
+    const { actions, store, client } = setup();
+    store.set({ projectId: "A" });
+    const seen: (string | null)[] = [];
+    client.removeProject.mockImplementation(() => {
+      seen.push(store.getSnapshot().removing);
+      return Promise.resolve();
+    });
+    store.subscribe(() => {
+      const { projectId, removing } = store.getSnapshot();
+      // Never back on the removed project with the mark gone.
+      if (projectId === "A" && removing === null && seen.length > 0) seen.push("resumed");
+    });
+    actions.removeProject("A");
+    await settle();
+    expect(seen).toEqual(["A"]);
+    expect(store.getSnapshot()).toMatchObject({ projectId: null, removing: null });
+  });
+
+  it("clears the mark when the removal fails", async () => {
+    const { actions, store, client } = setup();
+    store.set({ projectId: "A" });
+    client.removeProject.mockRejectedValue(new Error("busy"));
+    actions.removeProject("A");
+    await settle();
+    expect(store.getSnapshot()).toMatchObject({ projectId: "A", removing: null });
+    expect(store.getSnapshot().failure?.message).toBe(strings.actionFailed("busy"));
+  });
+
   it("stays on the open project after removing another", async () => {
     const { actions, store, calls } = setup();
     store.set({ projectId: "B" });
@@ -551,5 +581,71 @@ describe("projectReader", () => {
     answers[0]?.([project("old")]);
     await first;
     expect(store.getSnapshot().projects?.map((row) => row.id)).toEqual(["new"]);
+  });
+});
+
+/** Actions over a hand-made history; the project list is not used. */
+function withHistory(undo: () => Promise<void>, redo: () => Promise<void> = undo) {
+  const fake = fakeHost();
+  const store = createShellStore();
+  const history = { undo: vi.fn(undo), redo: vi.fn(redo) };
+  const actions = createShellActions(fake.host, store, fakeClient([]), undefined, history);
+  return { store, history, actions };
+}
+
+describe("undo, redo and reportFailure", () => {
+  it("moves through the history the actions were given", async () => {
+    const { actions, history, store } = withHistory(() => Promise.resolve());
+    actions.undo();
+    actions.redo();
+    await settle();
+    expect(history.undo).toHaveBeenCalledTimes(1);
+    expect(history.redo).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().failure).toBeNull();
+  });
+
+  it("shows a refused move in the toast", async () => {
+    const { actions, store } = withHistory(() =>
+      Promise.reject(new ApiError(409, "conflict", "the project is busy")),
+    );
+    actions.undo();
+    await settle();
+    expect(store.getSnapshot().failure?.message).toBe(strings.actionFailed("the project is busy"));
+  });
+
+  it("keeps quiet when there was no step that way (a stale button)", async () => {
+    const { actions, store } = withHistory(
+      () => Promise.reject(new ApiError(409, "nothing_to_undo", "no step")),
+      () => Promise.reject(new ApiError(409, "nothing_to_redo", "no step")),
+    );
+    actions.undo();
+    actions.redo();
+    await settle();
+    expect(store.getSnapshot().failure).toBeNull();
+  });
+
+  it("reports a failure the way a failed action does, and nothing once disposed", () => {
+    const { actions, store } = withHistory(() => Promise.resolve());
+    actions.reportFailure(new Error("upload refused"));
+    expect(store.getSnapshot().failure).toEqual({
+      seq: 1,
+      message: strings.actionFailed("upload refused"),
+    });
+    actions.reportFailure("plain words");
+    expect(store.getSnapshot().failure).toEqual({
+      seq: 2,
+      message: strings.actionFailed("plain words"),
+    });
+    actions.dispose();
+    actions.reportFailure(new Error("late"));
+    expect(store.getSnapshot().failure?.seq).toBe(2);
+  });
+
+  it("shows that no project is open when it was given no view API", async () => {
+    const store = createShellStore();
+    const actions = createShellActions(fakeHost().host, store, fakeClient([]));
+    actions.undo();
+    await settle();
+    expect(store.getSnapshot().failure?.message).toBe(strings.actionFailed(strings.noOpenProject));
   });
 });

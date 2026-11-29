@@ -37,4 +37,13 @@ export const strings = {
   spinner: {
     loading: "불러오는 중",
   },
+
+  // Formatting: formatRelativeTime
+  format: {
+    justNow: "방금",
+    minutesAgo: (count: number): string => `${String(count)}분 전`,
+    hoursAgo: (count: number): string => `${String(count)}시간 전`,
+    yesterday: "어제",
+    daysAgo: (count: number): string => `${String(count)}일 전`,
+  },
 } as const;

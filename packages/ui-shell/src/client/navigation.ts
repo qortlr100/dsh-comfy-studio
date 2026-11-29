@@ -35,6 +35,25 @@ export function projectOfSession(
 }
 
 /**
+ * The main session as the views of the open project see it: the session when it belongs to the
+ * project, else none (a chat of another project must not carry this project's calls).
+ * @param projects - the project list; null before it is read.
+ * @param workspaces - dsh workspaces with their session ids.
+ * @param sessionId - the dsh main session.
+ * @param projectId - the open project; null on the home page.
+ * @returns the session id, or null.
+ */
+export function sessionOfProject(
+  projects: readonly { id: string }[] | null,
+  workspaces: readonly WorkspaceRow[],
+  sessionId: string | undefined,
+  projectId: string | null,
+): string | null {
+  if (projectId === null || sessionId === undefined) return null;
+  return projectOfSession(projects, workspaces, sessionId) === projectId ? sessionId : null;
+}
+
+/**
  * Decide the open project when the main session's project may have moved.
  * @param input.previous - the session's project as last seen; undefined on the first call.
  * @param input.sessionProject - the session's project now.

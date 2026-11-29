@@ -42,8 +42,11 @@ export interface RunCall {
   /** The operation name, such as `asset.review`. */
   operation: string;
   params?: Readonly<Record<string, unknown>>;
-  /** `[{ role, ref }]`; a ref is `{ asset }`, `{ record, output }` or a version reference. */
-  inputs?: readonly { role: string; ref: unknown }[];
+  /**
+   * `[{ role, ref }]`. A ref is a string: an asset id, `<record>#<output>` for an output of a
+   * record, or `<id>@<version>` for a version.
+   */
+  inputs?: readonly { role: string; ref: string }[];
   /** A short description of the gesture, in Korean, for the history list. */
   intent?: string;
   based_on?: string;

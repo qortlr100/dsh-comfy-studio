@@ -20,6 +20,7 @@ export function Center({
   actions,
   useShell,
   useViews,
+  useProject,
   useWorkspaces,
   renderSlot,
 }: CenterProps) {
@@ -38,6 +39,7 @@ export function Center({
       actions={actions}
       useShell={useShell}
       useViews={useViews}
+      useProject={useProject}
       useWorkspaces={useWorkspaces}
       renderSlot={renderSlot}
     />

@@ -96,6 +96,7 @@ import { strings } from "./strings.ts";
 | `Spinner` | 돌아가는 고리 | `size`, `label` |
 | `ProgressBar` | 진행 막대. `value`가 없으면 흐르는 막대 | `value`(0~1), `label`, `tone` |
 | `EmptyState` | 내용이 없는 자리의 안내 | `title`, `description`, `icon`, `action`, `variant`(`page`·`inline`) |
+| `MediaThumb` | 에셋의 미리 보기 타일. 썸네일이 없거나 못 읽으면 종류의 아이콘 | `kind`(`image`·`video`·`audio`·`file`), `src`, `alt`, `ratio`, `fit`, `durationSec`, `badge`, `corner`, `selected`, `onClick` |
 
 상태 표시는 dsh `Tag`(`tone`: `success`·`info`·`warning`·`danger`·`neutral`)와 `StateDot`를 쓴다.
 
@@ -115,6 +116,7 @@ import { strings } from "./strings.ts";
 - **`Table`**: 뿌리는 스크롤하는 `div`이고 그 안이 `<table>`이다(`table-layout: fixed`, 긴 칸은 말줄임). 머리 줄은 그 스크롤 안에서 고정되므로 머리 줄을 고정하려면 부르는 쪽이 뿌리의 높이를 정한다. 정렬되는 열의 `<th>`에 `aria-sort`가 있다. `onRowClick`을 주면 행이 눌리고 행에 포커스가 있을 때 Enter가 된다. 행에 `data-cs-table-row="<열쇠>"`, 머리 칸에 `data-cs-table-column="<id>"`가 있다. `sortRows`는 빈 값(`null`, `undefined`, `NaN`)을 어느 방향에서든 뒤에 두고, 같은 값은 받은 순서를 지킨다.
 - **`Tree`**: 탭 순서에는 행 하나만 있다(roving tabindex). ↑↓·Home·End는 비활성 행을 건너뛴다. →는 접힌 것을 펴고 펴진 것이면 첫 자식으로, ←는 펴진 것을 접고 아니면 부모로 간다. Enter와 Space가 고른다. 화살표(`data-cs-tree-toggle`)는 접고 펴기만 하고 고르지 않는다. 행을 누르면 고르기만 하고 펴지 않는다. `renderActions`의 내용은 hover나 포커스일 때 보인다. `expandedIds`를 주면 제어 모드다. 행에 `data-cs-tree-id="<id>"`가 있다.
 - **`ProgressBar`**: `value`는 0~1로 맞추고 `aria-valuenow`는 백분율이다. `value`가 없으면 흐르는 막대이고 `aria-valuenow`가 없다.
+- **`MediaThumb`**: API를 모른다(주소는 쓰는 쪽이 준다). 이미지는 `loading="lazy"`로 읽고, 읽지 못하면 그 `src`를 기억해 종류의 아이콘으로 바꾼다(`src`가 바뀌면 다시 읽는다). dsh에 이미지·오디오 아이콘이 없어 `FileTypeIcon`과 재생·마이크 아이콘이 대신한다. `onClick`을 주면 버튼이 된다(`role="button"`, `aria-pressed`는 `selected`, Enter·Space는 타일 자신에 포커스가 있을 때만). `corner`에 넣은 것(체크박스 등)의 클릭과 키는 타일로 올라가지 않는다. 고른 표시는 안쪽 `outline`이라 자리를 밀지 않는다. 길이 배지는 영상·오디오에만 뜬다. 시험 손잡이는 `data-cs-media-placeholder="<종류>"`, `data-cs-media-duration`이다.
 - **`Spinner`**: `role="status"`이고 이름은 `label`(기본 "불러오는 중")이다. 기본 크기는 16이다.
 - **`DataList`**: `<dl>`이다. `row`의 이름 폭은 `--cs-data-list-label-width`(기본 96px)다.
 
@@ -138,6 +140,8 @@ dsh `Menu` 위에 부품을 만들 때 알 것(**소스 확인**: 업스트림 `
 | `filterOptions` | 선택지를 낱말로 거르기 |
 | `nextSort`, `sortRows` | 표의 정렬 값 바꾸기, 행 정렬(숫자는 수로, 글자는 한국어 순서로, 빈 값은 뒤로) |
 | `flattenTree` | 나무를 보이는 행의 목록으로 |
+| `formatBytes`, `formatDuration`, `formatDimensions` | 용량(`1.5 KB`, 1024 기준), 길이(`1:05`, `1:02:03`), 크기(`1024 × 768`). 값이 없으면 빈 글 |
+| `formatDateTime`, `formatRelativeTime` | 때를 `2026-11-29 14:05`(이 장비의 시간대)로, 또는 지금에서 본 거리로(`방금`, `5분 전`, `어제`, 이레가 넘으면 날짜). 로케일 데이터를 쓰지 않아 어느 장비에서나 같다 |
 
 ## 화면 패키지가 프로젝트 틀에 꽂는 법
 
@@ -155,6 +159,8 @@ ctx.slots.inject(CENTER_VIEW_SLOT, () =>
 ```
 
 화면 패키지의 `devDependencies`에 `"@cs/ui-shell": "workspace:*"`를 둔다(타입과 상수만 읽는다).
+
+프로젝트의 상태와 화면용 API는 셸의 서비스로 받는다: 진입점의 `inject`에 `"csShell"`을 적고, 등록의 `inject`로 동작 함수와 `hooks: { project: ctx.csShell.project }`를 넘기면 컴포넌트가 `useProject(selector)`로 읽는다(`docs/ARCHITECTURE.md` "화면이 프로젝트를 읽고 바꾸는 길". 본보기는 `packages/ui-gallery/src/client/index.ts`). 가운데는 채팅 패널이 펴져 있으면 좁다(400~550px쯤): 고정 폭의 칸은 화면 자신의 폭을 보는 `@container` 쿼리로 접는다.
 
 ## 견본
 

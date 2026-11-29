@@ -2,6 +2,7 @@
 // for the views other packages draw in the center. Spec: docs/archive/PLAN_3-0.md "만들 것".
 
 import type { WireProject } from "@cs/api/wire";
+import type { ProjectFeed } from "./service.ts";
 
 /** A value with the two members the slot renderer turns into a `use<Name>(selector)` hook. */
 export interface Observable<T> {
@@ -42,6 +43,11 @@ export interface ShellState {
    */
   readonly restoredSession: string | undefined;
   readonly failure: ShellFailure | null;
+  /**
+   * The project a removal the user started is taking off the list, until the removal ends. The
+   * project feed stops reading it meanwhile (project-feed.ts).
+   */
+  readonly removing: string | null;
 }
 
 /** The shell state store. `set` notifies only when a field changed (`Object.is`). */
@@ -83,6 +89,10 @@ export interface ShellActions {
   noteMainSession(this: void, sessionId: string | undefined): void;
   /** The toast reports that the failure with this `seq` has faded. */
   dismissFailure(this: void, seq: number): void;
+  /** Move the open project's current position one step back (`POST /api/cs/undo`). */
+  undo(this: void): void;
+  /** Move the open project's current position one step forward (`POST /api/cs/redo`). */
+  redo(this: void): void;
 }
 
 /** One registered view of the open project, as the frame's view switch shows it. */
@@ -96,8 +106,13 @@ export interface CenterViewTab {
 /** What every shell registration's `inject` factory hands over. Built once in `apply`. */
 export interface ShellInjected {
   actions: ShellActions;
-  /** Reach a component as `useShell(selector)` and `useViews(selector)`. */
-  hooks: { shell: Observable<ShellState>; views: Observable<readonly CenterViewTab[]> };
+  /** Reach a component as `useShell(selector)`, `useViews(selector)` and `useProject(selector)`. */
+  hooks: {
+    shell: Observable<ShellState>;
+    views: Observable<readonly CenterViewTab[]>;
+    /** The open project's feed, the one `ctx.csShell.project` serves. */
+    project: Observable<ProjectFeed>;
+  };
 }
 
 // The slot of the project views and its props live in center-view.ts, the module other

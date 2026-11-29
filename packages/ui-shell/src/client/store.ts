@@ -16,6 +16,7 @@ export function createShellStore(initial?: Partial<ShellState>): ShellStore {
     navigations: 0,
     restoredSession: undefined,
     failure: null,
+    removing: null,
     ...initial,
   };
   const listeners = new Set<() => void>();

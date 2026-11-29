@@ -420,7 +420,7 @@ ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () =>
 
 - 입력·동작: `Button`(`variant`: primary, ghost, outline, toolbar. `size`: md, sm. `icon`), `Input`, `Checkbox`, `Switch`, `SegmentedControl`(`id`, `value`, `options`, `onChange`, `label`), `SegmentedTabs`, `InlineEditor`
 - 겹침: `Modal`, `Menu`·`MenuGroup`·`MenuItemButton`·`MenuSurface`, `Tooltip`, `HoverCard`, `Toast`, `ImageLightbox`
-- 표시: `Tag`, `Pill`, `StateDot`, `TextShimmer`, `ShortcutKeys`, `PathLabel`, `FileTypeIcon`, `ConnectionIndicator`, 아이콘 모음
+- 표시: `Tag`, `Pill`, `StateDot`, `TextShimmer`, `ShortcutKeys`, `PathLabel`, `FileTypeIcon`(색은 `--dsh-file-type-icon-color`로 덮을 수 있다고 그 JSDoc이 적는다. **소스 확인**, 2026-11-29), `ConnectionIndicator`, 아이콘 모음(실행 취소·다시 실행, 이미지, 오디오 아이콘은 없다. **소스 확인**, 2026-11-29)
 - 에이전트 출력: `MarkdownText`, `CodeBlock`, `DiffBlock`, `TerminalBlock`, `JsonBlock`·`JsonTree`, `ReadBlock`, `SearchBlock`, `WebBlock`
 - 설정: `SettingsForm`, `SettingsValueField`, `SettingsSecretField`
 - 훅: `useClipboardCopy`, `useModalLayer`, `useDismissOnOutsidePointer`, `useAnchoredMaxHeight` 등
@@ -471,6 +471,10 @@ dsh가 싣고 오는 언어는 영어, 중국어, 일본어, 스페인어, 프�
 `selectPanel`도 진행 중인 내비게이션을 끊는다(**소스 확인**, 2026-11-28: 업스트림 `packages/client/ui-layout/src/client/service.ts`의 `selectPanel`이 `this.navigation.abort()`를 부른다). 아직 끝나지 않은 `uiWorkspace.openWorkspace`는 세션을 만든 뒤 신호가 끊겼으면 주 세션을 바꾸지 않고 돌아온다(업스트림 `ui-workspace/src/client/navigation.ts`의 `openWorkspaceSession`). 우리 셸의 모든 이동은 `selectPanel(null)`로 시작하므로, 프로젝트가 열리는 도중에 홈을 누르면 늦게 끝난 열기가 가운데를 되돌리지 않는다. 이 동작에 기대는 곳은 `packages/ui-shell/src/client/host.ts`의 `leavePage`다. 버전을 올릴 때 다시 본다. 열리는 도중을 잡아 띄워 보지는 않았다.
 
 3-0의 셸이 더 쓴 것(**띄워 확인**, 2026-11-28): `ctx.uiWorkspace.openWorkspace(workspaceId)`, `ctx.sidebarRight.toggleExpanded()`, `ctx.workspaces.list` 스냅샷의 `phase`(`pending`·`ready`)와 `archivedSessionIds`, `ctx.sessions.list` 스냅샷의 `phase`·`ids`·`byId[id]`(`blank`, `updatedAt`, `displayTitle`), `ctx.slots.entriesOfSlot(이름)`·`subscribe(이름, 듣는 함수)`. 두 목록은 `phase`가 `ready`가 된 뒤에 읽는다.
+
+**우리 플러그인도 브라우저 쪽 서비스를 내놓을 수 있다**(**띄워 확인**, 2026-11-29): 브라우저 절반의 `apply`에서 `ctx.provide("csShell", 값)`을 부르고, `Context`의 멤버는 타입만 있는 모듈에서 선언 병합으로 더한다(`packages/ui-shell/src/client/service.ts`). 다른 플러그인의 브라우저 절반이 `inject`에 그 이름을 적으면 서비스가 나올 때까지 기다렸다가 올라온다. 서비스가 없으면 그 플러그인은 올라오지 않고 부팅 로그에 `pending (waiting for service: csShell)` 경고가 남는데, 조합 시험은 이것을 콘솔 문제로 센다. 업스트림의 예는 `ui-file-actions`의 `ctx.provide('fileActions', …)`다(**소스 확인**).
+
+로그인한 페이지에서 `new EventSource("/cs/events?project=<id>")`는 따로 할 일 없이 된다(**띄워 확인**, 2026-11-29): 로그인 쿠키가 같이 가고 이름 붙은 이벤트(`ready`, `record`, `line` …)가 온다.
 
 ## 호스트 쪽
 
@@ -755,6 +759,10 @@ span[class$="_brandMark"]:has(> [data-slot="sidebar.brand.mark"]:empty) { displa
 - Playwright는 크기가 0인 요소를 "숨김"으로 본다. 표시용 빈 요소를 기다릴 때는 `state: 'attached'`를 쓴다.
 - 토스트 같은 알림은 화면에 안 보이는 `aria-live` 사본이 따로 있다. 시험에서 보이는 요소만 골라야 한다.
 - `$DSH_HOME/.credentials.yaml`은 프로필을 만들 때 자동으로 생기고 브라우저 세션용 비밀값이 들어 있다. 커밋하지 않는다.
+
+- **프로젝트를 목록에서 빼는 동안에도 스트림 이벤트가 온다**(**띄워 확인**, 2026-11-29). 빼기는 150ms보다 오래 걸려서, 이벤트를 받고 조금 뒤에 상태를 다시 읽으면 이미 없는 프로젝트를 읽어 404가 나고 브라우저가 콘솔 오류(`Failed to load resource`)를 남긴다. 셸은 빼기 전에 표시(`ShellState.removing`)를 세워 그 프로젝트의 읽기를 멈춘다.
+- **화면용 API의 연산 입력 `inputs[].ref`는 문자열이다**(**띄워 확인**, 2026-11-29). 객체를 보내면 400(`invalid_params`)이다. 가짜 서비스로 도는 단위 시험은 이것을 잡지 못하므로, 연산을 부르는 화면은 조합 시험으로 실제 호출을 한 번은 본다.
+- **가운데는 좁고, 그 폭은 창 크기만으로 정해지지 않는다.** 채팅 패널이 펴져 있으면 1500px 창에서 가운데가 약 545px이었고, 2400px로 열었다가 1500px로 줄인 창에서는 400px이었다(우측 패널이 자기 폭을 지키고 가운데가 400px까지 줄어드는 것으로 보인다. **띄워 확인**, 2026-11-29. 규칙은 소스로 확인하지 않았다). 조합 시험의 기본 뷰포트(1400px)에서도 가운데는 500px 안팎이다. 세 칸을 다 쓰는 갤러리 시험은 넓은 창(`GALLERY_WIDE_VIEWPORT`)에서 돈다. 손잡이가 있는지만 보는 시험은 칸이 화면 밖으로 밀린 것을 잡지 못한다: 고정 폭의 칸을 가진 화면은 칸의 자리를 재는 시험을 따로 둔다(`tests/integration/gallery-narrow.test.ts`).
 
 ## 띄워서 확인하는 법
 

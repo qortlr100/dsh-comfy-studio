@@ -6,7 +6,13 @@ import type { Locator } from "playwright-core";
 import { expect, test } from "vitest";
 import { openPage } from "../harness/browser.ts";
 import { launchDsh } from "../harness/dsh.ts";
-import { SHOWCASE_PATCH, kitSection, openShowcase, setScheme } from "./kit-rig.ts";
+import {
+  KIT_STEP_TIMEOUT_MS,
+  SHOWCASE_PATCH,
+  kitSection,
+  openShowcase,
+  setScheme,
+} from "./kit-rig.ts";
 
 function value(section: Locator, name: string): Locator {
   return section.locator(`[data-cs-kit-value="${name}"]`);
@@ -162,6 +168,91 @@ test("the display parts respond to mouse and keyboard in both themes", async () 
       await expect.poll(() => value(treeSection, "tree-expanded").innerText()).toBe("root,images");
       await progressSection.locator('[data-cs-kit-sample="progress-raise"]').click();
       await expect.poll(() => value(progressSection, "progress-value").innerText()).toBe("40");
+
+      expect(session.issues).toEqual([]);
+    } finally {
+      await session.close();
+    }
+  } finally {
+    await dsh.stop();
+  }
+});
+
+test("MediaThumb loads, falls back, selects, and the format helpers print fixed text", async () => {
+  const dsh = await launchDsh({ patches: [SHOWCASE_PATCH] });
+  try {
+    const session = await openPage(dsh.url);
+    try {
+      const { page } = session;
+      const root = await openShowcase(page);
+      const section = await kitSection(root, "media-thumb");
+      const sample = (name: string): Locator => section.locator(`[data-cs-kit-sample="${name}"]`);
+
+      // A good image loads; a broken one is replaced by the placeholder (no <img> left).
+      const naturalWidth = (): Promise<number> =>
+        page.evaluate<number>(
+          `document.querySelector('[data-cs-kit-sample="thumb-image"] img')?.naturalWidth ?? 0`,
+        );
+      await expect
+        .poll(() => naturalWidth(), {
+          timeout: KIT_STEP_TIMEOUT_MS,
+        })
+        .toBeGreaterThan(0);
+      const broken = sample("thumb-broken");
+      await expect
+        .poll(() => broken.locator('[data-cs-media-placeholder="image"]').count(), {
+          timeout: KIT_STEP_TIMEOUT_MS,
+        })
+        .toBe(1);
+      expect(await broken.locator("img").count()).toBe(0);
+
+      // Video without a preview shows the placeholder and an m:ss badge; with a preview, the
+      // image and an h:mm:ss badge.
+      const video = sample("thumb-video");
+      expect(await video.locator('[data-cs-media-placeholder="video"]').count()).toBe(1);
+      expect(await video.locator("[data-cs-media-duration]").innerText()).toBe("1:05");
+      const preview = sample("thumb-video-preview");
+      expect(await preview.locator("img").count()).toBe(1);
+      expect(await preview.locator("[data-cs-media-duration]").innerText()).toBe("1:02:03");
+
+      // The clickable tile: click, Enter and Space toggle it; the corner checkbox does not.
+      const tile = sample("thumb-clickable");
+      const selected = section.locator('[data-cs-kit-value="media-thumb-selected"]');
+      const checked = section.locator('[data-cs-kit-value="media-thumb-checked"]');
+      expect(await tile.getAttribute("role")).toBe("button");
+      expect(await tile.getAttribute("aria-pressed")).toBe("false");
+      await tile.click({ position: { x: 60, y: 90 } });
+      await expect.poll(() => selected.innerText()).toBe("고른 상태");
+      expect(await tile.getAttribute("aria-pressed")).toBe("true");
+      await tile.focus();
+      await page.keyboard.press("Enter");
+      await expect.poll(() => selected.innerText()).toBe("고르지 않은 상태");
+      await page.keyboard.press("Space");
+      await expect.poll(() => selected.innerText()).toBe("고른 상태");
+      expect(await tile.getAttribute("aria-pressed")).toBe("true");
+
+      await tile.locator('input[type="checkbox"]').click();
+      await expect.poll(() => checked.innerText()).toBe("체크됨");
+      expect(await selected.innerText()).toBe("고른 상태");
+      expect(await tile.getAttribute("aria-pressed")).toBe("true");
+      // Space on the focused checkbox does not reach the tile either.
+      await page.keyboard.press("Space");
+      await expect.poll(() => checked.innerText()).toBe("체크 안 됨");
+      expect(await selected.innerText()).toBe("고른 상태");
+
+      // The format helpers.
+      const formatSection = await kitSection(root, "format");
+      const printed = (name: string): Promise<string> =>
+        formatSection.locator(`[data-cs-kit-value="${name}"]`).innerText();
+      expect(await printed("format-bytes")).toBe("512 B | 1.5 KB | 2.0 MB |");
+      expect(await printed("format-duration")).toBe("0:07 | 1:05 | 1:02:03 |");
+      expect(await printed("format-datetime")).toBe("2026-11-29 14:05");
+      expect(await printed("format-dimensions")).toBe("1024 × 768");
+
+      // The dark theme keeps the tiles drawn.
+      await setScheme(page, "dark");
+      await kitSection(root, "media-thumb");
+      expect(await naturalWidth()).toBeGreaterThan(0);
 
       expect(session.issues).toEqual([]);
     } finally {

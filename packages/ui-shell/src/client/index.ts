@@ -1,5 +1,7 @@
 // Browser half of the shell: our brand, navigator and center in place of dsh's, the chat as a
-// right-panel tab. This entry exports `inject` and `apply` only. `ctx` stays in this file, in
+// right-panel tab, and the service `ctx.csShell` the screen packages read the open project
+// through (service.ts, project-feed.ts, view-api.ts; `fetch` and `EventSource` are handed in
+// from here). This entry exports `inject` and `apply` only. `ctx` stays in this file, in
 // host.ts (the one reader of dsh services for actions.ts and follow.ts, whose `ctx` wrappers are
 // one line each), views.ts and chrome.ts; React components get what they need through the
 // registrations' `inject` factory (docs/DSH.md "업스트림의 브라우저 코드 규칙").
@@ -27,8 +29,12 @@ import { followShell } from "./follow.ts";
 import { CHAT_TAB_ID, CHAT_TAB_KIND, FAILURE_TOAST_ID } from "./ids.ts";
 import { Navigator } from "./Navigator.tsx";
 import { NewProjectButton } from "./NewProjectButton.tsx";
+import { openEventSource } from "./event-stream.ts";
+import { createProjectFeed } from "./project-feed.ts";
+import type { ShellService } from "./service.ts";
 import { createShellStore } from "./store.ts";
 import { strings } from "./strings.ts";
+import { createFeedReads, createViewApi } from "./view-api.ts";
 import { followCenterViews } from "./views.ts";
 
 export const inject = [
@@ -58,12 +64,36 @@ const chatTab: SidebarRightTabDefinition = {
   ],
 };
 
+/** The browser's `fetch`, called as a plain function: it refuses another `this`. */
+const fetchImpl: typeof fetch = (input, init) => fetch(input, init);
+
 export function apply(ctx: Context): void {
   const store = createShellStore();
-  const client = createShellClient();
+  const client = createShellClient(fetchImpl);
   // One project-list read for the actions and the subscriptions, so they count reads together.
   const readProjects = projectReader(store, client);
-  const actions = createActions(ctx, store, client, readProjects);
+
+  // The open project's state, read once for every screen; it ends with the plugin.
+  const feed = createProjectFeed(
+    { shell: store, workspaces: ctx.workspaces.list },
+    createFeedReads(fetchImpl),
+    openEventSource,
+  );
+  ctx.effect(() => feed.dispose);
+  const api = createViewApi(fetchImpl, feed.project.getSnapshot);
+  const actions = createActions(ctx, store, client, readProjects, api);
+
+  // The service the screen packages inject (docs/archive/PLAN_3-2.md "계약 ①").
+  const service: ShellService = {
+    project: feed.project,
+    catalog: feed.catalog,
+    operationLabels: feed.operationLabels,
+    api,
+    refresh: feed.refresh,
+    reportFailure: actions.reportFailure,
+    showChat: actions.showChat,
+  };
+  ctx.provide("csShell", service);
 
   // Before any registration: dsh must not reach its first-use start with its own behaviour.
   applyChrome(ctx);
@@ -71,7 +101,7 @@ export function apply(ctx: Context): void {
   // One face for every registration, so the navigator, the center and the toast read one state.
   const injected: ShellInjected = {
     actions,
-    hooks: { shell: store, views: followCenterViews(ctx) },
+    hooks: { shell: store, views: followCenterViews(ctx), project: feed.project },
   };
   const face = (): ShellInjected => injected;
 

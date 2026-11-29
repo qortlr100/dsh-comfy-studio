@@ -4,16 +4,19 @@ import { useMemo, useState } from "react";
 import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
 import { resolveSlotLabel } from "@deepseek-ai/dsh-client-ui-slots";
 import type { InjectFace, PropsRenderSlots } from "@deepseek-ai/dsh-client-ui-slots";
+import { IconButton } from "@cs/ui-kit";
 import type { ShellInjected } from "./contract.ts";
 import styles from "./Center.module.css";
+import { RedoIcon, UndoIcon } from "./HistoryIcons.tsx";
 import { CENTER_VIEW_SLOT } from "./ids.ts";
-import { projectOfSession } from "./navigation.ts";
+import { sessionOfProject } from "./navigation.ts";
+import { canRedo, canUndo } from "./project-feed.ts";
 import { strings } from "./strings.ts";
 import type { WorkspaceRow } from "./navigation.ts";
 
 export interface ProjectFrameProps
   extends
-    Pick<InjectFace<ShellInjected>, "actions" | "useShell" | "useViews">,
+    Pick<InjectFace<ShellInjected>, "actions" | "useShell" | "useViews" | "useProject">,
     PropsRenderSlots<"cs.center.view"> {
   projectId: string;
   /** The dsh main session, as the center received it. */
@@ -33,18 +36,21 @@ export function ProjectFrame({
   actions,
   useShell,
   useViews,
+  useProject,
   useWorkspaces,
   renderSlot,
 }: ProjectFrameProps) {
   const projects = useShell((state) => state.projects);
   const tabs = useViews((views) => views);
   const items = useWorkspaces((state) => state.items);
+  const undoable = useProject((feed) => canUndo(feed, projectId));
+  const redoable = useProject((feed) => canRedo(feed, projectId));
   const [chosen, setChosen] = useState<string | null>(null);
 
   const title = projects?.find((project) => project.id === projectId)?.title ?? "";
   const selectedId = tabs.find((tab) => tab.id === chosen)?.id ?? tabs[0]?.id;
   const viewSessionId = useMemo(
-    () => (projectOfSession(projects, items, sessionId) === projectId ? (sessionId ?? null) : null),
+    () => sessionOfProject(projects, items, sessionId, projectId),
     [projects, items, sessionId, projectId],
   );
 
@@ -74,6 +80,24 @@ export function ProjectFrame({
           </div>
         )}
         <div className={styles.topbarEnd}>
+          <div className={styles.historyMoves}>
+            <IconButton
+              icon={<UndoIcon />}
+              label={strings.undo}
+              size="sm"
+              disabled={!undoable}
+              onClick={actions.undo}
+              data-cs-undo=""
+            />
+            <IconButton
+              icon={<RedoIcon />}
+              label={strings.redo}
+              size="sm"
+              disabled={!redoable}
+              onClick={actions.redo}
+              data-cs-redo=""
+            />
+          </div>
           <Button variant="outline" size="sm" onClick={actions.showChat} data-cs-open-chat="">
             {strings.openChat}
           </Button>

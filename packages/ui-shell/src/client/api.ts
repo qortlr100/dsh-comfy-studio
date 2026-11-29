@@ -16,7 +16,11 @@ export class ApiError extends Error {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/**
+ * @param value - a parsed JSON value.
+ * @returns whether it is a plain object (not null, not an array).
+ */
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -34,12 +38,22 @@ function isProjectList(value: unknown): value is WireProject[] {
   return Array.isArray(value) && value.every(isProject);
 }
 
-/** The message is shown to the user; the path goes to the console with the failed action. */
-function malformed(path: string): Error {
+/**
+ * The failure for an answer that is not the shape a route promises. The message is shown to the
+ * user; the path goes to the console with the failed action.
+ * @param path - the route.
+ * @returns the error.
+ */
+export function malformed(path: string): Error {
   return new Error(strings.unexpectedAnswer, { cause: `unexpected answer from ${path}` });
 }
 
-async function failure(response: Response): Promise<ApiError> {
+/**
+ * The `ApiError` of a non-2xx answer.
+ * @param response - the answer.
+ * @returns the error, with the server's code and sentence when the body is the view API's.
+ */
+export async function failureOf(response: Response): Promise<ApiError> {
   let body: unknown;
   try {
     body = await response.json();
@@ -67,7 +81,7 @@ export function createShellClient(fetchImpl: typeof fetch = fetch): ShellClient 
             headers: { "content-type": "application/json" },
             body: JSON.stringify(body),
           });
-    if (!response.ok) throw await failure(response);
+    if (!response.ok) throw await failureOf(response);
     try {
       return await response.json();
     } catch {

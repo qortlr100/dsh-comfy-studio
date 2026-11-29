@@ -1,0 +1,65 @@
+/* The doubled class name outranks dsh's single-class dialog width whatever the load order. */
+.dialog.dialog {
+  width: min(1100px, calc(100vw - 48px));
+  max-width: none;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(var(--cs-compare-columns, 2), minmax(0, 1fr));
+  gap: 12px;
+  max-height: calc(100vh - 200px);
+  overflow: auto;
+}
+
+.column {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.preview {
+  display: flex;
+  min-height: 160px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.image {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 300px);
+  object-fit: contain;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  max-height: calc(100vh - 300px);
+}
+
+.audio {
+  display: block;
+  width: 100%;
+}
+
+.placeholder {
+  width: 96px;
+}
+
+.name {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}

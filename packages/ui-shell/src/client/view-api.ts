@@ -1,0 +1,248 @@
+// The view API as the screens call it (`ShellService.api`, contract in service.ts) and the reads
+// the project feed makes (state, catalog, operation labels). Every call goes through the `fetch`
+// handed in, so tests pass a fake. Routes: docs/ARCHITECTURE.md "화면용 API".
+
+import type { WireCatalogEntry, WireHistory, WireProposalDecision, WireState } from "@cs/api/wire";
+import type { ProjectRecord } from "@cs/project/types";
+import { failureOf, isRecord, malformed } from "./api.ts";
+import type { RunCall, ViewApi } from "./service.ts";
+import { strings } from "./strings.ts";
+
+/** The open project and the session the calls are made in, as the feed holds them now. */
+export interface OpenProject {
+  readonly projectId: string | null;
+  readonly sessionId: string | null;
+}
+
+/** What the project feed reads. Each read rejects like a `ViewApi` call. */
+export interface FeedReads {
+  /** `GET /api/cs/state?project=`. */
+  state(projectId: string): Promise<WireState>;
+  /** `GET /api/cs/catalog`. */
+  catalog(): Promise<WireCatalogEntry[]>;
+  /** `GET /api/cs/operations`, as operation name → label for the operations that have one. */
+  operationLabels(): Promise<Record<string, string>>;
+}
+
+function isProjectRecord(value: unknown): value is ProjectRecord {
+  return isRecord(value) && typeof value["id"] === "string" && typeof value["status"] === "string";
+}
+
+function isWireState(value: unknown): value is WireState {
+  if (!isRecord(value)) return false;
+  const components = value["components"];
+  const proj = isRecord(components) ? components["proj"] : undefined;
+  return (
+    isRecord(value["project"]) &&
+    typeof value["head"] === "string" &&
+    typeof value["tip"] === "string" &&
+    isRecord(proj) &&
+    Array.isArray(proj["records"]) &&
+    Array.isArray(value["assets"])
+  );
+}
+
+function isHistory(value: unknown): value is WireHistory {
+  return isRecord(value) && Array.isArray(value["entries"]) && Array.isArray(value["assets"]);
+}
+
+function isDecision(value: unknown): value is WireProposalDecision {
+  if (!isRecord(value)) return false;
+  const record = value["record"];
+  return isRecord(value["proposal"]) && (record === null || isProjectRecord(record));
+}
+
+function isCatalogEntry(value: unknown): value is WireCatalogEntry {
+  return (
+    isRecord(value) &&
+    typeof value["primitive"] === "string" &&
+    typeof value["provider"] === "string" &&
+    typeof value["target"] === "string"
+  );
+}
+
+function isCatalog(value: unknown): value is WireCatalogEntry[] {
+  return Array.isArray(value) && value.every(isCatalogEntry);
+}
+
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+/**
+ * @param path - a route.
+ * @param query - query values; undefined ones are left out.
+ * @returns the path with the encoded query, or the path alone when nothing is left.
+ */
+function withQuery(path: string, query: Readonly<Record<string, string | undefined>>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) params.set(key, value);
+  }
+  const text = params.toString();
+  return text === "" ? path : `${path}?${text}`;
+}
+
+/**
+ * One request; the answer's JSON.
+ * @param fetchImpl - `fetch`.
+ * @param path - the route with its query.
+ * @param init - the request options; a plain GET without.
+ * @returns the parsed body; rejects with `ApiError` on a non-2xx answer and with `malformed`
+ *   when the body is not JSON.
+ */
+async function send(fetchImpl: typeof fetch, path: string, init?: RequestInit): Promise<unknown> {
+  const response = init === undefined ? await fetchImpl(path) : await fetchImpl(path, init);
+  if (!response.ok) throw await failureOf(response);
+  try {
+    return await response.json();
+  } catch {
+    throw malformed(path);
+  }
+}
+
+/** `POST` JSON. `JSON.stringify` leaves out the members that are undefined. */
+function postJson(fetchImpl: typeof fetch, path: string, body: unknown): Promise<unknown> {
+  return send(fetchImpl, path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * The reads of the project feed.
+ * @param fetchImpl - `fetch`; tests pass a fake.
+ * @returns the reads.
+ */
+export function createFeedReads(fetchImpl: typeof fetch): FeedReads {
+  return {
+    async state(projectId) {
+      const path = withQuery("/api/cs/state", { project: projectId });
+      const answer = await send(fetchImpl, path);
+      if (!isWireState(answer)) throw malformed("/api/cs/state");
+      return answer;
+    },
+    async catalog() {
+      const answer = await send(fetchImpl, "/api/cs/catalog");
+      if (!isCatalog(answer)) throw malformed("/api/cs/catalog");
+      return answer;
+    },
+    async operationLabels() {
+      const answer = await send(fetchImpl, "/api/cs/operations");
+      if (!Array.isArray(answer)) throw malformed("/api/cs/operations");
+      const labels: Record<string, string> = {};
+      for (const entry of answer) {
+        if (!isRecord(entry)) continue;
+        const name = entry["name"];
+        const label = entry["label"];
+        if (typeof name === "string" && typeof label === "string") labels[name] = label;
+      }
+      return labels;
+    },
+  };
+}
+
+/**
+ * The view API for the open project, called as the user.
+ * @param fetchImpl - `fetch`; tests pass a fake.
+ * @param open - the open project and its session now (the feed's snapshot); read on every call.
+ * @returns the client. A call rejects with `Error(strings.noOpenProject)` when no project is
+ *   open, with `ApiError` on a non-2xx answer, and with `malformed` when the answer is not the
+ *   route's shape.
+ */
+export function createViewApi(fetchImpl: typeof fetch, open: () => OpenProject): ViewApi {
+  /** The open project and session, or a rejection when there is none. */
+  const target = (): { project: string; session: string | undefined } => {
+    const { projectId, sessionId } = open();
+    if (projectId === null) throw new Error(strings.noOpenProject);
+    return { project: projectId, session: sessionId ?? undefined };
+  };
+
+  /** The body of an operation call. */
+  const callBody = (call: RunCall): Record<string, unknown> => {
+    const { project, session } = target();
+    return {
+      project,
+      operation: call.operation,
+      params: call.params,
+      inputs: call.inputs,
+      intent: call.intent,
+      surface: "view",
+      session,
+      based_on: call.based_on,
+      supersedes: call.supersedes,
+    };
+  };
+
+  return {
+    async run(call) {
+      const answer = await postJson(fetchImpl, "/api/cs/operation", callBody(call));
+      if (!isProjectRecord(answer)) throw malformed("/api/cs/operation");
+      return answer;
+    },
+    async check(call) {
+      const answer = await postJson(fetchImpl, "/api/cs/operation/check", callBody(call));
+      const problems = isRecord(answer) ? answer["problems"] : undefined;
+      if (!isStringList(problems)) throw malformed("/api/cs/operation/check");
+      return problems;
+    },
+    async undo(to) {
+      const { project } = target();
+      await postJson(fetchImpl, "/api/cs/undo", { project, to });
+    },
+    async redo() {
+      const { project } = target();
+      await postJson(fetchImpl, "/api/cs/redo", { project });
+    },
+    async cancelRecord(record) {
+      const { project, session } = target();
+      const answer = await postJson(fetchImpl, "/api/cs/record/cancel", {
+        project,
+        record,
+        surface: "view",
+        session,
+      });
+      if (!isProjectRecord(answer)) throw malformed("/api/cs/record/cancel");
+      return answer;
+    },
+    async decideProposal(proposal, decision) {
+      const { project, session } = target();
+      const answer = await postJson(fetchImpl, "/api/cs/proposal/decide", {
+        project,
+        proposal,
+        decision,
+        surface: "view",
+        session,
+      });
+      if (!isDecision(answer)) throw malformed("/api/cs/proposal/decide");
+      return answer;
+    },
+    async history(query) {
+      const { project } = target();
+      // The open project wins over a `project` in the filters: the call is for the open one.
+      const answer = await postJson(fetchImpl, "/api/cs/history", { ...query, project });
+      if (!isHistory(answer)) throw malformed("/api/cs/history");
+      return answer;
+    },
+    async get(path, query = {}) {
+      target();
+      return send(fetchImpl, withQuery(path, query));
+    },
+    async post(path, body) {
+      target();
+      return postJson(fetchImpl, path, body);
+    },
+    async upload(path, query, body) {
+      const { project, session } = target();
+      const full = withQuery(path, {
+        ...query,
+        project: query["project"] ?? project,
+        session: query["session"] ?? session,
+      });
+      // No content type of our own: the browser sends the blob's, and the route reads the
+      // media type from the query.
+      return send(fetchImpl, full, { method: "POST", body });
+    },
+  };
+}
