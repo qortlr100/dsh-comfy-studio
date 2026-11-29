@@ -60,7 +60,7 @@
 | `db`         | 1,063 | 스키마와 마이그레이션                             | 기록과 리듀서로 바뀐다                             |
 | `presets`    | 923   | 프리셋 순수 로직, 스킬 가져오기                   | 새로 썼다: `@cs/preset`(2-3f). 에이전트에게 싣는 길은 dsh 스킬. 스킬 가져오기는 만들지 않았다. `match.ts`는 4-0에서 옮겼다 |
 | `chat`       | 897   | 턴 서비스, 턴 허브, SSE                           | dsh                                                |
-| `search`     | 772   | 웹 검색                                           | 페이지 가져오기는 dsh, 검색은 dsh의 검색 자리에 꽂는 우리 플러그인(2-3) |
+| `search`     | 772   | 웹 검색                                           | 페이지 가져오기는 dsh, 검색은 dsh의 검색 자리에 꽂는 우리 플러그인(2-3h에서 새로 썼다. `@cs/web-search`) |
 | `storage`    | 562   | 로컬·S3 스토리지, SigV4                           | 새로 썼다(2-8. `@cs/storage`). `sigv4.ts`·`keys.ts`는 4-0에서 옮겼다 |
 | `characters` | 377   | 캐릭터 순수 로직                                  | 기능 컴포넌트(계획 2)                              |
 | `mcp`        | 312   | MCP 클라이언트                                    | dsh                                                |
@@ -182,7 +182,7 @@ project_files project_file_versions tags asset_tags presets preset_versions agen
 | MCP 서버                                    | `lib/mcp`, `mcp_servers`                    | dsh MCP(`mcp-manager`)                                        | dsh(띄워 확인, 1-4). 서버를 더하는 설정 화면이 dsh에 없어 프로필의 패치 파일로 더한다. 설정 화면의 카드는 필요해지면 3-5에서 본다 |
 | 예약 실행                                   | `schedules`, `lib/scheduler.ts`             | dsh 예약(`schedule` 행, Automation tasks 화면)                | dsh(띄워 확인, 1-4). 사용자가 화면에서 만든다("Create manually"). 에이전트에게 dsh의 예약 도구는 주지 않는다(모든 예약을 고치고 승인 없이 지운다). 에이전트가 예약을 다루는 우리 도구는 `@cs/schedule`이다(2-3i. 이 프로젝트에서 만든 예약만, 삭제는 제안). 실행 결과의 기록과 연속 실패 뒤 자동 끄기는 옮기지 않는다 |
 | 페이지 가져오기                             | `fetch_page`                                | dsh 웹 도구(`web_fetch`)                                      | dsh(띄워 확인, 1-4)                               |
-| 웹 검색                                     | `web_search`, `lib/search`                  | dsh의 검색 자리(`ctx.web.registerSearchProvider`)에 꽂는 우리 플러그인 | 옮긴다(작다). dsh가 주는 검색 백엔드는 DeepSeek 계정이 있어야 한다 |
+| 웹 검색                                     | `web_search`, `lib/search`                  | dsh의 검색 자리(`ctx.web.registerSearchProvider`)에 꽂는 우리 플러그인 `@cs/web-search` | 새로 썼다(2-3h). 도구는 dsh의 `web_search`(인자는 `queries`)다. 기존의 `count`·`language`·`timeRange` 인자는 없다(언어는 설정 하나) |
 | 프리셋, 자동 개선                           | `presets`, `preset_versions`                | 계획 2의 기능 컴포넌트(저장, 버전, 제안 후 승인, 자동 적용). 에이전트에게 싣는 길은 dsh 스킬 서비스 | 옮긴다                                            |
 | 스킬 가져오기                               | `presets/skill-source.ts`                   | dsh 스킬 폴더(프로젝트의 `.dsh/skills`, home의 `skills`)      | dsh. 가져오는 화면은 만들지 않는다. 폴더에 넣으면 실린다 |
 | 역할 에이전트, 위임                         | `agents`, `delegate`                        | dsh 서브에이전트(`subagent`). 역할은 에이전트 프리셋, 검수와 재시도의 순서는 작업 절차의 스킬(`@cs/procedures`. 검수를 맡기는 절차는 2-6 뒤에 쓴다) | dsh(띄워 확인, 1-4). 검수 판정과 위임 카드는 dsh에 없다 |
