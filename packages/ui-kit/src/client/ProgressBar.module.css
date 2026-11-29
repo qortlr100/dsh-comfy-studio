@@ -1,0 +1,56 @@
+.root {
+  --cs-progress-colour: var(--dsw-alias-state-business-primary);
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.success {
+  --cs-progress-colour: var(--dsw-alias-state-success-primary);
+}
+
+.error {
+  --cs-progress-colour: var(--dsw-alias-state-error-primary);
+}
+
+.fill {
+  width: var(--cs-progress, 0%);
+  height: 100%;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--cs-progress-colour);
+  transition: width 200ms ease;
+}
+
+.indeterminate {
+  width: 40%;
+  transition: none;
+  animation: slide 1.2s ease-in-out infinite;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill {
+    transition: none;
+  }
+
+  .indeterminate {
+    width: 100%;
+    opacity: 0.5;
+    animation: none;
+  }
+}

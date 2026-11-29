@@ -97,7 +97,7 @@ pnpm exec dsh --profile comfy-studio --no-open --port 8092
 - 프로필의 `pnpm-workspace.yaml`은 `nodeLinker: hoisted`다.
 - 설정 화면에서 바꾼 값은 프로필의 `cordis.patch.yml`에 쓰인다.
 - 합성된 구성은 203행이다(`dsh-base`와 `dsh-web-app`이 202행. 2026-11-26에 이 저장소의 틀로 다시 셌다). `--dump-config`는 행 묶음마다 어느 계층의 것인지 `# == <번들 이름>` 머리 줄을 찍는다(우리 번들의 행은 `# == @cs/bundle` 아래에 나왔다). 자주 볼 행 id: `llm-pi-ai`, `llm-deepseek`, `credentials`, `storage`, `storage-json`, `storage-domain`, `schedule`, `mcp-manager`, `skill`, `subagent`, `web-search-deepseek`, `webserver`, `web-runtime`, `connection`, `locale`, `ui-theme`, `ui-layout`, `ui-sidebar`, `ui-sidebar-right`, `ui-conversation`, `ui-settings`, `agent-preset-registry`, `preset-standard`.
-- 패치의 행 `name`은 패키지 이름 말고 **파일 경로**여도 된다. 절대 경로나 `./`·`../`로 시작하는 경로(그 패치 파일의 위치 기준)를 dsh가 `file://` 주소로 바꿔 불러온다(**소스 확인**: 업스트림 `packages/boot/app-boot/src/index.ts`의 `anchorInsertedPluginNames`). `.ts` 파일의 절대 경로를 적은 `--patch`로 프로필에 설치하지 않은 플러그인이 실린다(**띄워 확인**, 2026-11-27. 조합 시험의 프로브가 이렇게 실린다).
+- 패치의 행 `name`은 패키지 이름 말고 **파일 경로**여도 된다. 절대 경로나 `./`·`../`로 시작하는 경로(그 패치 파일의 위치 기준)를 dsh가 `file://` 주소로 바꿔 불러온다(**소스 확인**: 업스트림 `packages/boot/app-boot/src/index.ts`의 `anchorInsertedPluginNames`). `.ts` 파일의 절대 경로를 적은 `--patch`로 프로필에 설치하지 않은 플러그인이 실린다(**띄워 확인**, 2026-11-27. 조합 시험의 프로브가 이렇게 실린다). 그 파일이 `dsh.client`가 있는 패키지의 호스트 진입점이면 **브라우저 절반도 같이 실린다**(**띄워 확인**, 2026-11-29: 번들에 없는 견본 플러그인 `@cs/ui-kit-showcase`를 `packages/ui-kit-showcase/showcase.patch.yml`의 `name: ./src/index.ts`로 실어 화면과 `<style data-plugin>`을 봤다). `--patch`의 행에 패키지 이름을 적으면 dsh는 그 이름을 **프로필 디렉터리에서** 찾는다: 프로필에 설치하지 않은 워크스페이스 패키지는 `Cannot find package … imported from <프로필>`로 실리지 않는다(**띄워 확인**, 2026-11-29. 루트 `package.json`에 넣어도 같다).
 - 패치 파일의 내용은 JSON이어도 된다(JSON은 YAML이다. **띄워 확인**, 2026-11-27).
 - 행의 `config` 값에 `!!js <식>`을 쓰면 dsh가 띄울 때 그 식을 계산한다. 번들의 `cs-project` 행이 `projectsFolder: !!js process.env.CS_PROJECTS_FOLDER || undefined`로 환경 변수를 읽는다(**띄워 확인**, 2026-11-27: 변수를 주면 그 값이, 없거나 비어 있으면 값이 없는 것으로 넘어간다). 기본 제공 번들도 같은 꼴을 쓴다(**소스 확인**).
 - 행을 지우는 키는 없다. 끄려면 그 `id`에 `disabled: true`를 준다(**소스 확인**).
@@ -425,7 +425,7 @@ ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () =>
 - 설정: `SettingsForm`, `SettingsValueField`, `SettingsSecretField`
 - 훅: `useClipboardCopy`, `useModalLayer`, `useDismissOnOutsidePointer`, `useAnchoredMaxHeight` 등
 
-**없는 것**: 표, 슬라이더, 셀렉트·콤보박스, 트리, 카드, 일반 여러 줄 입력(`InlineEditor`는 textarea지만 자동 포커스·Enter 저장·최대 여섯 줄인 짧은 초안용이다). 직접 만든다(3-1). 부품 목록은 업스트림 `packages/client/ui-primitives/README.md`의 "component catalog"가 기준이다.
+**없는 것**: 표, 슬라이더, 셀렉트·콤보박스, 트리, 카드, 일반 여러 줄 입력(`InlineEditor`는 textarea지만 자동 포커스·Enter 저장·최대 여섯 줄인 짧은 초안용이다). 3-1에서 `@cs/ui-kit`으로 만들었다(목록과 쓰는 법은 `docs/DESIGN.md`). 부품 목록은 업스트림 `packages/client/ui-primitives/README.md`의 "component catalog"가 기준이다.
 
 ### 색과 테마
 

@@ -9,8 +9,8 @@ export const CHAT_TAB_ID = "@cs/ui-shell/chat";
 /** The right-panel kind of the chat tab: what `sidebarRight.openTab` takes. */
 export const CHAT_TAB_KIND = "cs-chat";
 
-/** The list slot the center declares for the views of an open project. */
-export const CENTER_VIEW_SLOT = "cs.center.view";
+// The slot of the project views is named in center-view.ts, the module other packages import.
+export { CENTER_VIEW_SLOT } from "./center-view.ts";
 
 /** The `localStorage` key of the shell's own "this browser has been here" marker. */
 export const VISITED_KEY = "cs.shell.visited";

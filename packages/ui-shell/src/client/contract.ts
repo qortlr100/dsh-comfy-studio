@@ -1,7 +1,6 @@
 // Types only: what the shell's modules share with each other, and the slot the shell declares
 // for the views other packages draw in the center. Spec: docs/archive/PLAN_3-0.md "만들 것".
 
-import type {} from "@deepseek-ai/dsh-client-ui-slots";
 import type { WireProject } from "@cs/api/wire";
 
 /** A value with the two members the slot renderer turns into a `use<Name>(selector)` hook. */
@@ -101,19 +100,6 @@ export interface ShellInjected {
   hooks: { shell: Observable<ShellState>; views: Observable<readonly CenterViewTab[]> };
 }
 
-/** What the project frame hands the view it shows. */
-export interface CenterViewProps {
-  projectId: string;
-  /** The main session when it belongs to the project, else null. Views record it on their edits. */
-  sessionId: string | null;
-}
-
-declare module "@deepseek-ai/dsh-client-ui-slots" {
-  interface SlotMap {
-    /**
-     * One view of the open project, such as the gallery. Declared by the shell's
-     * `main.conversation` entry; the shell draws the entries in `order` and names none of them.
-     */
-    "cs.center.view": { kind: "list"; scope: "root"; owner: CenterViewProps };
-  }
-}
+// The slot of the project views and its props live in center-view.ts, the module other
+// packages import (`@cs/ui-shell/center-view`).
+export type { CenterViewProps } from "./center-view.ts";

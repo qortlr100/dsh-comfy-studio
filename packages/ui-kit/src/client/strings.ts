@@ -1,0 +1,40 @@
+// Every user-facing string the kit's parts produce on their own: placeholders and accessible
+// names. Korean, like every screen of ours. A caller replaces any of them through the part's
+// props. Text a caller shows inside a part comes from that caller's own strings.ts.
+
+export const strings = {
+  // Forms: NumberField, TagInput
+  numberField: {
+    increase: "늘리기",
+    decrease: "줄이기",
+  },
+  tagInput: {
+    placeholder: "태그 추가",
+    removeTag: (tag: string): string => `‘${tag}’ 태그 지우기`,
+  },
+
+  // Choice and action: Select, ConfirmDialog
+  select: {
+    placeholder: "선택",
+    searchPlaceholder: "검색",
+    noMatches: "맞는 항목이 없습니다.",
+  },
+  confirm: {
+    cancel: "취소",
+    close: "닫기",
+  },
+
+  // Display: Table, Tree, Spinner
+  table: {
+    empty: "표시할 항목이 없습니다.",
+    sortAscending: "오름차순으로 정렬됨",
+    sortDescending: "내림차순으로 정렬됨",
+  },
+  tree: {
+    expand: "펼치기",
+    collapse: "접기",
+  },
+  spinner: {
+    loading: "불러오는 중",
+  },
+} as const;
