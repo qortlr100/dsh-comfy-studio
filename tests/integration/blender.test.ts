@@ -1,0 +1,373 @@
+// Blender rendering (@cs/blender, stage 2-7, docs/archive/PLAN_2-7.md) on a real dsh. With a
+// render worker configured the agent has the render and status tools. By default its render is a
+// proposal; the user accepts it, the render runs in the background on the worker, its output
+// enters the asset library for review and the worker's job is deleted. Once the user allows it in
+// the project's settings, the agent's next render runs without a proposal.
+//
+// The first test uses the package's fake worker. The second renders for real and runs only when
+// CS_TEST_BLENDER_URL names a render worker; the address is never written here.
+
+import type { Page } from "playwright-core";
+import { afterEach, expect, test } from "vitest";
+import { FakeWorker } from "../../packages/blender/src/testing/fake-worker.ts";
+import type { FakeReply, FakeRequest, FakeScript } from "../harness/llm.ts";
+import {
+  BLENDER_TOOLS,
+  TURN_TIMEOUT_MS,
+  agentRequests,
+  createProject,
+  isTitleRequest,
+  removeTempFiles,
+  seeText,
+  send,
+  solidPng,
+  turnOf,
+  visibleChat,
+  waitIdle,
+  withChat,
+} from "./chat-rig.ts";
+import type { ListedProject } from "./chat-rig.ts";
+
+afterEach(removeTempFiles);
+
+const RENDER_TOOL = "cs_blender_render";
+const STATUS_TOOL = "cs_blender_status";
+const REAL_WORKER = process.env["CS_TEST_BLENDER_URL"] ?? "";
+/** A real render of a few small frames takes seconds; the worker may be busy with another job first. */
+const REAL_RENDER_TIMEOUT_MS = 180_000;
+
+/** Turns the default cube; the default scene has a camera and a light. */
+const SCRIPT = [
+  "import bpy",
+  'cube = bpy.data.objects.get("Cube")',
+  "if cube is not None:",
+  "    cube.rotation_euler[2] = 0.0",
+  '    cube.keyframe_insert(data_path="rotation_euler", frame=1)',
+  "    cube.rotation_euler[2] = 1.5",
+  '    cube.keyframe_insert(data_path="rotation_euler", frame=8)',
+  'print("CS-SCRIPT-RAN")',
+].join("\n");
+
+const ONE_FRAME = {
+  script: SCRIPT,
+  frame_start: 1,
+  frame_end: 1,
+  width: 128,
+  height: 96,
+  samples: 2,
+};
+const ANIMATION = {
+  script: SCRIPT,
+  frame_start: 1,
+  frame_end: 8,
+  fps: 8,
+  width: 161,
+  height: 91,
+  samples: 2,
+  output: "mp4",
+};
+
+interface Answer<T> {
+  status: number;
+  body: T;
+}
+
+interface WireRecord {
+  id: string;
+  operation: string | null;
+  status: string;
+  actor: string;
+  outputs: string[];
+  error?: { code: string; message: string };
+  report?: {
+    job: string;
+    settings: { width: number; height: number; output: string };
+    frames: { start: number; end: number } | null;
+    blender: string | null;
+  };
+}
+
+interface WireStateBody {
+  components: {
+    proj: {
+      records: WireRecord[];
+      proposals: Record<string, { id: string; operation: string; status: string }>;
+    };
+    asset: { items: Record<string, { origin: string; review: string }> };
+    blender: { settings: { agent_run: boolean } };
+  };
+}
+
+function stateOf(page: Page, project: ListedProject): Promise<WireStateBody> {
+  return page.evaluate<WireStateBody>(
+    `fetch("/api/cs/state?project=${project.id}").then((response) => response.json())`,
+  );
+}
+
+function postJson<T>(page: Page, path: string, body: unknown): Promise<Answer<T>> {
+  return page.evaluate<Answer<T>>(
+    `fetch(${JSON.stringify(path)}, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: ${JSON.stringify(JSON.stringify(body))},
+    }).then(async (response) => ({ status: response.status, body: await response.json() }))`,
+  );
+}
+
+/** The first bytes of an asset's file, as latin1 text. */
+function headOf(page: Page, asset: string): Promise<string> {
+  return page.evaluate<string>(
+    `fetch("/api/cs/asset?id=${asset}", { cache: "no-store", headers: { range: "bytes=0-11" } })
+      .then(async (response) => String.fromCharCode(...new Uint8Array(await response.arrayBuffer())))`,
+  );
+}
+
+/**
+ * Whether the turn has called a tool already. Not `afterTool`: a background render can finish
+ * right after the call, and the project layer then tells the agent so in a project update, which
+ * is a user message after the tool's result.
+ */
+function calledTool(request: FakeRequest): boolean {
+  const start = request.messages.findLastIndex(
+    (message) => message.role === "user" && message.text.startsWith("cs-turn:"),
+  );
+  return request.messages.slice(start + 1).some((message) => message.role === "tool");
+}
+
+/** The tool result of a turn's last request. */
+function toolResult(requests: FakeRequest[]): string {
+  return requests.at(-1)?.messages.findLast((message) => message.role === "tool")?.text ?? "";
+}
+
+/** The project's render records, as the state lists them. */
+async function renders(page: Page, project: ListedProject): Promise<WireRecord[]> {
+  const state = await stateOf(page, project);
+  return state.components.proj.records.filter((record) => record.operation === "blender.render");
+}
+
+/** A script whose turns call one tool each: `status`, `frame` (one png), `animation` (an mp4). */
+const script: FakeScript = (request): FakeReply => {
+  if (isTitleRequest(request)) return { text: "Blender chat" };
+  const turn = turnOf(request);
+  if (turn !== "status" && turn !== "frame" && turn !== "animation") return { text: "plain reply" };
+  if (calledTool(request)) return { text: `called the tool (${turn})` };
+  if (turn === "status")
+    return { toolCalls: [{ name: STATUS_TOOL, arguments: { reason: "check the worker" } }] };
+  return {
+    toolCalls: [
+      {
+        name: RENDER_TOOL,
+        arguments: { ...(turn === "frame" ? ONE_FRAME : ANIMATION), reason: `render the ${turn}` },
+      },
+    ],
+  };
+};
+
+test("an agent's Blender render waits for the user by default, runs on the worker in the background, and runs at once when the project allows it", async () => {
+  const worker = await FakeWorker.start();
+  /** What the worker was asked to render, kept because a finished job is deleted there. */
+  const asked: Array<{
+    script: string | null;
+    settings: Record<string, unknown>;
+    files: string[];
+  }> = [];
+  worker.makeOutputs = (job) => {
+    asked.push({ script: job.script, settings: job.settings, files: job.files });
+    return job.settings["output"] === "png"
+      ? [{ name: "frame_0001.png", bytes: solidPng(128, 96, [40, 90, 200]) }]
+      : [{ name: "output.mp4", bytes: Buffer.from("not a real video") }];
+  };
+  try {
+    await withChat(
+      script,
+      async ({ llm, session, page }) => {
+        const project = await createProject(page);
+        const chat = visibleChat(page);
+
+        // The views are told that an agent's render depends on the state.
+        const operations = await page.evaluate<Array<{ name: string; agent: string }>>(
+          `fetch("/api/cs/operations").then((response) => response.json())`,
+        );
+        expect(operations).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ name: "blender.render", agent: "by_state" }),
+            expect.objectContaining({ name: "blender.settings", agent: "none" }),
+          ]),
+        );
+        expect((await stateOf(page, project)).components.blender.settings).toEqual({
+          agent_run: false,
+        });
+
+        // The status read answers at once and says what the agent may do.
+        await send(page, "cs-turn:status is the render worker there?");
+        await seeText(chat, "called the tool (status)");
+        await waitIdle(page);
+        const [offered] = agentRequests(llm, "status");
+        expect(offered?.tools).toEqual(expect.arrayContaining(BLENDER_TOOLS));
+        expect(offered?.tools).not.toContain("cs_blender_settings");
+        const status = toolResult(agentRequests(llm, "status"));
+        expect(status).toContain("5.3.0");
+        expect(status).toMatch(/"reachable":\s*true/);
+        expect(status).toMatch(/"agent_run":\s*false/);
+        // The worker is named by nothing an agent could use to reach it: no address, no port.
+        expect(status).not.toContain(worker.url);
+        expect(status).not.toContain(new URL(worker.url).port);
+
+        // By default the agent's render is a proposal: the worker hears nothing of it.
+        await send(page, "cs-turn:frame render one frame");
+        await seeText(chat, "called the tool (frame)");
+        await waitIdle(page);
+        expect(toolResult(agentRequests(llm, "frame"))).toMatch(
+          /^proposed \S+: the call of cs_blender_render waits/,
+        );
+        const [proposal] = Object.values((await stateOf(page, project)).components.proj.proposals);
+        expect(proposal).toMatchObject({ operation: "blender.render", status: "pending" });
+        if (proposal === undefined) throw new Error("No proposal is listed.");
+        expect(await renders(page, project)).toEqual([]);
+        expect(worker.calls("POST", /\/jobs$/)).toEqual([]);
+
+        // The user accepts: the answer comes at once, and the render goes on in the background.
+        const decided = await postJson<{ proposal: { status: string }; record: WireRecord }>(
+          page,
+          "/api/cs/proposal/decide",
+          { project: project.id, proposal: proposal.id, decision: "accept", surface: "view" },
+        );
+        expect(decided.status).toBe(200);
+        expect(decided.body.record).toMatchObject({ operation: "blender.render", actor: "user" });
+        await expect
+          .poll(async () => (await renders(page, project)).map((record) => record.status), {
+            timeout: TURN_TIMEOUT_MS,
+          })
+          .toEqual(["done"]);
+
+        // One frame, one image waiting for review; the report says what was rendered.
+        const [first] = await renders(page, project);
+        if (first === undefined) throw new Error("The render is not in the state.");
+        expect(first.outputs).toHaveLength(1);
+        expect(first.report).toMatchObject({
+          settings: { width: 128, height: 96, output: "png" },
+          frames: { start: 1, end: 1 },
+          blender: "5.3.0",
+        });
+        const library = (await stateOf(page, project)).components.asset.items;
+        const [frame] = first.outputs;
+        if (frame === undefined) throw new Error("The render has no output.");
+        expect(library[frame]).toMatchObject({ origin: "output", review: "pending" });
+        expect((await headOf(page, frame)).slice(1, 4)).toBe("PNG");
+        // The worker got the agent's script after our header and the call's settings, and its
+        // job was deleted once the output was here.
+        expect(worker.calls("POST", /\/jobs$/)).toHaveLength(1);
+        expect(asked).toHaveLength(1);
+        expect(asked[0]).toMatchObject({
+          settings: { width: 128, height: 96, output: "png", frameStart: 1, frameEnd: 1 },
+          files: [],
+        });
+        const sent = asked[0]?.script ?? "";
+        expect(sent).toContain("CS_FILES");
+        expect(sent.endsWith(SCRIPT)).toBe(true);
+        expect(worker.deleted).toEqual([first.report?.job]);
+        expect(worker.jobs.size).toBe(0);
+
+        // The user lets agents render in this project.
+        const allowed = await postJson<WireRecord>(page, "/api/cs/operation", {
+          project: project.id,
+          operation: "blender.settings",
+          params: { agent_run: true },
+          surface: "view",
+        });
+        expect(allowed).toMatchObject({ status: 200, body: { status: "done", actor: "user" } });
+
+        // Now the agent's render runs: no new proposal, and a video comes back. Odd sides of
+        // a video are rounded down to even.
+        await send(page, "cs-turn:animation render the animation");
+        await seeText(chat, "called the tool (animation)");
+        await waitIdle(page);
+        const ran = toolResult(agentRequests(llm, "animation"));
+        expect(ran).toMatch(/pending/);
+        expect(ran).not.toMatch(/^proposed /);
+        await expect
+          .poll(async () => (await renders(page, project)).map((record) => record.status), {
+            timeout: TURN_TIMEOUT_MS,
+          })
+          .toEqual(["done", "done"]);
+        const second = (await renders(page, project)).find((record) => record.id !== first.id);
+        expect(second).toMatchObject({
+          actor: "agent",
+          report: { settings: { width: 160, height: 90, output: "mp4" } },
+        });
+        expect(second?.outputs).toHaveLength(1);
+        expect(
+          Object.values((await stateOf(page, project)).components.proj.proposals),
+        ).toHaveLength(1);
+        expect(worker.jobs.size).toBe(0);
+        expect(worker.deleted).toHaveLength(2);
+
+        expect(llm.requests.map((request) => request.state)).not.toContain("failed");
+        expect(session.issues).toEqual([]);
+      },
+      { launch: { env: { CS_BLENDER_URL: worker.url } } },
+    );
+  } finally {
+    await worker.close();
+  }
+});
+
+test.skipIf(REAL_WORKER === "")(
+  "a real render worker renders the agent's frame and animation into assets",
+  async () => {
+    await withChat(
+      script,
+      async ({ llm, session, page }) => {
+        const project = await createProject(page);
+        const chat = visibleChat(page);
+        const allowed = await postJson<WireRecord>(page, "/api/cs/operation", {
+          project: project.id,
+          operation: "blender.settings",
+          params: { agent_run: true },
+          surface: "view",
+        });
+        expect(allowed.status).toBe(200);
+
+        await send(page, "cs-turn:status is the render worker there?");
+        await seeText(chat, "called the tool (status)");
+        await waitIdle(page);
+        expect(toolResult(agentRequests(llm, "status"))).toMatch(/"reachable":\s*true/);
+
+        for (const turn of ["frame", "animation"]) {
+          await send(page, `cs-turn:${turn} render it`);
+          await seeText(chat, `called the tool (${turn})`);
+          await waitIdle(page);
+        }
+        await expect
+          .poll(async () => (await renders(page, project)).map((record) => record.status), {
+            timeout: REAL_RENDER_TIMEOUT_MS,
+            interval: 1000,
+          })
+          .toEqual(["done", "done"]);
+
+        const [frame, animation] = await renders(page, project);
+        if (frame === undefined || animation === undefined) throw new Error("No renders.");
+        expect(frame.report).toMatchObject({
+          settings: { width: 128, height: 96, output: "png" },
+          frames: { start: 1, end: 1 },
+        });
+        expect(animation.report).toMatchObject({
+          settings: { width: 160, height: 90, output: "mp4" },
+          frames: { start: 1, end: 8 },
+        });
+        const [image] = frame.outputs;
+        const [video] = animation.outputs;
+        if (image === undefined || video === undefined) throw new Error("No outputs.");
+        expect((await headOf(page, image)).slice(1, 4)).toBe("PNG");
+        expect((await headOf(page, video)).slice(4, 8)).toBe("ftyp");
+        const library = (await stateOf(page, project)).components.asset.items;
+        expect(library[image]).toMatchObject({ origin: "output", review: "pending" });
+        expect(library[video]).toMatchObject({ origin: "output", review: "pending" });
+
+        expect(session.issues).toEqual([]);
+      },
+      { launch: { env: { CS_BLENDER_URL: REAL_WORKER } } },
+    );
+  },
+  REAL_RENDER_TIMEOUT_MS + 120_000,
+);

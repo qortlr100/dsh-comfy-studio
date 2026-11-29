@@ -4,7 +4,8 @@ import { skillOf, SKILL_SOURCE } from "./index.ts";
 import { DESCRIPTION_CHARS, PROCEDURES, procedureText } from "./skills.ts";
 
 /** The components whose tools a procedure may name. */
-const TOOL_NAME = /^cs_(?:proj|asset|workflow|gen|char|doc|preset|sched|media)_[a-z]+(?:_[a-z]+)*$/;
+const TOOL_NAME =
+  /^cs_(?:proj|asset|workflow|gen|char|doc|preset|sched|media|blender)_[a-z]+(?:_[a-z]+)*$/;
 
 /**
  * Tools of dsh and of the old app that our agent does not have; a procedure must not send it to them. (`web_search` is

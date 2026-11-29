@@ -113,6 +113,9 @@ export const SCHED_TOOLS = [
 export const MEDIA_TOOLS = ["cs_media_inspect", "cs_media_view"];
 export const MEDIA_TRANSCRIBE_TOOL = "cs_media_transcribe";
 
+/** The Blender tools; they exist only with a configured render worker. */
+export const BLENDER_TOOLS = ["cs_blender_render", "cs_blender_status"];
+
 /** Every tool of ours that reaches an agent with the bundle alone (no generation provider). */
 export const BUNDLE_TOOLS = [
   ...PROJECT_TOOLS,
