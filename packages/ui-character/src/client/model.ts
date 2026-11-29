@@ -291,6 +291,37 @@ export function addPending(
   };
 }
 
+/** What `stateKnows` reads of the project state. */
+export interface KnownRecords {
+  readonly head: string;
+  readonly tip: string;
+  readonly components: { readonly proj: { readonly records: readonly { readonly id: string }[] } };
+}
+
+/**
+ * Whether the project state has caught up with a record: the record is one of its records, or
+ * its current position or the end of its history line is that record. A state that knows the
+ * record and shows something older has moved back (undo): it is not a state lagging behind.
+ * @param state - the project state; null before the first read.
+ * @param record - a record a call of ours wrote.
+ * @returns whether the state knows the record.
+ */
+export function stateKnows(state: KnownRecords | null, record: string): boolean {
+  if (state === null) return false;
+  if (state.head === record || state.tip === record) return true;
+  return state.components.proj.records.some((each) => each.id === record);
+}
+
+/**
+ * @param item - the character now.
+ * @param pending - a draft's own save.
+ * @returns whether the character holds every value the save sent: the save has arrived.
+ */
+export function pendingShown(item: CharacterItem, pending: PendingSave): boolean {
+  const expected = applyChanges(draftOf(item), pending.sent);
+  return Object.keys(changesOf(item, expected)).length === 0;
+}
+
 /**
  * The fields someone else changed under a draft: where the character differs from the draft's
  * base, leaving out the fields of the draft's own save that have not arrived yet.

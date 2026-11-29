@@ -105,7 +105,9 @@ describe("profile and portrait", () => {
   it("saveProfile sends one char.update with the changes only", async () => {
     const { shell, runs } = fakeShell();
     const { saveProfile } = createCharacterActions(shell);
-    await expect(saveProfile("c1", "Ann", { notes: "x", prompt_tags: ["a"] })).resolves.toBe(true);
+    await expect(saveProfile("c1", "Ann", { notes: "x", prompt_tags: ["a"] })).resolves.toEqual(
+      expect.any(String),
+    );
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({
       operation: "char.update",
@@ -214,7 +216,7 @@ describe("failures", () => {
     const { shell, failures } = fakeShell({ failRun: () => new Error("refused") });
     const actions = createCharacterActions(shell);
     await expect(actions.create("Ann", "")).resolves.toBeNull();
-    await expect(actions.saveProfile("c1", "Ann", { notes: "x" })).resolves.toBe(false);
+    await expect(actions.saveProfile("c1", "Ann", { notes: "x" })).resolves.toBeNull();
     expect(failures).toHaveLength(2);
   });
 

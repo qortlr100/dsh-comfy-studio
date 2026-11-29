@@ -2,6 +2,7 @@ import type { ProjectAsset, WireState } from "@cs/api/wire";
 import type { CharSlice, CharacterItem } from "@cs/character/types";
 import type { AssetId, ProjectId, Proposal, RecordId } from "@cs/project/types";
 import { describe, expect, it } from "vitest";
+import type { KnownRecords } from "./model.ts";
 import {
   addPending,
   applyChanges,
@@ -10,6 +11,8 @@ import {
   NOTE_FIELD,
   noteFieldAfter,
   noteToSend,
+  pendingShown,
+  stateKnows,
   unseenRoles,
   assetViews,
   changesOf,
@@ -277,6 +280,44 @@ describe("own saves and changes from outside", () => {
     expect(foreignFields(base, { ...before, notes: "x" }, pending)).toEqual(["notes"]);
     expect(foreignFields(base, { ...before, summary: "other" }, pending)).toEqual(["summary"]);
     expect(foreignFields(before, { ...before, notes: "x" }, null)).toEqual(["notes"]);
+  });
+});
+
+/** A state whose history line is `records`, standing at `head`, ending at `tip`. */
+function lineState(records: string[], head: string, tip: string): KnownRecords {
+  return { head, tip, components: { proj: { records: records.map((id) => ({ id })) } } };
+}
+
+describe("pendingShown and stateKnows", () => {
+  it("says a save has arrived when the character holds every value it sent", () => {
+    const before = character("c1", "Ann", { summary: "old", notes: "n" });
+    const pending = addPending(before, null, { summary: "new" });
+    expect(pendingShown(before, pending)).toBe(false);
+    expect(pendingShown(character("c1", "Ann", { summary: "new", notes: "n" }), pending)).toBe(
+      true,
+    );
+    // Another field moving does not hide the arrival.
+    expect(pendingShown(character("c1", "Ann", { summary: "new", notes: "theirs" }), pending)).toBe(
+      true,
+    );
+  });
+
+  it("sees an undo after an arrived save as a change of the character", () => {
+    const before = character("c1", "Ann", { summary: "old" });
+    const sent = { summary: "new" };
+    const base = baseAfterSave(before, sent);
+    // While the save is pending, the character still holding the old value is not a change.
+    expect(foreignFields(base, before, addPending(before, null, sent))).toEqual([]);
+    // Once it arrived the pending save is dropped: the old value coming back is a change.
+    expect(foreignFields(base, before, null)).toEqual(["summary"]);
+  });
+
+  it("knows a record among the state's records, at its position or at the end of its line", () => {
+    expect(stateKnows(null, "r5")).toBe(false);
+    expect(stateKnows(lineState(["r1"], "r1", "r1"), "r5")).toBe(false);
+    expect(stateKnows(lineState(["r1", "r5"], "r5", "r5"), "r5")).toBe(true);
+    // Undone: the position is before the record, the line still ends at it.
+    expect(stateKnows(lineState(["r1"], "r1", "r5"), "r5")).toBe(true);
   });
 });
 

@@ -109,6 +109,7 @@ export function createDocActions(shell: DocShell): DocActions {
       // A changed text reports its new blob; a rename reports none.
       const content: unknown = record.report?.["content"];
       return {
+        record: record.id,
         content: change.content !== undefined && typeof content === "string" ? content : null,
         updatedAt: record.created_at,
       };

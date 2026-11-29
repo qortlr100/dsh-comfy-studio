@@ -25,6 +25,8 @@ export interface DetailPaneProps {
   choices: readonly MediaPickerItem[];
   /** An agent's proposal for this character waits for the user. */
   proposal: boolean;
+  /** Whether the project state has caught up with a record a call of ours wrote. */
+  knows: (record: string) => boolean;
   actions: CharacterActions;
   /** Back to the list; the button shows only where the view is too narrow for both columns. */
   onBack: () => void;
@@ -42,6 +44,7 @@ export function DetailPane({
   views,
   choices,
   proposal,
+  knows,
   actions,
   onBack,
 }: DetailPaneProps) {
@@ -90,7 +93,7 @@ export function DetailPane({
           <p className={styles.muted}>{strings.detail.copiedFrom}</p>
         )}
         <PortraitBlock item={item} portrait={portrait} choices={choices} actions={actions} />
-        <ProfileForm item={item} slice={slice} actions={actions} />
+        <ProfileForm item={item} slice={slice} knows={knows} actions={actions} />
         <ReferencesBlock
           item={item}
           slice={slice}

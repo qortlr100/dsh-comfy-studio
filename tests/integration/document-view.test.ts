@@ -94,6 +94,14 @@ test("the document view: make, edit, save, versions, outside changes, link, impo
       expect(await blobText(page, afterFirst.content ?? "")).toBe("first");
       await expect.poll(() => save.isDisabled(), step).toBe(true);
 
+      // Undo from the frame takes the save back: the pane shows the document as the state has
+      // it again (the empty text), not the text it saved. Redo brings the save back.
+      await page.locator("[data-cs-undo]").click();
+      await expect.poll(() => body.inputValue(), step).toBe("");
+      expect(await save.isDisabled()).toBe(true);
+      await page.locator("[data-cs-redo]").click();
+      await expect.poll(() => body.inputValue(), step).toBe("first");
+
       // A second save keeps what it replaced as a version.
       await body.fill("second");
       await save.click();

@@ -122,7 +122,12 @@ export function TextDetail({
       if (sent.text !== undefined && saved.content !== null) {
         setLoaded({ content: saved.content, text: sent.text });
       }
-      onSaved({ name: sent.name ?? null, content: saved.content, updatedAt: saved.updatedAt });
+      onSaved({
+        record: saved.record,
+        name: sent.name ?? null,
+        content: saved.content,
+        updatedAt: saved.updatedAt,
+      });
       // What was typed meanwhile stays, and begins from the saved document.
       onDraft((current) => absorbSaved(current, sent, saved));
     };

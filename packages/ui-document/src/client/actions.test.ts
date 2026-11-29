@@ -178,11 +178,13 @@ describe("createDocActions", () => {
     const fake = fakeShell({ report: { content: "blob-new", name: "Plan" } });
     const actions = createDocActions(fake.shell);
     expect(await actions.save(doc, { content: "hello" })).toEqual({
+      record: "rec-1",
       content: "blob-new",
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
     // A rename changes no text: it names no blob.
     expect(await actions.save(doc, { name: "Only" })).toEqual({
+      record: "rec-1",
       content: null,
       updatedAt: "2026-01-01T00:00:00.000Z",
     });

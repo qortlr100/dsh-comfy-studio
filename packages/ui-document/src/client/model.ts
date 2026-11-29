@@ -222,6 +222,41 @@ export function isDraftStale(draft: Draft, doc: DocEntry): boolean {
   return doc.updatedAt === draft.baseUpdatedAt && doc.content !== draft.baseContent;
 }
 
+/** What `stateKnows` reads of the project state. */
+export interface KnownRecords {
+  readonly head: string;
+  readonly tip: string;
+  readonly components: { readonly proj: { readonly records: readonly { readonly id: string }[] } };
+}
+
+/**
+ * Whether the project state has caught up with a record: the record is one of its records, or
+ * its current position or the end of its history line is that record. A state that knows the
+ * record and shows something older has moved back (undo): it is not a state lagging behind.
+ * @param state - the project state; null before the first read.
+ * @param record - a record a call of ours wrote.
+ * @returns whether the state knows the record.
+ */
+export function stateKnows(state: KnownRecords | null, record: string): boolean {
+  if (state === null) return false;
+  if (state.head === record || state.tip === record) return true;
+  return state.components.proj.records.some((each) => each.id === record);
+}
+
+/**
+ * Drop the saves the state has caught up with: from then on the state is the truth again.
+ * @param saves - our last save of each document.
+ * @param state - the project state.
+ * @returns the saves the state does not know yet; `saves` itself when none was dropped.
+ */
+export function pendingSaves(
+  saves: Readonly<Record<string, AheadSave>>,
+  state: KnownRecords | null,
+): Readonly<Record<string, AheadSave>> {
+  const kept = Object.entries(saves).filter(([, save]) => !stateKnows(state, save.record));
+  return kept.length === Object.keys(saves).length ? saves : Object.fromEntries(kept);
+}
+
 /**
  * Move a draft that began from a document older than our own last save onto that save. A draft
  * can begin that way when a key lands in the frame the save's answer arrives in: the input

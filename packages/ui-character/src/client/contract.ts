@@ -91,13 +91,13 @@ export interface ForeignCharacter {
 export interface CharacterActions {
   /** `char.create`; resolves with the new character's id, or null on failure. */
   create(this: void, name: string, summary: string): Promise<string | null>;
-  /** `char.update` with the changed fields only. */
+  /** `char.update` with the changed fields only. Resolves with the record it wrote; null when it failed. */
   saveProfile(
     this: void,
     character: string,
     name: string,
     changes: ProfileChanges,
-  ): Promise<boolean>;
+  ): Promise<string | null>;
   /** `char.update` with the `portrait` input. */
   setPortrait(this: void, character: string, name: string, asset: string): Promise<boolean>;
   /** `char.update` with `clear_portrait`. */

@@ -5,7 +5,7 @@
 import type { InjectFace, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import { EmptyState, Spinner, cx } from "@cs/ui-kit";
 import type {} from "@cs/ui-shell/center-view";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import styles from "./CharacterView.module.css";
 import { CopyDialog } from "./CopyDialog.tsx";
@@ -19,6 +19,7 @@ import {
   charSliceOf,
   pickerItems,
   proposedCharacters,
+  stateKnows,
 } from "./model.ts";
 import { strings } from "./strings.ts";
 
@@ -44,6 +45,7 @@ function CharacterBody({ projectId, actions, useProject }: CharacterViewProps) {
   const slice = useMemo(() => charSliceOf(state), [state]);
   const views = useMemo(() => assetViews(state), [state]);
   const choices = useMemo(() => pickerItems(state, views), [state, views]);
+  const knows = useCallback((record: string) => stateKnows(state, record), [state]);
   const proposed = useMemo(
     () => (state === null || slice === null ? new Set<string>() : proposedCharacters(state, slice)),
     [state, slice],
@@ -113,6 +115,7 @@ function CharacterBody({ projectId, actions, useProject }: CharacterViewProps) {
               views={views}
               choices={choices}
               proposal={proposed.has(selected.id)}
+              knows={knows}
               actions={actions}
               onBack={() => {
                 setSelectedId(null);

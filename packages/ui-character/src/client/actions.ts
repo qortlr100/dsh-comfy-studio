@@ -72,7 +72,7 @@ export function createCharacterActions(shell: CharacterShell): CharacterActions 
       ]),
 
     saveProfile: (character, name, changes) =>
-      done([
+      runAll([
         {
           operation: CHAR_OPERATIONS.update,
           params: { character, changes },

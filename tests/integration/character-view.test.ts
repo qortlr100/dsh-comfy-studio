@@ -141,6 +141,17 @@ test("characters: create, edit the changed fields, portrait, references, outside
       });
       expect(await lastChanges(page, projectId)).toEqual(["appearance", "summary"]);
       expect((await charactersOf(page, projectId))[0]?.appearance).toBe("tall, flour on the apron");
+      // Undo from the frame takes the save back: the form shows the character as the state has
+      // it again, not the values it saved. Redo brings the save back.
+      await expect.poll(() => root.locator("[data-cs-char-save]").isDisabled(), step).toBe(true);
+      await page.locator("[data-cs-undo]").click();
+      await expect.poll(() => field("appearance").inputValue(), step).toBe("");
+      await expect.poll(() => field("summary").inputValue(), step).toBe("a baker");
+      await page.locator("[data-cs-redo]").click();
+      await expect
+        .poll(() => field("appearance").inputValue(), step)
+        .toBe("tall, flour on the apron");
+      await expect.poll(() => field("summary").inputValue(), step).toBe("a baker of the village");
       await expect.poll(() => save.isDisabled(), step).toBe(true);
 
       // Portrait through the media picker; cleared again.

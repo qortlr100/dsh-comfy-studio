@@ -2,6 +2,7 @@
 
 import type { AssetId, RecordId } from "@cs/project/types";
 import type { DocEntry } from "./contract.ts";
+import type { KnownRecords } from "./model.ts";
 import type { DocItem, DocSlice } from "@cs/document/types";
 import { DOC_LIMITS } from "@cs/document/types";
 import { describe, expect, it } from "vitest";
@@ -15,8 +16,10 @@ import {
   isDraftStale,
   filterDocs,
   nameError,
+  pendingSaves,
   rebaseDraft,
   safeHttpUrl,
+  stateKnows,
   textError,
   titleError,
   urlError,
@@ -247,16 +250,16 @@ describe("isDraftStale and docAhead after a save of ours", () => {
   });
 
   it("draws the document as our save left it until the state shows the save", () => {
-    const ahead = { name: "Renamed", content: "blob-saved", updatedAt: "t5" };
+    const ahead = { record: "r5", name: "Renamed", content: "blob-saved", updatedAt: "t5" };
     expect(docAhead(entry(), ahead)).toMatchObject({
       name: "Renamed",
       content: "blob-saved",
       updatedAt: "t5",
     });
     // A rename keeps the blob.
-    expect(docAhead(entry(), { name: "Renamed", content: null, updatedAt: "t5" }).content).toBe(
-      "blob-a",
-    );
+    expect(
+      docAhead(entry(), { record: "r5", name: "Renamed", content: null, updatedAt: "t5" }).content,
+    ).toBe("blob-a");
     // The state has the save, or something newer: the state wins.
     const caught = entry({ content: "blob-saved", updatedAt: "t5" });
     expect(docAhead(caught, ahead)).toBe(caught);
@@ -266,7 +269,7 @@ describe("isDraftStale and docAhead after a save of ours", () => {
   });
 
   it("moves a draft begun from before our save onto the save", () => {
-    const ahead = { name: null, content: "blob-saved", updatedAt: "t5" };
+    const ahead = { record: "r5", name: null, content: "blob-saved", updatedAt: "t5" };
     // The input handler still held the document before the save.
     const late = editDraft(null, entry(), { text: "saved text and more" }, "old text");
     expect(rebaseDraft(late, ahead)).toMatchObject({
@@ -275,7 +278,9 @@ describe("isDraftStale and docAhead after a save of ours", () => {
       baseUpdatedAt: "t5",
     });
     // A rename keeps the draft's blob.
-    expect(rebaseDraft(late, { name: "N", content: null, updatedAt: "t5" })).toMatchObject({
+    expect(
+      rebaseDraft(late, { record: "r5", name: "N", content: null, updatedAt: "t5" }),
+    ).toMatchObject({
       baseContent: "blob-a",
       baseUpdatedAt: "t5",
     });
@@ -287,13 +292,46 @@ describe("isDraftStale and docAhead after a save of ours", () => {
   });
 
   it("begins a draft typed right after a save from the saved document", () => {
-    const shown = docAhead(entry(), { name: null, content: "blob-saved", updatedAt: "t5" });
+    const shown = docAhead(entry(), {
+      record: "r5",
+      name: null,
+      content: "blob-saved",
+      updatedAt: "t5",
+    });
     const draft = editDraft(null, shown, { text: "saved text and more" }, "saved text");
     expect(draft).toMatchObject({ baseContent: "blob-saved", baseUpdatedAt: "t5" });
     // Our own save arriving on the stream is not a change under the draft.
     expect(draft && isDraftStale(draft, entry({ content: "blob-saved", updatedAt: "t5" }))).toBe(
       false,
     );
+  });
+});
+
+/** A state whose history line is `records`, standing at `head`, ending at `tip`. */
+function stateWith(records: string[], head: string, tip: string): KnownRecords {
+  return { head, tip, components: { proj: { records: records.map((id) => ({ id })) } } };
+}
+
+describe("stateKnows and pendingSaves", () => {
+  const save = { record: "r5", name: null, content: "blob-saved", updatedAt: "t5" };
+
+  it("knows a record among the state's records, at its position or at the end of its line", () => {
+    expect(stateKnows(null, "r5")).toBe(false);
+    expect(stateKnows(stateWith(["r1"], "r1", "r1"), "r5")).toBe(false);
+    expect(stateKnows(stateWith(["r1", "r5"], "r5", "r5"), "r5")).toBe(true);
+    // Undone: the position is before the record, the line still ends at it.
+    expect(stateKnows(stateWith(["r1"], "r1", "r5"), "r5")).toBe(true);
+  });
+
+  it("keeps a save while the state lags and drops it once the state knows its record", () => {
+    const saves = { d1: save };
+    expect(pendingSaves(saves, stateWith(["r1"], "r1", "r1"))).toBe(saves);
+    expect(pendingSaves(saves, stateWith(["r1", "r5"], "r5", "r5"))).toEqual({});
+    // After an undo the state shows the older document, and it is drawn as it is: the save is
+    // gone, so `docAhead` has nothing to put over it.
+    const undone = pendingSaves(saves, stateWith(["r1"], "r1", "r5"));
+    expect(undone).toEqual({});
+    expect(docAhead(entry(), undone["d1"] ?? null)).toEqual(entry());
   });
 });
 
@@ -314,7 +352,7 @@ describe("absorbLoaded", () => {
 });
 
 describe("absorbSaved", () => {
-  const saved = { content: "blob-new", updatedAt: "t9" };
+  const saved = { record: "r9", content: "blob-new", updatedAt: "t9" };
 
   it("clears what was sent and nothing else is left", () => {
     expect(
@@ -340,7 +378,7 @@ describe("absorbSaved", () => {
     const after = absorbSaved(
       { ...BASE, name: "N", text: "typed" },
       { name: "N" },
-      { content: null, updatedAt: "t9" },
+      { record: "r9", content: null, updatedAt: "t9" },
     );
     expect(after).toEqual({ ...BASE, text: "typed", baseUpdatedAt: "t9" });
   });

@@ -20,6 +20,7 @@ import {
   draftErrors,
   draftOf,
   lengthOf,
+  pendingShown,
   textLimit,
 } from "./model.ts";
 import { strings } from "./strings.ts";
@@ -27,6 +28,8 @@ import { strings } from "./strings.ts";
 export interface ProfileFormProps {
   item: CharacterItem;
   slice: CharSlice;
+  /** Whether the project state has caught up with a record a call of ours wrote. */
+  knows: (record: string) => boolean;
   actions: CharacterActions;
 }
 
@@ -39,6 +42,8 @@ interface Edit {
   draft: ProfileDraft;
   base: CharacterItem;
   pending: PendingSave | null;
+  /** The record of the last pending save, once its answer came; null before, or with none pending. */
+  record: string | null;
 }
 
 /** The long text fields in the order they are drawn, after the name and the summary. */
@@ -56,9 +61,19 @@ const LONG_FIELDS = [
  * @param props - the character, the project's characters (for the name check) and the actions.
  * @returns the section.
  */
-export function ProfileForm({ item, slice, actions }: ProfileFormProps) {
-  const [edit, setEdit] = useState<Edit | null>(null);
+export function ProfileForm({ item, slice, knows, actions }: ProfileFormProps) {
+  const [held, setEdit] = useState<Edit | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // A save of ours is pending only until the state shows it or knows its record. From then on
+  // the character is the truth again: an undo that brings the older values back is a change
+  // of the character, not a state that lags behind the save.
+  const arrived =
+    held !== null &&
+    held.pending !== null &&
+    (pendingShown(item, held.pending) || (held.record !== null && knows(held.record)));
+  const edit = arrived ? { ...held, pending: null, record: null } : held;
+  if (arrived) setEdit(edit);
 
   const changes = edit === null ? {} : changesOf(edit.base, edit.draft);
   const dirty = edit !== null && Object.keys(changes).length > 0;
@@ -79,6 +94,7 @@ export function ProfileForm({ item, slice, actions }: ProfileFormProps) {
       draft: { ...draft, ...patch },
       base: live === null ? item : live.base,
       pending: live === null ? null : live.pending,
+      record: live === null ? null : live.record,
     });
   };
 
@@ -94,18 +110,30 @@ export function ProfileForm({ item, slice, actions }: ProfileFormProps) {
       draft: edit.draft,
       base: baseAfterSave(edit.base, sent),
       pending: addPending(edit.base, edit.pending, sent),
+      // Known when the save answers; until then only the values tell that it arrived.
+      record: null,
     };
     setEdit(applied);
     const run = async (): Promise<void> => {
-      const ok = await actions.saveProfile(item.id, item.name, sent);
+      const record = await actions.saveProfile(item.id, item.name, sent);
       setSaving(false);
-      if (!ok) {
+      if (record === null) {
         setEdit((current) =>
           current !== null && current.base === applied.base
-            ? { draft: current.draft, base: previous.base, pending: previous.pending }
+            ? {
+                draft: current.draft,
+                base: previous.base,
+                pending: previous.pending,
+                record: previous.record,
+              }
             : current,
         );
+        return;
       }
+      // A save still pending is known by its record from now on.
+      setEdit((current) =>
+        current !== null && current.pending !== null ? { ...current, record } : current,
+      );
     };
     void run();
   };
@@ -185,7 +213,12 @@ export function ProfileForm({ item, slice, actions }: ProfileFormProps) {
               variant="outline"
               data-cs-char-conflict-keep=""
               onClick={() => {
-                setEdit({ draft: applyChanges(draftOf(item), changes), base: item, pending: null });
+                setEdit({
+                  draft: applyChanges(draftOf(item), changes),
+                  base: item,
+                  pending: null,
+                  record: null,
+                });
               }}
             >
               {strings.detail.conflictKeep}

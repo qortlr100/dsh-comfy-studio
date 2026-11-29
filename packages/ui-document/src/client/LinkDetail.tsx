@@ -53,7 +53,7 @@ export function LinkDetail({
       const saved = await actions.save(doc, { name: sent });
       setBusy(false);
       if (saved === null) return;
-      onSaved({ name: sent, content: null, updatedAt: saved.updatedAt });
+      onSaved({ record: saved.record, name: sent, content: null, updatedAt: saved.updatedAt });
       onDraft((current) => absorbSaved(current, { name: sent }, saved));
     };
     void run();

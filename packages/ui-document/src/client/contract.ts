@@ -49,6 +49,8 @@ export interface Draft {
 
 /** What a successful save left behind, read from the record the save returned. */
 export interface SaveResult {
+  /** The record the save wrote. */
+  readonly record: string;
   /** The new text blob; null when the save did not change the text (a rename). */
   readonly content: string | null;
   /** The document's new `updated_at`: the record's creation time. */
@@ -60,6 +62,8 @@ export interface SaveResult {
  * a moment after the save answers; until then the view draws the document as the save left it.
  */
 export interface AheadSave {
+  /** The record the save wrote: the state has caught up once it knows this record. */
+  readonly record: string;
   /** The name sent; null when the save did not rename. */
   readonly name: string | null;
   /** The new text blob; null when the save did not change the text. */

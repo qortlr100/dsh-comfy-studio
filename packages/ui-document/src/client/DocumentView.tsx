@@ -16,7 +16,7 @@ import styles from "./DocumentView.module.css";
 import { VIEW_ID } from "./ids.ts";
 import { LinkDetail } from "./LinkDetail.tsx";
 import { ListPane } from "./ListPane.tsx";
-import { docAhead, docSliceOf, docsOf, filterDocs, rebaseDraft } from "./model.ts";
+import { docAhead, docSliceOf, docsOf, filterDocs, pendingSaves, rebaseDraft } from "./model.ts";
 import { strings } from "./strings.ts";
 import { TextDetail } from "./TextDetail.tsx";
 
@@ -47,7 +47,7 @@ function DocumentBody({ projectId, actions, useProject }: DocumentViewProps) {
   // The drafts and our last saves live in one state, so that a change of a draft sees the save
   // that was recorded just before it, whatever the handler that made the change still held.
   const [edits, setEdits] = useState<Edits>(NO_EDITS);
-  const { drafts, saves } = edits;
+  const { drafts } = edits;
   const [dialog, setDialog] = useState<"create" | "link" | null>(null);
   const [importing, setImporting] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -57,6 +57,10 @@ function DocumentBody({ projectId, actions, useProject }: DocumentViewProps) {
   const slice = useMemo(() => docSliceOf(state), [state]);
   const docs = useMemo(() => docsOf(slice), [slice]);
   const visible = useMemo(() => filterDocs(docs, query), [docs, query]);
+  // A save of ours counts only until the state knows its record. After that the state is the
+  // truth again: an undo brings the older document back, and it must be drawn as it is.
+  const saves = pendingSaves(edits.saves, state);
+  if (saves !== edits.saves) setEdits({ ...edits, saves });
   const found = docs.find((doc) => doc.id === selectedId) ?? null;
   const selected = found === null ? null : docAhead(found, saves[found.id] ?? null);
 
