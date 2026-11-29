@@ -11,7 +11,8 @@ import { useState } from "react";
 import { AddReferencesDialog } from "./AddReferencesDialog.tsx";
 import type { AssetView, CharacterActions, ReferenceView } from "./contract.ts";
 import styles from "./Detail.module.css";
-import { roleGroups } from "./model.ts";
+import { NOTE_FIELD, noteFieldAfter, noteToSend, roleGroups } from "./model.ts";
+import type { NoteField } from "./model.ts";
 import { RolesDialog } from "./RolesDialog.tsx";
 import { strings } from "./strings.ts";
 
@@ -27,14 +28,34 @@ export interface ReferencesBlockProps {
 interface NoteInputProps {
   note: string;
   label: string;
-  onCommit: (note: string) => void;
+  /** Send the note; resolves whether it was saved. */
+  onCommit: (note: string) => Promise<boolean>;
 }
 
 /** A one-line note that is sent when the field is left or Enter is pressed, and only when it changed. */
 function NoteInput({ note, label, onCommit }: NoteInputProps) {
-  const [text, setText] = useState(note);
+  // The field stays mounted when the stored note changes: what is typed after a note was sent
+  // (the save arrives a moment later) is not replaced, and the focus stays.
+  const [field, setField] = useState<NoteField>(NOTE_FIELD);
+  const [seen, setSeen] = useState(note);
+  if (seen !== note) {
+    // The stored note moved: our save arriving, or a change made elsewhere.
+    setSeen(note);
+    setField(noteFieldAfter(field, seen, note));
+  }
+  const text = field.draft ?? note;
   const commit = (): void => {
-    if (text.trim() !== note) onCommit(text.trim());
+    const typed = noteToSend(field, note);
+    if (typed === null) return;
+    setField((current) => ({ ...current, sent: typed }));
+    const run = async (): Promise<void> => {
+      const saved = await onCommit(typed);
+      // A refused note may be sent again.
+      if (!saved) {
+        setField((current) => (current.sent === typed ? { ...current, sent: null } : current));
+      }
+    };
+    void run();
   };
   return (
     <Input
@@ -46,7 +67,8 @@ function NoteInput({ note, label, onCommit }: NoteInputProps) {
       aria-label={label}
       data-cs-char-ref-note=""
       onChange={(event) => {
-        setText(event.target.value);
+        const value = event.target.value;
+        setField((current) => ({ ...current, draft: value }));
       }}
       onBlur={commit}
       onKeyDown={(event) => {
@@ -161,12 +183,11 @@ export function ReferencesBlock({ item, slice, views, choices, actions }: Refere
                         }}
                       />
                       <NoteInput
-                        key={reference.note}
                         note={reference.note}
                         label={strings.references.noteLabel(name)}
-                        onCommit={(note) => {
-                          void actions.setReference(item.id, item.name, reference.asset, { note });
-                        }}
+                        onCommit={(note) =>
+                          actions.setReference(item.id, item.name, reference.asset, { note })
+                        }
                       />
                     </div>
                   );

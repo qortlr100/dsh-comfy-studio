@@ -7,6 +7,9 @@ import {
   applyChanges,
   baseAfterSave,
   foreignFields,
+  NOTE_FIELD,
+  noteFieldAfter,
+  noteToSend,
   unseenRoles,
   assetViews,
   changesOf,
@@ -274,6 +277,40 @@ describe("own saves and changes from outside", () => {
     expect(foreignFields(base, { ...before, notes: "x" }, pending)).toEqual(["notes"]);
     expect(foreignFields(base, { ...before, summary: "other" }, pending)).toEqual(["summary"]);
     expect(foreignFields(before, { ...before, notes: "x" }, null)).toEqual(["notes"]);
+  });
+});
+
+describe("the reference note field", () => {
+  it("sends a text that differs from the note last sent, or from the stored note", () => {
+    expect(noteToSend(NOTE_FIELD, "old")).toBeNull();
+    expect(noteToSend({ draft: " old ", sent: null }, "old")).toBeNull();
+    expect(noteToSend({ draft: " new ", sent: null }, "old")).toBe("new");
+    // The stored note lags behind our save: typing the earlier text back is a change.
+    expect(noteToSend({ draft: "old", sent: "new" }, "old")).toBe("old");
+    expect(noteToSend({ draft: "new", sent: "new" }, "old")).toBeNull();
+  });
+
+  it("follows our save when it arrives, keeping what was typed after it was sent", () => {
+    expect(noteFieldAfter({ draft: "new", sent: "new" }, "old", "new")).toEqual(NOTE_FIELD);
+    expect(noteFieldAfter({ draft: "new, more", sent: "new" }, "old", "new")).toEqual({
+      draft: "new, more",
+      sent: null,
+    });
+  });
+
+  it("waits for our save while a state from before it arrives", () => {
+    const field = { draft: "third", sent: "third" };
+    expect(noteFieldAfter(field, "first", "second")).toBe(field);
+    expect(noteFieldAfter(field, "second", "third")).toEqual(NOTE_FIELD);
+  });
+
+  it("follows a change made elsewhere unless something was typed", () => {
+    expect(noteFieldAfter(NOTE_FIELD, "old", "theirs")).toEqual(NOTE_FIELD);
+    expect(noteFieldAfter({ draft: "old", sent: null }, "old", "theirs")).toEqual(NOTE_FIELD);
+    expect(noteFieldAfter({ draft: "mine", sent: null }, "old", "theirs")).toEqual({
+      draft: "mine",
+      sent: null,
+    });
   });
 });
 

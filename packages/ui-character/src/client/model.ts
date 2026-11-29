@@ -310,6 +310,49 @@ export function foreignFields(
   return differs.filter((field) => !(field in pending.sent) || field in movedFromBefore);
 }
 
+/** A note field: what the user typed, and the note that was sent and is not yet seen stored. */
+export interface NoteField {
+  /** What the user typed; null while the field follows the stored note. */
+  readonly draft: string | null;
+  /** The note last sent; null once it is seen stored, or when none was sent. */
+  readonly sent: string | null;
+}
+
+/** A note field nobody has typed in. */
+export const NOTE_FIELD: NoteField = { draft: null, sent: null };
+
+/**
+ * @param field - a note field.
+ * @param stored - the stored note as the field sees it.
+ * @returns the note to send, or null when there is nothing new: the text equals the note last
+ *   sent, or the stored note when none is on its way. The stored note lags behind a save for a
+ *   moment, so comparing with it alone would skip a change made right after another.
+ */
+export function noteToSend(field: NoteField, stored: string): string | null {
+  if (field.draft === null) return null;
+  const typed = field.draft.trim();
+  return typed === (field.sent ?? stored) ? null : typed;
+}
+
+/**
+ * The field after the stored note moved under it. While a note of ours is on its way, the stored
+ * note that arrives is that note or a state from before it: the field waits for ours, then
+ * follows it unless more was typed since. With none on its way the change was made elsewhere: a
+ * field with nothing typed follows it, what was typed stays.
+ * @param field - the field.
+ * @param before - the stored note before it moved.
+ * @param now - the stored note now.
+ * @returns the field after.
+ */
+export function noteFieldAfter(field: NoteField, before: string, now: string): NoteField {
+  const typed = field.draft === null ? null : field.draft.trim();
+  if (field.sent !== null) {
+    if (now !== field.sent) return field;
+    return { draft: typed === now ? null : field.draft, sent: null };
+  }
+  return { draft: typed === before ? null : field.draft, sent: null };
+}
+
 /**
  * @param roles - the project's roles now.
  * @param seen - the keys of the roles a roles editor already knows (it opened with them, or merged them).

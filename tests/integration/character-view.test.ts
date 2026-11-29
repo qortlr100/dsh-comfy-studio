@@ -177,7 +177,26 @@ test("characters: create, edit the changed fields, portrait, references, outside
       ]);
       await root.locator(`[data-cs-char-role="${first?.key}"]`).waitFor(step);
 
-      await root.locator(`[data-cs-char-ref="${red}"] [data-cs-char-ref-note]`).fill("closeup");
+      const redNote = root.locator(`[data-cs-char-ref="${red}"] [data-cs-char-ref-note]`);
+      await redNote.fill("closeup");
+      await page.keyboard.press("Enter");
+      // Typing on right after the note was sent: the save arriving must not replace it, and
+      // the field keeps the focus.
+      await page.keyboard.type(", left");
+      await untilState(
+        page,
+        projectId,
+        (state) => refs(state).find((ref) => ref.asset === red)?.note === "closeup",
+      );
+      await page.waitForTimeout(400);
+      expect(await redNote.inputValue()).toBe("closeup, left");
+      await page.keyboard.press("Enter");
+      await untilState(
+        page,
+        projectId,
+        (state) => refs(state).find((ref) => ref.asset === red)?.note === "closeup, left",
+      );
+      await redNote.fill("closeup");
       await page.keyboard.press("Enter");
       await untilState(
         page,
