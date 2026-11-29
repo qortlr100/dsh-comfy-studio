@@ -150,5 +150,6 @@ export const strings = {
   failures: {
     upload: (name: string, reason: string): string => `‘${name}’ 올리기 실패: ${reason}`,
     uploadUnknown: "알 수 없는 오류",
+    noProject: "열린 프로젝트가 없어 올릴 수 없습니다.",
   },
 } as const;

@@ -204,21 +204,26 @@ function GalleryBody({ projectId, actions, useProject, useLabels, useUploads }: 
   }
 
   if (items.length === 0) {
+    // The first generation of a project runs while the library is still empty: its status and
+    // its stop button show here too.
     return root(
-      <EmptyState
-        title={strings.states.emptyTitle}
-        description={strings.states.emptyDescription}
-        action={
-          <div className={styles.actions}>
-            <Button variant="primary" data-cs-gallery-upload="" onClick={openPicker}>
-              {strings.toolbar.upload}
-            </Button>
-            <Button variant="outline" data-cs-gallery-open-chat="" onClick={actions.showChat}>
-              {strings.states.openChat}
-            </Button>
-          </div>
-        }
-      />,
+      <>
+        {running.length > 0 && <RunningStrip records={running} labels={labels} actions={actions} />}
+        <EmptyState
+          title={strings.states.emptyTitle}
+          description={strings.states.emptyDescription}
+          action={
+            <div className={styles.actions}>
+              <Button variant="primary" data-cs-gallery-upload="" onClick={openPicker}>
+                {strings.toolbar.upload}
+              </Button>
+              <Button variant="outline" data-cs-gallery-open-chat="" onClick={actions.showChat}>
+                {strings.states.openChat}
+              </Button>
+            </div>
+          }
+        />
+      </>,
     );
   }
 

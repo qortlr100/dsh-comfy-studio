@@ -54,8 +54,15 @@ export function createGalleryActions(shell: GalleryShell): GalleryActionKit {
    * @returns whether every call was accepted; a failure was reported to the shell.
    */
   const runAll = async (calls: readonly RunCall[]): Promise<boolean> => {
+    // The view API runs a call on the project that is open when the call starts. A gesture is
+    // about the project it was made in: when the user opens another one between two calls, the
+    // rest is not run there (an asset id is a content hash and can exist in both projects).
+    const project = shell.project.getSnapshot().projectId;
     try {
-      for (const call of calls) await shell.api.run(call);
+      for (const call of calls) {
+        if (shell.project.getSnapshot().projectId !== project) return false;
+        await shell.api.run(call);
+      }
       return true;
     } catch (error) {
       shell.reportFailure(error);
@@ -174,13 +181,24 @@ export function createGalleryActions(shell: GalleryShell): GalleryActionKit {
     progress = next;
     for (const listener of Array.from(listeners)) listener();
   };
-  const queue: { file: File; folder: string | null }[] = [];
+  /** A file waiting to be sent, with the project and session that took it. */
+  interface QueuedUpload {
+    file: File;
+    folder: string | null;
+    project: string;
+    session: string | null;
+  }
+  const queue: QueuedUpload[] = [];
 
-  const send = async (file: File, folder: string | null): Promise<void> => {
+  const send = async ({ file, folder, project, session }: QueuedUpload): Promise<void> => {
     try {
+      // The project is named, so the file goes to the library that took it even when the user
+      // has opened another project (or gone home) while it waited in the queue.
       await shell.api.upload(
         ASSET_ROUTES.upload,
         {
+          project,
+          session: session ?? undefined,
           name: file.name,
           mime: file.type === "" ? "application/octet-stream" : file.type,
           folder: folder ?? undefined,
@@ -201,12 +219,19 @@ export function createGalleryActions(shell: GalleryShell): GalleryActionKit {
       const next = queue.shift();
       if (next === undefined) return;
       publish({ ...progress, active: progress.active + 1 });
-      void send(next.file, next.folder);
+      void send(next);
     }
   }
 
   const upload: GalleryActions["upload"] = (files, folder) => {
-    for (const file of files) queue.push({ file, folder });
+    const { projectId, sessionId } = shell.project.getSnapshot();
+    if (projectId === null) {
+      shell.reportFailure(new Error(strings.failures.noProject));
+      return;
+    }
+    for (const file of files) {
+      queue.push({ file, folder, project: projectId, session: sessionId });
+    }
     pump();
   };
 

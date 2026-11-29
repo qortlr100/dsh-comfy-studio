@@ -199,6 +199,20 @@ describe("createViewApi", () => {
     expect(new Headers(calls[0]?.init?.headers).get("content-type")).toBeNull();
   });
 
+  it("sends an upload that names its project there, whatever is open", async () => {
+    const { api, calls, open } = setup(() => json({ asset: "a1" }));
+    const blob = new Blob(["bytes"], { type: "image/png" });
+    // Another project is open: its session is not borrowed.
+    await api.upload("/api/cs/asset/upload", { project: "p9", name: "a" }, blob);
+    // No project is open: the call still goes out.
+    open({ projectId: null, sessionId: null });
+    await api.upload("/api/cs/asset/upload", { project: "p9", session: "s9", name: "b" }, blob);
+    expect(calls.map((call) => call.url)).toEqual([
+      "/api/cs/asset/upload?project=p9&name=a",
+      "/api/cs/asset/upload?project=p9&session=s9&name=b",
+    ]);
+  });
+
   it("maps a refusal to ApiError with the server's code", async () => {
     const { api } = setup(() => json({ error: "no step to undo", code: "nothing_to_undo" }, 409));
     const error = await api.undo().catch((caught: unknown) => caught);

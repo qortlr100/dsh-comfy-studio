@@ -234,7 +234,11 @@ export function createViewApi(fetchImpl: typeof fetch, open: () => OpenProject):
       return postJson(fetchImpl, path, body);
     },
     async upload(path, query, body) {
-      const { project, session } = target();
+      // A caller that names the project owns the whole target: a queued upload goes to the
+      // project that took the files even after the user opened another one or went home, and it
+      // never borrows the session of whatever project is open now.
+      const named = query["project"] !== undefined;
+      const { project, session } = named ? { project: undefined, session: undefined } : target();
       const full = withQuery(path, {
         ...query,
         project: query["project"] ?? project,

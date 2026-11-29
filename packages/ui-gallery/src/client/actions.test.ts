@@ -33,7 +33,7 @@ function fakeShell(options: { failRun?: (call: RunCall) => unknown } = {}) {
   const uploads: UploadCall[] = [];
   const cancelled: string[] = [];
   const failures: unknown[] = [];
-  const feed: ProjectFeed = {
+  let feed: ProjectFeed = {
     projectId: "p",
     sessionId: null,
     phase: "ready",
@@ -75,7 +75,11 @@ function fakeShell(options: { failRun?: (call: RunCall) => unknown } = {}) {
     },
     showChat,
   };
-  return { shell, runs, uploads, cancelled, failures, showChat };
+  /** Make the shell's feed report another open project (or none). */
+  const open = (projectId: string | null, sessionId: string | null = null): void => {
+    feed = { ...feed, projectId, sessionId };
+  };
+  return { shell, runs, uploads, cancelled, failures, showChat, open };
 }
 
 const emptyRecord: ProjectRecord = {
@@ -287,18 +291,60 @@ describe("upload", () => {
     expect(uploads.map(({ path, query }) => ({ path, query }))).toEqual([
       {
         path: "/api/cs/asset/upload",
-        query: { name: "a.png", mime: "image/png", folder: "f1" },
+        query: { project: "p", name: "a.png", mime: "image/png", folder: "f1" },
       },
       {
         path: "/api/cs/asset/upload",
-        query: { name: "b.bin", mime: "application/octet-stream", folder: "f1" },
+        query: { project: "p", name: "b.bin", mime: "application/octet-stream", folder: "f1" },
       },
       {
         path: "/api/cs/asset/upload",
-        query: { name: "c.png", mime: "image/png", folder: undefined },
+        query: { project: "p", name: "c.png", mime: "image/png", folder: undefined },
       },
     ]);
     expect(uploads[0]?.body).toBeInstanceOf(File);
+  });
+
+  it("sends a queued file to the project and session that took it", async () => {
+    const { shell, uploads, open } = fakeShell();
+    open("p", "s1");
+    const { actions } = createGalleryActions(shell);
+    actions.upload([file("1.png"), file("2.png"), file("3.png"), file("4.png")], null);
+    expect(uploads).toHaveLength(3);
+    // The user opens another project while the fourth file waits.
+    open("q", "s2");
+    uploads[0]?.settle.resolve();
+    await settle();
+    expect(uploads).toHaveLength(4);
+    expect(uploads[3]?.query).toMatchObject({ project: "p", session: "s1", name: "4.png" });
+  });
+
+  it("does not carry a gesture of several calls into another project", async () => {
+    // The first tag call lands, then the user opens another project: the second call would run
+    // there, on whatever asset has the same id.
+    const tags = Array.from({ length: 25 }, (_, at) => `t${String(at)}`);
+    const seen: RunCall[] = [];
+    const { shell, runs, failures, open } = fakeShell({
+      failRun: (call) => {
+        seen.push(call);
+        open("q");
+        return undefined;
+      },
+    });
+    const { actions } = createGalleryActions(shell);
+    await expect(actions.tag(["a"], tags, [])).resolves.toBe(false);
+    expect(runs).toHaveLength(1);
+    expect(seen).toHaveLength(1);
+    expect(failures).toEqual([]);
+  });
+
+  it("refuses an upload when no project is open", () => {
+    const { shell, uploads, failures, open } = fakeShell();
+    open(null);
+    const { actions } = createGalleryActions(shell);
+    actions.upload([file("a.png")], null);
+    expect(uploads).toHaveLength(0);
+    expect(failures).toHaveLength(1);
   });
 
   it("keeps at most three in flight and starts the next as one finishes", async () => {

@@ -85,8 +85,11 @@ export interface ViewApi {
   /** `POST` JSON to a route of a feature component. */
   post(path: string, body: unknown): Promise<unknown>;
   /**
-   * `POST` bytes to a route of a feature component (an upload). `project`, and `session` when
-   * the feed has one, are added to the query unless the caller set them.
+   * `POST` bytes to a route of a feature component (an upload). Without a `project` in the
+   * query, the open project and its session are added. A caller that sets `project` names the
+   * whole target: nothing is added (it gives the `session` too, if any) and the call does not
+   * need that project to be open. A caller that queues uploads sets it, so that a file goes to
+   * the project that took it even after the user opened another one.
    */
   upload(
     path: string,
