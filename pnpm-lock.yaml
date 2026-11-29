@@ -197,6 +197,9 @@ importers:
       '@cs/storage':
         specifier: workspace:*
         version: link:../storage
+      '@cs/ui-gallery':
+        specifier: workspace:*
+        version: link:../ui-gallery
       '@cs/ui-shell':
         specifier: workspace:*
         version: link:../ui-shell
@@ -592,6 +595,42 @@ importers:
         specifier: 24.19.2
         version: 24.19.2
 
+  packages/ui-gallery:
+    devDependencies:
+      '@cs/api':
+        specifier: workspace:*
+        version: link:../api
+      '@cs/asset':
+        specifier: workspace:*
+        version: link:../asset
+      '@cs/project':
+        specifier: workspace:*
+        version: link:../project
+      '@cs/ui-kit':
+        specifier: workspace:*
+        version: link:../ui-kit
+      '@cs/ui-shell':
+        specifier: workspace:*
+        version: link:../ui-shell
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/dsh-client-store':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-renderer':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-slots':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@types/react':
+        specifier: 18.3.32
+        version: 18.3.32
+
   packages/ui-kit:
     devDependencies:
       '@deepseek-ai/dsh-client-ui-primitives':
@@ -636,6 +675,9 @@ importers:
       '@cs/api':
         specifier: workspace:*
         version: link:../api
+      '@cs/project':
+        specifier: workspace:*
+        version: link:../project
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)

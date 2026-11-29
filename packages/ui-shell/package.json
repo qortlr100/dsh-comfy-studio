@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./client": "./lib/client.js",
     "./center-view": "./src/client/center-view.ts",
+    "./service": "./src/client/service.ts",
     "./package.json": "./package.json"
   },
   "dsh": {
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@cs/api": "workspace:*",
+    "@cs/project": "workspace:*",
     "@deepseek-ai/cordis": "4.1.0",
     "@deepseek-ai/dsh-api-session-controller": "0.2.2-rc.5",
     "@deepseek-ai/dsh-api-workspace-controller": "0.2.2-rc.5",
