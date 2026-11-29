@@ -1,0 +1,210 @@
+import { describe, expect, it } from "vitest";
+import { MAX_LINES, MAX_VALUE_CHARS, oneLine, summarize, valueText } from "./summary.ts";
+
+describe("oneLine", () => {
+  it("trims and flattens whitespace", () => {
+    expect(oneLine("  a\n\n b\t c  ")).toBe("a b c");
+  });
+  it("cuts a long text with an ellipsis at the limit", () => {
+    const out = oneLine("가".repeat(300));
+    expect(Array.from(out)).toHaveLength(MAX_VALUE_CHARS);
+    expect(out.endsWith("…")).toBe(true);
+  });
+  it("keeps a text that fits", () => {
+    expect(oneLine("x".repeat(MAX_VALUE_CHARS))).toBe("x".repeat(MAX_VALUE_CHARS));
+  });
+});
+
+describe("valueText", () => {
+  it("shows strings, numbers and booleans", () => {
+    expect(valueText(" hi ")).toBe("hi");
+    expect(valueText(3)).toBe("3");
+    expect(valueText(true)).toBe("예");
+    expect(valueText(false)).toBe("아니오");
+  });
+  it("skips nothing-values", () => {
+    expect(valueText(null)).toBeNull();
+    expect(valueText(undefined)).toBeNull();
+    expect(valueText("   ")).toBeNull();
+    expect(valueText(Number.NaN)).toBeNull();
+    expect(valueText(() => 1)).toBeNull();
+    expect(valueText(Symbol("x"))).toBeNull();
+    expect(valueText(10n)).toBeNull();
+  });
+  it("shows an array as a count with a preview of simple items", () => {
+    expect(valueText([])).toBe("0개");
+    expect(valueText(["a", "b"])).toBe("2개 (a, b)");
+    expect(valueText(["a", "b", "c", "d"])).toBe("4개 (a, b, c…)");
+    expect(valueText([{ x: 1 }, [1]])).toBe("2개");
+    expect(valueText([1, true])).toBe("2개 (1, true)");
+  });
+  it("shows an object as its key count", () => {
+    expect(valueText({ a: 1, b: 2 })).toBe("{키 2개}");
+    expect(valueText({})).toBe("{키 0개}");
+  });
+});
+
+describe("summarize: per operation", () => {
+  it("asset.delete has nothing beyond the inputs", () => {
+    expect(summarize("asset.delete", {})).toEqual([]);
+  });
+  it("asset.folder_delete names the folder", () => {
+    expect(summarize("asset.folder_delete", { folder: "r12" })).toEqual([
+      { label: "폴더", value: "r12" },
+    ]);
+  });
+  it("gen.run shows the workflow, count, label and sizes", () => {
+    const lines = summarize("gen.run", {
+      workflow: "w1",
+      count: 2,
+      label: "fox",
+      values: { "6.text": "a fox", "3.seed": 1 },
+      ops: [{ op: "set" }],
+      media_fields: ["10.image"],
+      target: { provider: "comfy", target: "main" },
+    });
+    expect(lines).toEqual([
+      { label: "워크플로", value: "w1" },
+      { label: "개수", value: "2" },
+      { label: "이름표", value: "fox" },
+      { label: "바꾼 필드", value: "2개" },
+      { label: "그래프 패치", value: "1개" },
+      { label: "미디어 필드", value: "1개" },
+      { label: "실행 위치", value: "comfy / main" },
+    ]);
+  });
+  it("gen.run leaves out what is not there", () => {
+    expect(summarize("gen.run", { workflow: "w1", values: {}, ops: [] })).toEqual([
+      { label: "워크플로", value: "w1" },
+    ]);
+  });
+  it("blender.render shows frames and resolution", () => {
+    const lines = summarize("blender.render", {
+      script: "import bpy\nbpy.ops.mesh.primitive_cube_add()",
+      frame_start: 1,
+      frame_end: 24,
+      width: 1280,
+      height: 720,
+      output: "mp4",
+    });
+    expect(lines).toEqual([
+      { label: "스크립트", value: "import bpy bpy.ops.mesh.primitive_cube_add()" },
+      { label: "프레임", value: "1–24" },
+      { label: "해상도", value: "1280×720" },
+      { label: "출력 형식", value: "mp4" },
+    ]);
+    expect(summarize("blender.render", { frame_start: 5, frame_end: 5 })).toEqual([
+      { label: "프레임", value: "5" },
+    ]);
+  });
+  it("char.create gives one line per profile field, values cut", () => {
+    const lines = summarize("char.create", {
+      name: "Mina",
+      appearance: "x".repeat(500),
+      prompt_tags: ["red hair", "green eyes"],
+      unknown_key: "v",
+    });
+    expect(lines.map((line) => line.label)).toEqual([
+      "이름",
+      "외형",
+      "프롬프트 태그",
+      "unknown_key",
+    ]);
+    expect(Array.from(lines[1]?.value ?? "")).toHaveLength(MAX_VALUE_CHARS);
+    expect(lines[2]?.value).toBe("2개 (red hair, green eyes)");
+  });
+  it("char.update shows the character and the changed fields", () => {
+    const lines = summarize("char.update", {
+      character: "Mina",
+      changes: { personality: "calm", notes: "" },
+      clear_portrait: true,
+      base: { personality: "old" },
+    });
+    expect(lines).toEqual([
+      { label: "캐릭터", value: "Mina" },
+      { label: "성격", value: "calm" },
+      { label: "메모", value: "—" },
+      { label: "대표 이미지", value: "지움" },
+    ]);
+  });
+  it("char.update survives a changes that is not an object", () => {
+    expect(summarize("char.update", { character: "Mina", changes: "oops" })).toEqual([
+      { label: "캐릭터", value: "Mina" },
+    ]);
+  });
+  it("names the target of the delete operations", () => {
+    expect(summarize("doc.delete", { doc: "d1" })).toEqual([{ label: "문서", value: "d1" }]);
+    expect(summarize("workflow.delete", { workflow: "w1" })).toEqual([
+      { label: "워크플로", value: "w1" },
+    ]);
+    expect(summarize("char.remove_reference", { character: "c1" })).toEqual([
+      { label: "캐릭터", value: "c1" },
+    ]);
+    expect(summarize("sched.delete", { schedule: "s1", title: "Nightly" })).toEqual([
+      { label: "예약", value: "Nightly (s1)" },
+    ]);
+    expect(summarize("sched.delete", { schedule: "s1" })).toEqual([{ label: "예약", value: "s1" }]);
+  });
+});
+
+describe("summarize: generic", () => {
+  it("gives one line per key by kind", () => {
+    expect(
+      summarize("doc.create", {
+        name: "  Notes\n  ",
+        pages: 3,
+        draft: false,
+        tags: ["a", "b"],
+        meta: { x: 1 },
+        gone: null,
+        missing: undefined,
+      }),
+    ).toEqual([
+      { label: "name", value: "Notes" },
+      { label: "pages", value: "3" },
+      { label: "draft", value: "아니오" },
+      { label: "tags", value: "2개 (a, b)" },
+      { label: "meta", value: "{키 1개}" },
+    ]);
+  });
+  it("never shows keys that are not params", () => {
+    expect(
+      summarize("x.y", { reason: "r", inputs: ["a"], supersedes: ["b"], based_on: "c", keep: 1 }),
+    ).toEqual([{ label: "keep", value: "1" }]);
+  });
+  it("truncates a long string", () => {
+    const [line] = summarize("x.y", { text: "word ".repeat(100) });
+    expect(Array.from(line?.value ?? "")).toHaveLength(MAX_VALUE_CHARS);
+    expect(line?.value.endsWith("…")).toBe(true);
+  });
+  it("caps the lines and says how many more", () => {
+    const params: Record<string, unknown> = {};
+    for (let i = 0; i < 12; i += 1) params[`k${String(i)}`] = i;
+    const lines = summarize("x.y", params);
+    expect(lines).toHaveLength(MAX_LINES);
+    expect(lines[0]?.label).toBe("k0");
+    expect(lines[MAX_LINES - 2]?.label).toBe(`k${String(MAX_LINES - 2)}`);
+    expect(lines[MAX_LINES - 1]).toEqual({ label: "", value: "… 외 5개" });
+  });
+  it("does not cap exactly eight lines", () => {
+    const params: Record<string, unknown> = {};
+    for (let i = 0; i < MAX_LINES; i += 1) params[`k${String(i)}`] = i;
+    expect(summarize("x.y", params)).toHaveLength(MAX_LINES);
+  });
+  it("does not use a prototype name as an operation", () => {
+    expect(summarize("constructor", { a: 1 })).toEqual([{ label: "a", value: "1" }]);
+    expect(summarize("toString", {})).toEqual([]);
+  });
+  it("never throws on odd values", () => {
+    const hostile = {
+      get boom(): string {
+        throw new Error("boom");
+      },
+    };
+    expect(summarize("x.y", hostile)).toEqual([]);
+    expect(summarize("gen.run", hostile)).toEqual([]);
+    expect(summarize("x.y", { a: [undefined, null, {}], b: Symbol("s"), c: 1n })).toEqual([
+      { label: "a", value: "3개" },
+    ]);
+  });
+});

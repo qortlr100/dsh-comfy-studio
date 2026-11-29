@@ -1,11 +1,11 @@
 // The view API as the screens call it (`ShellService.api`, contract in service.ts) and the reads
-// the project feed makes (state, catalog, operation labels). Every call goes through the `fetch`
+// the project feed makes (state, catalog, operation list). Every call goes through the `fetch`
 // handed in, so tests pass a fake. Routes: docs/ARCHITECTURE.md "화면용 API".
 
 import type { WireCatalogEntry, WireHistory, WireProposalDecision, WireState } from "@cs/api/wire";
 import type { ProjectRecord } from "@cs/project/types";
 import { failureOf, isRecord, malformed } from "./api.ts";
-import type { RunCall, ViewApi } from "./service.ts";
+import type { OperationInfo, RunCall, ViewApi } from "./service.ts";
 import { strings } from "./strings.ts";
 
 /** The open project and the session the calls are made in, as the feed holds them now. */
@@ -20,8 +20,29 @@ export interface FeedReads {
   state(projectId: string): Promise<WireState>;
   /** `GET /api/cs/catalog`. */
   catalog(): Promise<WireCatalogEntry[]>;
-  /** `GET /api/cs/operations`, as operation name → label for the operations that have one. */
-  operationLabels(): Promise<Record<string, string>>;
+  /**
+   * `GET /api/cs/operations`, as the list of operations in the server's order. An entry without a
+   * string name or with an unknown `agent` value is left out.
+   */
+  operations(): Promise<OperationInfo[]>;
+}
+
+const AGENT_CALLS: readonly OperationInfo["agent"][] = ["run", "propose", "none", "by_state"];
+
+function isAgentCall(value: unknown): value is OperationInfo["agent"] {
+  return AGENT_CALLS.some((call) => call === value);
+}
+
+/**
+ * @param entries - the operation list.
+ * @returns operation name → label, for the operations that have one.
+ */
+export function labelsOf(entries: readonly OperationInfo[]): Record<string, string> {
+  const labels: Record<string, string> = {};
+  for (const entry of entries) {
+    if (entry.label !== null) labels[entry.name] = entry.label;
+  }
+  return labels;
 }
 
 function isProjectRecord(value: unknown): value is ProjectRecord {
@@ -128,17 +149,19 @@ export function createFeedReads(fetchImpl: typeof fetch): FeedReads {
       if (!isCatalog(answer)) throw malformed("/api/cs/catalog");
       return answer;
     },
-    async operationLabels() {
+    async operations() {
       const answer = await send(fetchImpl, "/api/cs/operations");
       if (!Array.isArray(answer)) throw malformed("/api/cs/operations");
-      const labels: Record<string, string> = {};
+      const operations: OperationInfo[] = [];
       for (const entry of answer) {
         if (!isRecord(entry)) continue;
         const name = entry["name"];
         const label = entry["label"];
-        if (typeof name === "string" && typeof label === "string") labels[name] = label;
+        const agent = entry["agent"];
+        if (typeof name !== "string" || !isAgentCall(agent)) continue;
+        operations.push({ name, label: typeof label === "string" ? label : null, agent });
       }
-      return labels;
+      return operations;
     },
   };
 }

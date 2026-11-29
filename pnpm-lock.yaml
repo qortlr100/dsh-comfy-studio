@@ -197,6 +197,9 @@ importers:
       '@cs/storage':
         specifier: workspace:*
         version: link:../storage
+      '@cs/ui-chat-cards':
+        specifier: workspace:*
+        version: link:../ui-chat-cards
       '@cs/ui-gallery':
         specifier: workspace:*
         version: link:../ui-gallery
@@ -594,6 +597,51 @@ importers:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+
+  packages/ui-chat-cards:
+    devDependencies:
+      '@cs/api':
+        specifier: workspace:*
+        version: link:../api
+      '@cs/asset':
+        specifier: workspace:*
+        version: link:../asset
+      '@cs/project':
+        specifier: workspace:*
+        version: link:../project
+      '@cs/ui-kit':
+        specifier: workspace:*
+        version: link:../ui-kit
+      '@cs/ui-shell':
+        specifier: workspace:*
+        version: link:../ui-shell
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/dsh-client-store':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-chat':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-conversation':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-renderer':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-slots':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-tool':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@types/react':
+        specifier: 18.3.32
+        version: 18.3.32
 
   packages/ui-gallery:
     devDependencies:

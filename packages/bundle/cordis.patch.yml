@@ -8,6 +8,11 @@
     - id: cs-ui-gallery
       name: "@cs/ui-gallery"
 
+    # The cards in the chat: the results of our operation tools and the agent's proposals.
+    # Waits for `csShell` like the views; registers in dsh's chat slots, not in the frame.
+    - id: cs-ui-chat-cards
+      name: "@cs/ui-chat-cards"
+
     # The project layer. New project folders go to CS_PROJECTS_FOLDER (an absolute path) when it
     # is set and not empty, else to comfy-studio-projects in the home directory.
     - id: cs-project

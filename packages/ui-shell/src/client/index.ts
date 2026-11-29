@@ -88,6 +88,7 @@ export function apply(ctx: Context): void {
     project: feed.project,
     catalog: feed.catalog,
     operationLabels: feed.operationLabels,
+    operations: feed.operations,
     api,
     refresh: feed.refresh,
     reportFailure: actions.reportFailure,

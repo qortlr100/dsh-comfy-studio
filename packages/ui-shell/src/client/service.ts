@@ -98,6 +98,19 @@ export interface ViewApi {
   ): Promise<unknown>;
 }
 
+/** One registered operation, as much as a view needs to name it and to know how an agent calls it. */
+export interface OperationInfo {
+  /** The operation name, such as `asset.delete`. Its agent tool is `cs_asset_delete`. */
+  readonly name: string;
+  /** The Korean label; null when the operation declares none. */
+  readonly label: string | null;
+  /**
+   * What an agent's call does: `run`, `propose` (a proposal the user decides), `none` (no agent
+   * tool), or `by_state` (runs or proposes by the project's settings).
+   */
+  readonly agent: "run" | "propose" | "none" | "by_state";
+}
+
 /** The service: `ctx.csShell`. */
 export interface ShellService {
   /** The open project's live state. */
@@ -109,6 +122,11 @@ export interface ShellService {
    * (`GET /api/cs/operations`). Empty before the first read; re-read with the catalog.
    */
   readonly operationLabels: Observable<Readonly<Record<string, string>>>;
+  /**
+   * Every registered operation (`GET /api/cs/operations`), in the order the server lists them.
+   * Empty before the first read; read and re-read together with `operationLabels`.
+   */
+  readonly operations: Observable<readonly OperationInfo[]>;
   readonly api: ViewApi;
   /** Re-read the open project's state now, for a change no stream event reports. */
   refresh(this: void): void;

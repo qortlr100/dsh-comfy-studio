@@ -1,5 +1,5 @@
 // The one copy of the open project's state that every screen reads (`ShellService.project`),
-// with the generation catalog and the operation labels. The feed follows the shell's open
+// with the generation catalog and the operation list (and its labels). The feed follows the shell's open
 // project: it reads the project's state whole, opens the project's event stream, and reads again
 // a moment after the stream reports a change. Rules: docs/archive/PLAN_3-2.md "계약 ①" "규칙".
 // No `ctx`, `fetch` or `EventSource` here: the reads and the stream are handed in.
@@ -11,8 +11,9 @@ import type { OpenEvents, StreamEvent } from "./event-stream.ts";
 import type { HostSource } from "./host.ts";
 import { sessionOfProject } from "./navigation.ts";
 import type { WorkspaceRow } from "./navigation.ts";
-import type { Observable, ProjectFeed } from "./service.ts";
+import type { Observable, OperationInfo, ProjectFeed } from "./service.ts";
 import { strings } from "./strings.ts";
+import { labelsOf } from "./view-api.ts";
 import type { FeedReads } from "./view-api.ts";
 
 /** Milliseconds between a stream event and the read it causes; a burst of events reads once. */
@@ -33,6 +34,8 @@ export interface ProjectFeedHandle {
   readonly catalog: Observable<readonly WireCatalogEntry[] | null>;
   /** Empty before the first read. */
   readonly operationLabels: Observable<Readonly<Record<string, string>>>;
+  /** Empty before the first read; the same read as `operationLabels`. */
+  readonly operations: Observable<readonly OperationInfo[]>;
   /** Read the open project's state now. Does nothing on the home page. */
   refresh(this: void): void;
   /** Close the stream, stop the timer and the subscriptions; later answers are dropped. */
@@ -85,6 +88,7 @@ function messageOf(error: unknown): string {
 }
 
 const NO_LABELS: Readonly<Record<string, string>> = Object.freeze({});
+const NO_OPERATIONS: readonly OperationInfo[] = Object.freeze([]);
 
 /** A subscriber threw while the feed published a read; the read itself is done. */
 function listenerFailed(error: unknown): void {
@@ -133,6 +137,16 @@ export function createProjectFeed(
   );
   const catalog = cell<readonly WireCatalogEntry[] | null>(null, sameJson);
   const operationLabels = cell<Readonly<Record<string, string>>>(NO_LABELS, sameJson);
+  const operations = cell<readonly OperationInfo[]>(NO_OPERATIONS, sameJson);
+  // One read of the operation list feeds both cells; each keeps its object while unchanged.
+  const operationList: Cell<readonly OperationInfo[]> = {
+    getSnapshot: operations.getSnapshot,
+    subscribe: operations.subscribe,
+    set(next) {
+      operations.set(next);
+      operationLabels.set(labelsOf(next));
+    },
+  };
 
   const patch = (fields: Partial<ProjectFeed>): void => {
     feed.set({ ...feed.getSnapshot(), ...fields });
@@ -151,7 +165,7 @@ export function createProjectFeed(
   /** The catalog and the labels are read when the first project opens, then on `catalog`. */
   let catalogRead = false;
   const catalogReads = { started: 0, landed: 0 };
-  const labelReads = { started: 0, landed: 0 };
+  const operationReads = { started: 0, landed: 0 };
 
   const clearTimer = (): void => {
     if (timer === undefined) return;
@@ -227,7 +241,7 @@ export function createProjectFeed(
 
   const readCatalog = (): void => {
     readInto(catalogReads, () => reads.catalog(), catalog, "catalog");
-    readInto(labelReads, () => reads.operationLabels(), operationLabels, "operation list");
+    readInto(operationReads, () => reads.operations(), operationList, "operation list");
   };
 
   const onEvent = (at: number, event: StreamEvent): void => {
@@ -292,6 +306,7 @@ export function createProjectFeed(
       getSnapshot: operationLabels.getSnapshot,
       subscribe: operationLabels.subscribe,
     },
+    operations: { getSnapshot: operations.getSnapshot, subscribe: operations.subscribe },
     refresh: readState,
     dispose() {
       if (disposed) return;

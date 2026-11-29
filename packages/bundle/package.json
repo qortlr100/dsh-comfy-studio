@@ -32,6 +32,7 @@
     "@cs/project": "workspace:*",
     "@cs/schedule": "workspace:*",
     "@cs/storage": "workspace:*",
+    "@cs/ui-chat-cards": "workspace:*",
     "@cs/ui-gallery": "workspace:*",
     "@cs/ui-shell": "workspace:*",
     "@cs/web-search": "workspace:*",

@@ -515,7 +515,7 @@ DreamVerse처럼 기본 dsh 화면을 교체한다. 3-0에서 셸을 만들었�
 | 채팅 본문과 입력창                | dsh       | 우측 패널의 탭 `cs-chat` 안에서 Factory 슬롯 `conversation.content`로 그린다            | 입력창에 글을 쓰는 데까지 띄워 확인(조합 시험). 메시지가 오가는 것은 미확인(1-3) |
 | 우측 패널의 다른 탭               | 우리      | `ctx.sidebarRightTabs.register` + 슬롯 `sidebar.right.pane.tab`                        | 띄워 확인                                |
 | 실패 알림                         | 우리      | 슬롯 `shell.overlay`에 dsh의 `Toast`                                                    | 띄워 확인(조합 시험: 화면용 API의 거절)  |
-| 채팅 안의 카드(도구 결과, 제안)   | 우리      | 슬롯 `conversation.chat.node`, `tool.call.toolview`, `conversation.chat.turnTail`      | 소스 확인(슬롯이 있다). 그려 보지 않았다(3-4) |
+| 채팅 안의 카드(도구 결과, 제안)   | `@cs/ui-chat-cards` | 슬롯 `tool.call.toolview`(도구 이름마다 하나)와 `conversation.chat.turnTail`(아래 "채팅 안의 카드") | 띄워 확인(조합 시험, 가짜 LLM, 2026-11-29) |
 | 설정 항목(ComfyUI 서버 등록 등)   | 우리      | 슬롯 `settings.section` 등                                                             | 소스 확인(슬롯이 있다). 그려 보지 않았다(3-5) |
 
 셸의 규칙(3-0. 사용자가 정한 것과 Claude가 고른 것은 `docs/DECISIONS.md`에 나눠 적었다):
@@ -535,7 +535,7 @@ DreamVerse처럼 기본 dsh 화면을 교체한다. 3-0에서 셸을 만들었�
 | 멤버 | 주는 것 |
 | --- | --- |
 | `project` | 열린 프로젝트의 상태. 구독 가능한 값 `{ projectId, sessionId, phase, state, error, revision }`이고 `state`가 화면용 API의 `WireState`다. `phase`는 `none`(홈)·`loading`·`ready`·`failed` |
-| `catalog`, `operationLabels` | 카탈로그 항목과 연산 이름 → 한국어 이름표. 첫 프로젝트가 열릴 때 읽고 스트림의 `catalog` 이벤트에 다시 읽는다 |
+| `catalog`, `operations`, `operationLabels` | 카탈로그 항목, 연산의 목록(`{ name, label, agent }`), 연산 이름 → 한국어 이름표. 첫 프로젝트가 열릴 때 읽고 스트림의 `catalog` 이벤트에 다시 읽는다 |
 | `api` | 화면용 API를 열린 프로젝트에 대해 사용자로 부른다: `run`, `check`, `undo`, `redo`, `cancelRecord`, `decideProposal`, `history`, 기능 컴포넌트의 라우트용 `get`·`post`·`upload` |
 | `refresh()`, `reportFailure(failure)`, `showChat()` | 지금 다시 읽기, 셸의 알림으로 실패 보이기, 우측 패널의 채팅 탭 펴기 |
 
@@ -566,6 +566,23 @@ packages/ui-gallery/src/client/
 - 화면의 삭제는 확인 창을 거쳐 바로 실행한다. 제안은 에이전트의 호출에만 걸리고, 실행 취소로 되돌릴 수 있다.
 - 끝나지 않은 기록은 상태(대기·실행 중)와 멈추기 버튼만 보인다. 세부 진행은 4-2에서 정한다("설계 과제").
 - 가운데가 좁으면(채팅 패널이 펴진 보통의 경우) 갤러리가 자기 폭에 따라 칸을 접는다: 상세가 열리면 폴더 칸을(880px 이하), 더 좁으면 타일 칸을 접는다(460px 이하).
+
+### 채팅 안의 카드 — `@cs/ui-chat-cards`
+
+3-4에서 만들었다(2026-11-29. 번들 행 `cs-ui-chat-cards`). 에이전트가 부른 우리 도구(`cs_*`)를 dsh의 대화 안에 카드로 그린다. 호스트 절반은 비어 있다: 카드가 읽는 것은 연산 도구가 결과에 싣는 메타(`{ record, tool, status, outputs }`. "에이전트가 쓰는 도구")와 셸의 피드이고, 결정은 화면용 API로 간다. 설계는 `docs/archive/PLAN_3-4.md`다.
+
+| 자리 | 슬롯 | 그리는 것 |
+| --- | --- | --- |
+| 도구 줄 | `tool.call.toolview`(열쇠는 도구 이름 그대로. 에이전트 도구마다 하나씩 등록한다) | 부르는 중: 연산의 이름표와 에이전트가 적은 이유. 결과: 결과 카드 또는 제안 카드 |
+| 턴 꼬리 | `conversation.chat.turnTail`(닫힌 턴에만) | 그 턴의 제안 카드와 그 턴이 만든 에셋의 썸네일 줄 |
+
+- **결과 카드**: 연산의 이름표, 기록의 상태, 만든 에셋, 실패의 글. **제안 카드**: 이름표, 이유(`intent`), 입력 에셋, 파라미터의 요약, 그리고 대기 중이면 승인·거절. 결정된 뒤에는 "승인됨"(실행된 기록의 결과 카드와 함께) 또는 "거절됨"이다.
+- **상태는 지금 프로젝트 상태에서 읽는다.** 메타는 "어느 기록, 어느 제안인가"만 알려 준다. 그래서 턴이 끝난 뒤의 결정, 대기에서 끝남으로 바뀐 기록, 새로고침이 카드에 반영된다. 상태에 그 기록·제안이 없으면(실행 취소, 다른 프로젝트) 버튼 없이 그렇게 적는다.
+- **끝난 턴의 도구 호출은 dsh가 접는다.** 승인 버튼이 접힌 줄 뒤에 숨지 않게 턴 꼬리에 제안을 다시 그린다. 접힘을 푸는 장치는 쓰지 않는다.
+- **버튼은 제안이 대기 중이고 그 제안의 세션이 카드가 그려진 세션일 때만 있다.** 결정은 `csShell.api.decideProposal`(화면용 API, 사용자로) 하나이고, 같은 제안의 요청이 나가 있는 동안에는 다시 보내지 않는다.
+- **도구 줄의 등록은 연산 목록(`csShell.operations`)을 따른다.** 목록이 바뀌면 등록을 더하고 뺀다. 등록한 도구 줄은 dsh의 기본 줄로 물러날 수 없어서, 메타가 없는 결과는 줄을 직접 그린다.
+- 파라미터의 요약은 순수 함수다(`summary.ts`): 제안이 되는 연산(삭제, 생성, 렌더, 캐릭터 프로필 등)에는 연산별 요약이 있고 나머지는 값의 종류별 일반 요약이다.
+- 프리셋(`@cs/preset`)의 제안은 프로젝트의 기록이 아니라서 이 카드가 그리지 않는다(3-6).
 
 ## dsh가 맡는 것과 우리가 만드는 것
 
@@ -701,6 +718,7 @@ packages/
   ui-kit-showcase/   @cs/ui-kit-showcase 부품 견본(3-1). 화면 플러그인이지만 번들에 없다. 개발과 조합 시험에서 패치로만 싣는다
   ui-shell/          @cs/ui-shell      셸(브랜드, 내비게이터, 가운데 틀, 우측 탭). 화면들이 같이 쓰는 브라우저 쪽 서비스 ctx.csShell(3-2)
   ui-gallery/        @cs/ui-gallery    갤러리(3-2): 에셋 라이브러리의 화면. 필터, 폴더, 상세, 검토, 올리기, 비교
+  ui-chat-cards/     @cs/ui-chat-cards 채팅 안의 카드(3-4): 연산 도구의 결과 카드와 제안 카드(승인·거절), 턴 꼬리
   ui-<이름>/         화면 하나에 패키지 하나
 scripts/             프로필 만들기, 실행, 합성 구성 찍기(`dsh.ts`, `dsh-env.ts`)
 ```

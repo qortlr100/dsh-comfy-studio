@@ -1,0 +1,105 @@
+import type { WireProposalDecision } from "@cs/api/wire";
+import type { ViewApi } from "@cs/ui-shell/service";
+import { describe, expect, it } from "vitest";
+import { createChatCardActions } from "./actions.ts";
+import type { ChatCardsShell } from "./actions.ts";
+
+function isDecision(value: unknown): value is WireProposalDecision {
+  return typeof value === "object" && value !== null && "proposal" in value;
+}
+
+const answer: unknown = { proposal: { id: "p1", status: "accepted" }, record: null };
+if (!isDecision(answer)) throw new Error("unreachable");
+const decided: WireProposalDecision = answer;
+
+const unused = (): Promise<never> => Promise.reject(new Error("not used by the chat cards"));
+
+/** A hand-made shell face whose decisions settle when the test says so. */
+function fakeShell() {
+  const calls: { proposal: string; decision: string; settle: PromiseWithResolvers<void> }[] = [];
+  const failures: unknown[] = [];
+  const api: ViewApi = {
+    run: unused,
+    check: unused,
+    undo: unused,
+    redo: unused,
+    cancelRecord: unused,
+    history: unused,
+    get: unused,
+    post: unused,
+    upload: unused,
+    async decideProposal(proposal, decision) {
+      const answered = Promise.withResolvers<void>();
+      calls.push({ proposal, decision, settle: answered });
+      await answered.promise;
+      return decided;
+    },
+  };
+  const shell: ChatCardsShell = {
+    api,
+    reportFailure: (failure) => {
+      failures.push(failure);
+    },
+  };
+  return { shell, calls, failures };
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+}
+
+describe("createChatCardActions", () => {
+  it("decides through the view API and resolves true", async () => {
+    const { shell, calls, failures } = fakeShell();
+    const actions = createChatCardActions(shell);
+    const done = actions.decide("p1", "accept");
+    expect(calls.map(({ proposal, decision }) => ({ proposal, decision }))).toEqual([
+      { proposal: "p1", decision: "accept" },
+    ]);
+    calls[0]?.settle.resolve();
+    await expect(done).resolves.toBe(true);
+    expect(failures).toEqual([]);
+  });
+
+  it("reports a refusal to the shell and resolves false", async () => {
+    const { shell, calls, failures } = fakeShell();
+    const actions = createChatCardActions(shell);
+    const done = actions.decide("p1", "reject");
+    const refusal = new Error("proposal_busy");
+    calls[0]?.settle.reject(refusal);
+    await expect(done).resolves.toBe(false);
+    expect(failures).toEqual([refusal]);
+  });
+
+  it("makes no second request for a proposal whose decision is on its way", async () => {
+    const { shell, calls } = fakeShell();
+    const actions = createChatCardActions(shell);
+    const first = actions.decide("p1", "accept");
+    await expect(actions.decide("p1", "reject")).resolves.toBe(false);
+    // Another proposal is not held up.
+    const other = actions.decide("p2", "reject");
+    expect(calls.map((call) => call.proposal)).toEqual(["p1", "p2"]);
+    calls[0]?.settle.resolve();
+    calls[1]?.settle.resolve();
+    await expect(first).resolves.toBe(true);
+    await expect(other).resolves.toBe(true);
+    // Once settled, the proposal can be sent again (the server answers a decided one as it stands).
+    const again = actions.decide("p1", "accept");
+    await settle();
+    expect(calls).toHaveLength(3);
+    calls[2]?.settle.resolve();
+    await expect(again).resolves.toBe(true);
+  });
+
+  it("frees the proposal after a refusal", async () => {
+    const { shell, calls } = fakeShell();
+    const actions = createChatCardActions(shell);
+    const first = actions.decide("p1", "accept");
+    calls[0]?.settle.reject(new Error("down"));
+    await expect(first).resolves.toBe(false);
+    const second = actions.decide("p1", "accept");
+    expect(calls).toHaveLength(2);
+    calls[1]?.settle.resolve();
+    await expect(second).resolves.toBe(true);
+  });
+});
