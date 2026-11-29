@@ -11,6 +11,7 @@ describe("createShellStore", () => {
       navigations: 0,
       restoredSession: undefined,
       failure: null,
+      removing: null,
     });
     expect(createShellStore({ projectId: "p" }).getSnapshot().projectId).toBe("p");
   });

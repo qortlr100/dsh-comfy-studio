@@ -150,7 +150,14 @@
   margin-left: auto;
   display: flex;
   align-items: center;
+  gap: 8px;
   flex: none;
+}
+
+.historyMoves {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .viewArea {

@@ -3,19 +3,26 @@
 
 import {
   Button,
+  Checkbox,
   IconFolderCloseRegular,
   IconPlusOutlineRegular,
+  Tag,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import {
   Card,
   CardHeader,
   DataList,
+  MediaThumb,
   ProgressBar,
   Section,
   Spinner,
   Table,
   Tree,
   cx,
+  formatBytes,
+  formatDateTime,
+  formatDimensions,
+  formatDuration,
   sortRows,
 } from "@cs/ui-kit";
 import type { TableColumn, TableSort, TreeNode } from "@cs/ui-kit";
@@ -264,6 +271,107 @@ function ProgressSection() {
   );
 }
 
+// A 4 x 4 blue PNG, so the section needs no network.
+const SAMPLE_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGOI6nkGRwzEcQDjEhzBDV5D2gAAAABJRU5ErkJggg==";
+// Bytes that are not an image: the load fails without a network error in the console.
+const BROKEN_PNG = "data:image/png;base64,AAAA";
+
+function MediaThumbSection() {
+  const [selected, setSelected] = useState(false);
+  const [checked, setChecked] = useState(false);
+  return (
+    <ShowcaseSection name="media-thumb" title="MediaThumb">
+      <div className={cx(styles.sample, local.thumb)}>
+        <MediaThumb
+          kind="image"
+          src={SAMPLE_PNG}
+          alt={text.thumbImage}
+          data-cs-kit-sample="thumb-image"
+        />
+      </div>
+      <div className={cx(styles.sample, local.thumb)}>
+        <MediaThumb
+          kind="image"
+          src={BROKEN_PNG}
+          alt={text.thumbBroken}
+          data-cs-kit-sample="thumb-broken"
+        />
+      </div>
+      <div className={cx(styles.sample, local.thumb)}>
+        <MediaThumb
+          kind="video"
+          alt={text.thumbVideo}
+          durationSec={65}
+          data-cs-kit-sample="thumb-video"
+        />
+      </div>
+      <div className={cx(styles.sample, local.thumb)}>
+        <MediaThumb
+          kind="video"
+          src={SAMPLE_PNG}
+          alt={text.thumbVideoPreview}
+          durationSec={3723}
+          data-cs-kit-sample="thumb-video-preview"
+        />
+      </div>
+      <div className={cx(styles.sample, local.thumb)}>
+        <MediaThumb kind="audio" alt={text.thumbAudio} durationSec={7} />
+      </div>
+      <div className={cx(styles.sample, local.thumb)}>
+        <MediaThumb kind="file" alt={text.thumbFile} />
+      </div>
+      <div className={cx(styles.sample, local.thumb)}>
+        <MediaThumb kind="image" src={SAMPLE_PNG} alt={text.thumbSelected} selected />
+      </div>
+      <div className={cx(styles.sample, local.thumbWide)}>
+        <MediaThumb
+          kind="image"
+          src={SAMPLE_PNG}
+          alt={text.thumbWide}
+          ratio={16 / 9}
+          fit="contain"
+        />
+      </div>
+      <div className={cx(styles.sample, local.thumb)}>
+        <MediaThumb
+          kind="image"
+          src={SAMPLE_PNG}
+          alt={text.thumbDecorated}
+          badge={<Tag tone="success">{text.thumbBadge}</Tag>}
+          corner={<Checkbox checked={checked} label={text.thumbCheck} onChange={setChecked} />}
+          selected={selected}
+          onClick={() => {
+            setSelected((value) => !value);
+          }}
+          data-cs-kit-sample="thumb-clickable"
+        />
+        <SampleValue name="media-thumb-selected">{text.cardSelectedValue(selected)}</SampleValue>
+        <SampleValue name="media-thumb-checked">{text.thumbCheckedValue(checked)}</SampleValue>
+      </div>
+    </ShowcaseSection>
+  );
+}
+
+function FormatSection() {
+  return (
+    <ShowcaseSection name="format" title="format">
+      <div className={styles.sample}>
+        <SampleValue name="format-bytes">
+          {[512, 1536, 2 * 1024 * 1024, null].map((value) => formatBytes(value)).join(" | ")}
+        </SampleValue>
+        <SampleValue name="format-duration">
+          {[7, 65, 3723, null].map((value) => formatDuration(value)).join(" | ")}
+        </SampleValue>
+        <SampleValue name="format-datetime">
+          {formatDateTime(new Date(2026, 10, 29, 14, 5).toISOString())}
+        </SampleValue>
+        <SampleValue name="format-dimensions">{formatDimensions(1024, 768)}</SampleValue>
+      </div>
+    </ShowcaseSection>
+  );
+}
+
 /**
  * Draw the display parts with their states.
  * @returns the sections.
@@ -278,6 +386,8 @@ export function DataSections() {
       <DataListSection />
       <SpinnerSection />
       <ProgressSection />
+      <MediaThumbSection />
+      <FormatSection />
     </>
   );
 }

@@ -38,6 +38,8 @@ export const strings = {
   views: "화면",
   noViews: "이 프로젝트에 표시할 화면이 아직 없습니다.",
   noViewsHint: "오른쪽 채팅에서 작업을 시작할 수 있습니다.",
+  undo: "실행 취소",
+  redo: "다시 실행",
 
   // Failures
   actionFailed: (message: string): string => `작업을 마치지 못했습니다: ${message}`,
@@ -45,4 +47,6 @@ export const strings = {
   unexpectedAnswer: "서버의 응답을 읽지 못했습니다.",
   workspaceNotReady: "프로젝트의 작업공간을 찾지 못했습니다. 잠시 뒤 다시 시도하세요.",
   unknownSession: "채팅을 찾지 못했습니다.",
+  noOpenProject: "열린 프로젝트가 없습니다.",
+  stateReadFailed: (message: string): string => `프로젝트 상태를 읽지 못했습니다: ${message}`,
 } as const;

@@ -101,7 +101,11 @@ test("the shell replaces dsh's chrome and a project can be made, opened and rena
         .poll(() => row.getAttribute("data-active"), { timeout: STEP_TIMEOUT_MS })
         .toBe("");
       expect(await page.locator("[data-cs-nav-home]").getAttribute("aria-current")).toBeNull();
-      expect(await frame.locator("[data-cs-no-views]").count()).toBe(1);
+      // The bundle's gallery registers its view once the shell provides `ctx.csShell` (its
+      // `inject`), so the frame draws a view instead of its empty state.
+      await expect
+        .poll(() => frame.locator("[data-cs-no-views]").count(), { timeout: STEP_TIMEOUT_MS })
+        .toBe(0);
 
       const [listed] = await listProjects(page);
       expect(listed).toMatchObject({ id: projectId, title: "새 프로젝트" });

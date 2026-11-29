@@ -1,0 +1,126 @@
+// Types only: the browser-side service the shell provides to the other screen packages,
+// `ctx.csShell`. It holds the one copy of the open project's state that every view reads, the
+// view API client, the catalog and the shell's failure toast. Exported as `@cs/ui-shell/service`;
+// a screen package lists "csShell" in its `inject` and pulls the `Context` member in with
+// `import type {} from "@cs/ui-shell/service"`. Spec: docs/ARCHITECTURE.md "화면 구조".
+//
+// Keep this module free of dsh host types: every screen package's browser program reads it.
+
+import type {} from "@deepseek-ai/cordis";
+import type { WireCatalogEntry, WireHistory, WireProposalDecision, WireState } from "@cs/api/wire";
+import type { ProjectRecord } from "@cs/project/types";
+
+/** A value with the two members the slot renderer turns into a `use<Name>(selector)` hook. */
+export interface Observable<T> {
+  /** The same reference until the next change. */
+  getSnapshot(this: void): T;
+  subscribe(this: void, listener: () => void): () => void;
+}
+
+/** The open project's state as the views read it. One object per change. */
+export interface ProjectFeed {
+  /** The open project; null on the home page. A project id is a dsh workspace id. */
+  readonly projectId: string | null;
+  /** The dsh main session when it belongs to the open project, else null. */
+  readonly sessionId: string | null;
+  /**
+   * `none`: no project is open. `loading`: the first read of this project is under way.
+   * `ready`: `state` is the last read. `failed`: the last read failed and `state` keeps the last
+   * good one (null when there never was one).
+   */
+  readonly phase: "none" | "loading" | "ready" | "failed";
+  /** The last state read for `projectId`; null until the first read lands. */
+  readonly state: WireState | null;
+  /** Why the last read failed, in words for the user; null otherwise. */
+  readonly error: string | null;
+  /** Grows with every state that lands. */
+  readonly revision: number;
+}
+
+/** One operation call a view makes as the user, on the open project. */
+export interface RunCall {
+  /** The operation name, such as `asset.review`. */
+  operation: string;
+  params?: Readonly<Record<string, unknown>>;
+  /**
+   * `[{ role, ref }]`. A ref is a string: an asset id, `<record>#<output>` for an output of a
+   * record, or `<id>@<version>` for a version.
+   */
+  inputs?: readonly { role: string; ref: string }[];
+  /** A short description of the gesture, in Korean, for the history list. */
+  intent?: string;
+  based_on?: string;
+  supersedes?: readonly string[];
+}
+
+/** A refused request: the view API's `{error, code}` body, or `http_error` for another body. */
+export interface ApiFailure extends Error {
+  readonly status: number;
+  readonly code: string;
+}
+
+/**
+ * The view API, called as the user for the open project (docs/ARCHITECTURE.md "화면용 API").
+ * Every call rejects with an `ApiFailure` on a non-2xx answer, and with an `Error` when no
+ * project is open. A write that succeeds reaches the views through the event stream; a caller
+ * does not re-read after it.
+ */
+export interface ViewApi {
+  /** `POST /api/cs/operation` with `surface: "view"` and the feed's session. */
+  run(call: RunCall): Promise<ProjectRecord>;
+  /** `POST /api/cs/operation/check`: the sentences that would refuse the call; none when it can run. */
+  check(call: RunCall): Promise<string[]>;
+  /** `POST /api/cs/undo`; `to` moves to that step instead of one step back. */
+  undo(to?: string): Promise<void>;
+  /** `POST /api/cs/redo`. */
+  redo(): Promise<void>;
+  /** `POST /api/cs/record/cancel`: stop a record that has not finished. */
+  cancelRecord(record: string): Promise<ProjectRecord>;
+  /** `POST /api/cs/proposal/decide`. */
+  decideProposal(proposal: string, decision: "accept" | "reject"): Promise<WireProposalDecision>;
+  /** `POST /api/cs/history` for the open project; `query` holds the route's filters. */
+  history(query?: Readonly<Record<string, unknown>>): Promise<WireHistory>;
+  /** `GET` a route of a feature component. Values are URL-encoded; undefined ones are left out. */
+  get(path: string, query?: Readonly<Record<string, string | undefined>>): Promise<unknown>;
+  /** `POST` JSON to a route of a feature component. */
+  post(path: string, body: unknown): Promise<unknown>;
+  /**
+   * `POST` bytes to a route of a feature component (an upload). Without a `project` in the
+   * query, the open project and its session are added. A caller that sets `project` names the
+   * whole target: nothing is added (it gives the `session` too, if any) and the call does not
+   * need that project to be open. A caller that queues uploads sets it, so that a file goes to
+   * the project that took it even after the user opened another one.
+   */
+  upload(
+    path: string,
+    query: Readonly<Record<string, string | undefined>>,
+    body: Blob,
+  ): Promise<unknown>;
+}
+
+/** The service: `ctx.csShell`. */
+export interface ShellService {
+  /** The open project's live state. */
+  readonly project: Observable<ProjectFeed>;
+  /** The generation catalog; null before the first read. Re-read on the stream's `catalog` event. */
+  readonly catalog: Observable<readonly WireCatalogEntry[] | null>;
+  /**
+   * The Korean label of every registered operation that has one, by operation name
+   * (`GET /api/cs/operations`). Empty before the first read; re-read with the catalog.
+   */
+  readonly operationLabels: Observable<Readonly<Record<string, string>>>;
+  readonly api: ViewApi;
+  /** Re-read the open project's state now, for a change no stream event reports. */
+  refresh(this: void): void;
+  /** Show a failure in the shell's toast. An `Error` shows its message. */
+  reportFailure(this: void, failure: unknown): void;
+  /** Expand the right panel on the chat tab of the main session. */
+  showChat(this: void): void;
+}
+
+declare module "@deepseek-ai/cordis" {
+  interface Context {
+    /** The shell's browser-side service; present once `@cs/ui-shell` is up. */
+    csShell: ShellService;
+  }
+}

@@ -1,0 +1,94 @@
+.root {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  aspect-ratio: var(--cs-media-thumb-ratio, 1);
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.clickable {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .clickable:hover {
+    outline: 1px solid var(--dsw-alias-border-l1);
+    outline-offset: -1px;
+  }
+}
+
+.selected,
+.selected:hover {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+
+.cover {
+  object-fit: cover;
+}
+
+.contain {
+  object-fit: contain;
+}
+
+.placeholder {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  /* The documented colour override of the dsh FileTypeIcon (its JSDoc names this variable). */
+  --dsh-file-type-icon-color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.kindBadge {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-mask-3);
+  color: var(--dsw-alias-label-on-color);
+}
+
+.duration {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 0 4px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-mask-3);
+  color: var(--dsw-alias-label-on-color);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  max-width: calc(100% - 44px);
+}
+
+.corner {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}

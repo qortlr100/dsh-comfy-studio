@@ -3,6 +3,11 @@
     - id: cs-ui-shell
       name: "@cs/ui-shell"
 
+    # The project views drawn in the shell's frame. Each waits for the shell's browser-side
+    # service (`csShell`) and registers itself in the slot `cs.center.view`.
+    - id: cs-ui-gallery
+      name: "@cs/ui-gallery"
+
     # The project layer. New project folders go to CS_PROJECTS_FOLDER (an absolute path) when it
     # is set and not empty, else to comfy-studio-projects in the home directory.
     - id: cs-project

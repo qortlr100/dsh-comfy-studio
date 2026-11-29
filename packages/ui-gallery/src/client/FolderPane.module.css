@@ -1,0 +1,112 @@
+.root {
+  display: flex;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 100%;
+  flex-direction: column;
+}
+
+.scroll {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+  padding: 8px;
+}
+
+.fixed {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+/* A fixed row is drawn like a tree row (28px, same radius, same hover and selected fills). */
+.fixedRow {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 24px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .fixedRow:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.fixedSelected,
+.fixedSelected:hover {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.fixedLabel {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fixedCount {
+  flex: none;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.menuAnchor {
+  display: inline-flex;
+}
+
+.footer {
+  flex: none;
+  padding: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l4);
+}
+
+.newButton {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .newButton:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.newButton:focus-visible,
+.fixedRow:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}

@@ -6,11 +6,13 @@
 
 import type { Context } from "@deepseek-ai/cordis";
 import type { WireProject } from "@cs/api/wire";
+import { ApiError } from "./api.ts";
 import type { ShellActions, ShellClient, ShellStore } from "./contract.ts";
 import { hostOf } from "./host.ts";
 import type { HostSource, ShellHost } from "./host.ts";
 import type { WorkspaceRow } from "./navigation.ts";
 import { pickSession, projectOfSession, projectSessions } from "./navigation.ts";
+import type { ViewApi } from "./service.ts";
 import { strings } from "./strings.ts";
 
 /** Milliseconds to wait for dsh's workspace and session lists before choosing from them anyway. */
@@ -26,6 +28,22 @@ export const SEAT_WAIT_MS = 5000;
 export type DisposableShellActions = ShellActions & {
   /** Stop: pending navigations end at their next step and later calls do nothing. */
   dispose(this: void): void;
+  /**
+   * Show a failure in the toast, as a failed action shows (`ShellService.reportFailure`). An
+   * `Error` shows its message. Does nothing once disposed.
+   */
+  reportFailure(this: void, failure: unknown): void;
+};
+
+/** The history moves the undo and redo actions make: the view API's (`ShellService.api`). */
+export type HistoryMoves = Pick<ViewApi, "undo" | "redo">;
+
+/** The codes of a move refused because there is no step that way: the button was stale. */
+const QUIET_REFUSALS: readonly string[] = ["nothing_to_undo", "nothing_to_redo"];
+
+const NO_HISTORY: HistoryMoves = {
+  undo: () => Promise.reject(new Error(strings.noOpenProject)),
+  redo: () => Promise.reject(new Error(strings.noOpenProject)),
 };
 
 /** Reads the project list into the store; see {@link projectReader}. */
@@ -137,6 +155,7 @@ function messageOf(error: unknown): string {
  * @param store - the shell store.
  * @param client - the view API client.
  * @param refreshProjects - the store's project-list read; pass the one the subscriptions use.
+ * @param history - the view API's undo and redo for the open project.
  * @returns the actions.
  */
 export function createShellActions(
@@ -144,6 +163,7 @@ export function createShellActions(
   store: ShellStore,
   client: ShellClient,
   refreshProjects: ProjectReader = projectReader(store, client),
+  history: HistoryMoves = NO_HISTORY,
 ): DisposableShellActions {
   let failures = 0;
   // Grows with every shell navigation; an async navigation stops when another one started.
@@ -151,17 +171,31 @@ export function createShellActions(
   let creating = false;
   let disposed = false;
 
+  const reportFailure = (error: unknown): void => {
+    if (disposed) return;
+    console.warn("cs-shell: action failed", error);
+    failures += 1;
+    store.set({ failure: { seq: failures, message: strings.actionFailed(messageOf(error)) } });
+  };
+
   /** Run an action; a rejection becomes the shown failure, also from a superseded navigation. */
   const run = (work: () => Promise<void> | void): void => {
     if (disposed) return;
     const invoke = async (): Promise<void> => {
       await work();
     };
-    invoke().catch((error: unknown) => {
-      if (disposed) return;
-      console.warn("cs-shell: action failed", error);
-      failures += 1;
-      store.set({ failure: { seq: failures, message: strings.actionFailed(messageOf(error)) } });
+    invoke().catch(reportFailure);
+  };
+
+  /** Move the history; a refusal for want of a step is the stale button's, not news. */
+  const move = (step: () => Promise<void>): void => {
+    run(async () => {
+      try {
+        await step();
+      } catch (error) {
+        if (error instanceof ApiError && QUIET_REFUSALS.includes(error.code)) return;
+        throw error;
+      }
     });
   };
 
@@ -342,11 +376,24 @@ export function createShellActions(
     removeProject(projectId) {
       run(async () => {
         const wasOpen = store.getSnapshot().projectId === projectId;
-        await client.removeProject(projectId);
-        await refreshProjects();
+        // The removal writes and ends records; the feed must not read the project meanwhile.
+        store.set({ removing: projectId });
+        const done = (): void => {
+          if (store.getSnapshot().removing === projectId) store.set({ removing: null });
+        };
+        try {
+          await client.removeProject(projectId);
+          await refreshProjects();
+        } catch (error) {
+          // The project stays: the feed reads it again.
+          done();
+          throw error;
+        }
         // The list read may already have sent the center home; the panel still has to fold.
         const open = store.getSnapshot().projectId;
         if (wasOpen && (open === projectId || open === null)) showHome();
+        // Only now: the center has left the removed project, so nothing reads it again.
+        done();
       });
     },
     showChat() {
@@ -365,6 +412,13 @@ export function createShellActions(
     dismissFailure(seq) {
       if (store.getSnapshot().failure?.seq === seq) store.set({ failure: null });
     },
+    undo() {
+      move(() => history.undo());
+    },
+    redo() {
+      move(() => history.redo());
+    },
+    reportFailure,
     dispose() {
       disposed = true;
       navigation += 1;
@@ -378,15 +432,18 @@ export function createShellActions(
  * @param store - the shell store.
  * @param client - the view API client.
  * @param readProjects - the store's project-list read, shared with `followShell`.
- * @returns the actions handed to every shell registration.
+ * @param history - the view API's undo and redo.
+ * @returns the actions handed to every shell registration, with the failure reporter the
+ *   service hands on.
  */
 export function createActions(
   ctx: Context,
   store: ShellStore,
   client: ShellClient,
   readProjects: ProjectReader,
-): ShellActions {
-  const actions = createShellActions(hostOf(ctx), store, client, readProjects);
+  history: HistoryMoves,
+): ShellActions & Pick<DisposableShellActions, "reportFailure"> {
+  const actions = createShellActions(hostOf(ctx), store, client, readProjects, history);
   // A navigation still waiting when the plugin goes down must not call into dead services.
   ctx.effect(() => actions.dispose);
   return actions;

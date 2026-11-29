@@ -2,6 +2,14 @@
   width: 240px;
 }
 
+.thumb {
+  width: 120px;
+}
+
+.thumbWide {
+  width: 240px;
+}
+
 .treeSample {
   width: 280px;
 }

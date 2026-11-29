@@ -1,0 +1,38 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l4);
+}
+
+.segments {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.count {
+  margin-left: 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+
+.search {
+  width: 220px;
+  max-width: 100%;
+}
+
+.spacer {
+  flex: 1 1 0;
+}
+
+.uploading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
