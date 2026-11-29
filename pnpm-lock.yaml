@@ -175,6 +175,9 @@ importers:
       '@cs/ui-shell':
         specifier: workspace:*
         version: link:../ui-shell
+      '@cs/web-search':
+        specifier: workspace:*
+        version: link:../web-search
       '@cs/workflow':
         specifier: workspace:*
         version: link:../workflow
@@ -617,6 +620,22 @@ importers:
       '@types/react':
         specifier: 18.3.32
         version: 18.3.32
+
+  packages/web-search:
+    dependencies:
+      '@deepseek-ai/dsh-web':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-llm@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: 3.19.0
+        version: 3.19.0
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
 
   packages/workflow:
     dependencies:

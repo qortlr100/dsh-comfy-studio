@@ -32,6 +32,7 @@
     "@cs/schedule": "workspace:*",
     "@cs/storage": "workspace:*",
     "@cs/ui-shell": "workspace:*",
+    "@cs/web-search": "workspace:*",
     "@cs/workflow": "workspace:*"
   }
 }

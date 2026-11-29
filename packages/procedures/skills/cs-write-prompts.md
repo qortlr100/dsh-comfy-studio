@@ -12,7 +12,7 @@ Use this when you write or revise the text fields of a generation (positive prom
 3. Negative prompt: only where the family reads it. FLUX.1, FLUX.2 dev and distilled klein, SDXL Turbo, Z-Image Turbo and any build run at CFG 1 ignore it; SD3.5 Turbo and FLUX.2 klein base read it. Where it is ignored, or when unsure, do not set the field: it keeps the template's value. Never clear a template's default negative.
 4. Exact wording from the user (a quote, a tag list, a name) goes in unchanged. Add around it; do not rewrite it.
 5. Characters: paste the character's prompt tags from `cs_char_get` as they are, and its negative tags only where a negative prompt is read. Write the rest of the scene around them.
-6. A LoRA's trigger words go in only when the user gives them or a preset or project document records them. Never invent one.
+6. A LoRA's trigger words go in only when the user, a preset, a project document, or its model card (`web_search`, when you have it) gives them. Never invent one.
 7. Keep to what was asked: subject, setting, light, camera or style. Show the final text when it is long or the wording is yours.
 
 Stop and ask when:

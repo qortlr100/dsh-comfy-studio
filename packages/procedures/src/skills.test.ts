@@ -6,7 +6,11 @@ import { DESCRIPTION_CHARS, PROCEDURES, procedureText } from "./skills.ts";
 /** The components whose tools a procedure may name. */
 const TOOL_NAME = /^cs_(?:proj|asset|workflow|gen|char|doc|preset|sched|media)_[a-z]+(?:_[a-z]+)*$/;
 
-/** Tools of dsh and of the old app that our agent does not have; a procedure must not send it to them. */
+/**
+ * Tools of dsh and of the old app that our agent does not have; a procedure must not send it to them. (`web_search` is
+ * dsh's tool that our agent has when a search backend is configured: a procedure may name it as a tool that may be
+ * there.)
+ */
 const ABSENT_TOOLS = [
   "bash",
   "read",
@@ -16,7 +20,6 @@ const ABSENT_TOOLS = [
   "view_image",
   "view_media",
   "inspect_media",
-  "web_search",
   "schedule_create",
   "schedule_edit",
   "schedule_list",

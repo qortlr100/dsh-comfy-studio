@@ -113,6 +113,17 @@
               }
             : undefined
 
+    # Web search backend: registers a SearXNG instance at dsh's search-provider slot, so dsh's
+    # own web_search tool (the preset's tool-web row below) searches through it. It is ready
+    # only when CS_SEARXNG_URL names the instance (its JSON output format must be enabled);
+    # without it web_search stays out of the tool list. CS_SEARXNG_LANGUAGE (such as "ko" or
+    # "en-US") sets the search language; left out, the instance decides.
+    - id: cs-web-search
+      name: "@cs/web-search"
+      config:
+        baseURL: !!js process.env.CS_SEARXNG_URL || undefined
+        language: !!js process.env.CS_SEARXNG_LANGUAGE || undefined
+
     # The work procedures: dsh skills that say in which order to use the tools above for one
     # kind of task (generate, edit a workflow, write prompts, characters, assets, documents,
     # presets, schedules). An agent loads one with dsh's skill tool when a task fits.
@@ -181,13 +192,16 @@
           - id: tool-ask-user
             name: "@deepseek-ai/dsh-tool-ask-user"
 
-          # web_fetch only. Search is off until a search backend of ours is chosen, so a model
-          # key that brings dsh's own search backend does not add web_search unasked.
+          # web_fetch, and web_search through the one search backend the `web` row below pins
+          # (ours, cs-searxng). dsh leaves web_search out of the tool list while that backend is
+          # not ready, which is while no SearXNG instance is configured: a model key that brings
+          # dsh's own search backend does not add web_search unasked.
           - id: tool-web
             name: "@deepseek-ai/dsh-tool-web"
             config:
               fetch: true
-              search: false
+              search: true
+              searchTimeoutMs: 60000
 
           # No tool-schedule (decided by the user, 2026-11-28). Its tools let the agent list and
           # edit every scheduled task of the home: delete one with no approval step, rewrite the
@@ -262,6 +276,17 @@
 - id: agent-preset-registry
   config:
     default: comfy-studio
+
+# The search backend web_search uses is ours (the cs-web-search row above), whatever model route
+# a chat is on. Without the pin dsh would prefer its own DeepSeek backends (the official search
+# on a DeepSeek route, the DeepSeek Search API on any other) whenever a DeepSeek credential is
+# there, and ours only when it is the one usable backend. A patch replaces a row's whole config, so the
+# fetch backend dsh's base composition sets is restated. The user can pick another backend in
+# dsh's settings ("Web search provider"); the profile's own layer wins over this one.
+- id: web
+  config:
+    fetchProvider: http
+    searchProvider: cs-searxng
 
 # Host rows that reach every agent whatever its preset (so built-in presets lose them too):
 # working_directory moves a session's folder, and the project layer finds a session's project by

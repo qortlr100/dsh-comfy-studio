@@ -136,7 +136,7 @@ export function apply(ctx: Context): void {
 
 - 연산이 곧 에이전트 도구다. 프로젝트 계층이 등록된 연산을 도구로 내놓는다.
 - 에이전트가 그 밖에 무엇을 가질지는 **에이전트 프리셋**이 정한다. dsh의 기본 프리셋(`standard`)은 셸과 파일 도구를 준다. 그 도구가 있으면 에이전트가 기록을 거치지 않고 프로젝트 폴더를 고치거나 지울 수 있다.
-- **우리 프리셋 `comfy-studio`는 셸과 파일 도구를 주지 않는다**(1-4에서 사용자가 정했다, 2026-11-28). 번들(`packages/bundle/cordis.patch.yml`)에 있고 기본 프리셋이다. 에이전트가 dsh에서 받는 것은 스킬(`skill`), 사용자에게 묻기(`ask_user_question`), 웹 가져오기(`web_fetch`), 할 일(`todo_write`), 서브에이전트(`subagent`, `list_agents`, `send_message`, `wait_agent`) 여덟 개다. dsh의 예약 도구는 넣지 않았다(모든 예약을 고치고 승인 없이 지운다. 예약은 사용자가 Automation tasks 화면에서 만든다). 조합 시험 `tests/integration/preset.test.ts`가 도구 목록이 정확히 이것과 우리 도구인지 본다. 구성과 근거는 `docs/DSH.md` "에이전트 프리셋"에 있다.
+- **우리 프리셋 `comfy-studio`는 셸과 파일 도구를 주지 않는다**(1-4에서 사용자가 정했다, 2026-11-28). 번들(`packages/bundle/cordis.patch.yml`)에 있고 기본 프리셋이다. 에이전트가 dsh에서 받는 것은 스킬(`skill`), 사용자에게 묻기(`ask_user_question`), 웹 가져오기(`web_fetch`), 할 일(`todo_write`), 서브에이전트(`subagent`, `list_agents`, `send_message`, `wait_agent`) 여덟 개이고, 검색 서버를 준 때는 웹 검색(`web_search`)이 더해진다(2-3h. 검색 백엔드는 우리 플러그인 `@cs/web-search`가 dsh의 검색 자리에 꽂는 SearXNG다. `CS_SEARXNG_URL`이 없으면 도구가 없다. 검색 결과는 밖에서 온 글로 표시되어 모델에게 간다). dsh의 예약 도구는 넣지 않았다(모든 예약을 고치고 승인 없이 지운다. 예약은 사용자가 Automation tasks 화면에서 만든다). 조합 시험 `tests/integration/preset.test.ts`가 도구 목록이 정확히 이것과 우리 도구인지 본다. 구성과 근거는 `docs/DSH.md` "에이전트 프리셋"에 있다.
 - **우리 화면의 버튼이 만드는 세션은 늘 이 프리셋이다.** 셸이 세션을 만들 때 프리셋을 명시한다. dsh의 기본 제공 프리셋은 끄지 않았다(끄면 그 프리셋의 기존 세션에 글이 보내지지 않는다).
 - **dsh 자체의 진입점은 설정의 기본 프리셋을 따른다**(브랜드에 키보드로 Enter, 새 세션 단축키, 새 브라우저의 시작 복원, Automation tasks의 New task). 기본값은 번들이 우리 것으로 두지만 사용자가 설정에서 바꿀 수 있다. 그래서 **셸이 프로젝트의 빈 채팅을 지켜보다가 우리 프리셋이 아니면 우리 것으로 되돌린다**(사용자가 정했다, 2026-11-28. `packages/ui-shell/src/client/follow.ts`의 `followAgentPreset`). 남는 것: 만들자마자 글이 들어가는 세션(예약이 실행되며 만드는 새 세션)과 이미 대화가 있는 세션은 가진 프리셋 그대로다. 사용자가 기본값을 `standard`로 바꾼 home에서만 생긴다.
 - 프로젝트 문서는 파일이 아니라 기능 컴포넌트의 연산으로 만든다(`docs/LEGACY.md` "대응표").
@@ -638,6 +638,7 @@ packages/
   procedures/        @cs/procedures    작업 절차(2-4): 기능 컴포넌트의 도구를 쓰는 순서를 적은 dsh 스킬 아홉
   chat-references/   @cs/chat-references 채팅 참조(2-5): 사용자 메시지의 cs: 언급을 주인의 설명으로 풀어 에이전트에게 준다
   media/             @cs/media         미디어 검수(2-6): 에셋의 사실과 분석, 프레임·스펙트로그램, 받아쓰기. 읽기 도구만
+  web-search/        @cs/web-search    웹 검색 백엔드(2-3h): dsh의 검색 자리에 SearXNG를 꽂는다. 기능 컴포넌트가 아니다
   export/            @cs/export        내보내기와 백업(2-8): ZIP 쓰기, 화면용 라우트. 에이전트 도구 없음
   storage/           @cs/storage       S3 호환 스토리지(2-8): 프로젝트 폴더의 복제, 상태 확인. 에이전트 도구 없음
   <이름>/            기능 컴포넌트 하나에 패키지 하나
