@@ -1,13 +1,23 @@
 import type { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it } from "vitest";
-import { hostOf } from "./host.ts";
+import { SESSION_SOURCE, hostOf } from "./host.ts";
 import { AGENT_PRESET } from "./ids.ts";
 import { strings } from "./strings.ts";
 
 const store = <T>(value: T) => ({ getSnapshot: () => value, subscribe: () => () => {} });
 
 /** Only the services `hostOf(...)` reads for these calls, with dsh's calls recorded. */
-function fakeContext(options: { created?: string } = {}) {
+function fakeContext(
+  options: {
+    created?: string;
+    /** dsh's answer to a rename. */
+    renamed?: unknown;
+    /** What dsh's archive throws, if anything. */
+    archiveError?: unknown;
+    /** dsh's answer to a search, or what it throws. */
+    searched?: unknown;
+  } = {},
+) {
   const calls: unknown[][] = [];
   const value: unknown = {
     workspaces: {
@@ -39,12 +49,39 @@ function fakeContext(options: { created?: string } = {}) {
         calls.push(["refreshProjections", ...args]);
         return Promise.resolve();
       },
+      using: (id: unknown, retain: unknown, operation: (reference: unknown) => unknown) => {
+        calls.push(["using", id, retain]);
+        const reference = {
+          binding: {
+            session: {
+              rename: (title: unknown) => {
+                calls.push(["rename", title]);
+                return Promise.resolve(options.renamed ?? { ok: true, value: { title, seq: 1 } });
+              },
+            },
+          },
+        };
+        return Promise.resolve(operation(reference));
+      },
+      search: (query: unknown, signal: unknown) => {
+        calls.push(["search", query, signal instanceof AbortSignal]);
+        return options.searched instanceof Error
+          ? Promise.reject(options.searched)
+          : Promise.resolve(options.searched);
+      },
+      searchResultLimit: 20,
     },
     sidebarRight: { mounted: store(undefined) },
     uiWorkspace: {
       openWorkspace: (...args: unknown[]) => {
         calls.push(args);
         return Promise.resolve();
+      },
+      archiveSession: (...args: unknown[]) => {
+        calls.push(["archiveSession", ...args]);
+        return options.archiveError === undefined
+          ? Promise.resolve()
+          : Promise.reject(options.archiveError);
       },
     },
   };
@@ -105,5 +142,93 @@ describe("hostOf", () => {
       strings.unknownSession,
     );
     expect(calls).toEqual([]);
+  });
+});
+
+/** dsh's archive refusal as its client service throws it (upstream workspace-controller). */
+function archiveRefusal(code: string): Error {
+  const error = new Error(`workspace session archive failed: ${code}`);
+  Object.defineProperty(error, "name", { value: "WorkspaceArchiveError" });
+  Object.defineProperty(error, "rpcError", { value: { code, message: code } });
+  return error;
+}
+
+describe("hostOf session verbs", () => {
+  it("renames through a session reference under our own source", async () => {
+    const { ctx, calls } = fakeContext();
+    await hostOf(ctx).renameSession("s1", "Sketches");
+    expect(calls).toEqual([
+      ["using", "s1", { source: SESSION_SOURCE }],
+      ["rename", "Sketches"],
+    ]);
+  });
+
+  it("turns dsh's refused rename into its message, and refuses an unlisted session", async () => {
+    const { ctx, calls } = fakeContext({
+      renamed: { ok: false, error: { code: "session/x", message: "title refused" } },
+    });
+    const host = hostOf(ctx);
+    await expect(host.renameSession("s1", "x")).rejects.toThrow("title refused");
+    await expect(host.renameSession("nope", "x")).rejects.toThrow(strings.unknownSession);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("archives, and asks to stop running work when told to", async () => {
+    const { ctx, calls } = fakeContext();
+    const host = hostOf(ctx);
+    await expect(host.archiveSession("s1", false)).resolves.toBe("archived");
+    await expect(host.archiveSession("s2", true)).resolves.toBe("archived");
+    expect(calls).toEqual([
+      ["archiveSession", "s1", { stopActivity: false }],
+      ["archiveSession", "s2", { stopActivity: true }],
+    ]);
+  });
+
+  it("tells dsh's refusal for running work from any other", async () => {
+    await expect(
+      hostOf(
+        fakeContext({ archiveError: archiveRefusal("workspace/session-active") }).ctx,
+      ).archiveSession("s1", false),
+    ).resolves.toBe("active");
+    await expect(
+      hostOf(fakeContext({ archiveError: archiveRefusal("workspace/other") }).ctx).archiveSession(
+        "s1",
+        false,
+      ),
+    ).rejects.toThrow("workspace/other");
+    await expect(
+      hostOf(fakeContext({ archiveError: new Error("plain") }).ctx).archiveSession("s1", false),
+    ).rejects.toThrow("plain");
+  });
+
+  it("searches the host's messages and passes the hits on", async () => {
+    const { ctx, calls } = fakeContext({
+      searched: {
+        ok: true,
+        value: { items: [{ sessionId: "s1", snippet: "…cat…" }], hasMore: true },
+      },
+    });
+    const host = hostOf(ctx);
+    await expect(host.searchSessions("cat", new AbortController().signal)).resolves.toEqual({
+      items: [{ sessionId: "s1", snippet: "…cat…" }],
+      hasMore: true,
+    });
+    expect(calls).toEqual([["search", "cat", true]]);
+    expect(host.searchLimit()).toBe(20);
+  });
+
+  it("rejects when the host answers an error or cannot search", async () => {
+    const signal = new AbortController().signal;
+    await expect(
+      hostOf(
+        fakeContext({ searched: { ok: false, error: { code: "x", message: "no index" } } }).ctx,
+      ).searchSessions("cat", signal),
+    ).rejects.toThrow("no index");
+    await expect(
+      hostOf(fakeContext({ searched: new Error("unknown method") }).ctx).searchSessions(
+        "cat",
+        signal,
+      ),
+    ).rejects.toThrow("unknown method");
   });
 });

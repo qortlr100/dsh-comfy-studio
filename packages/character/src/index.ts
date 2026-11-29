@@ -13,16 +13,9 @@ import { CHARACTER_MENTION_KIND, describeCharacter } from "./mention.ts";
 import { characterOperations } from "./operations.ts";
 import { findCharacter, sliceOf } from "./read.ts";
 import { charReducer } from "./reducer.ts";
-import { CHAR_COMPONENT, type CharSlice, type CharacterItem } from "./types.ts";
+import { CHAR_COMPONENT, type CharacterItem } from "./types.ts";
 
 export * from "./types.ts";
-
-declare module "@cs/project/types" {
-  interface ComponentStates {
-    /** The project's characters and reference roles; absent while the character component is not loaded. */
-    char?: CharSlice;
-  }
-}
 
 declare module "@deepseek-ai/cordis" {
   interface Context {

@@ -26,6 +26,8 @@ export { IconButton } from "./IconButton.tsx";
 export type { IconButtonProps } from "./IconButton.tsx";
 export { ConfirmDialog } from "./ConfirmDialog.tsx";
 export type { ConfirmDialogProps } from "./ConfirmDialog.tsx";
+export { MediaPickerDialog } from "./MediaPickerDialog.tsx";
+export type { MediaPickerDialogProps, MediaPickerItem } from "./MediaPickerDialog.tsx";
 
 // Display: Card, Section, Table, Tree, DataList, Spinner, ProgressBar, EmptyState
 export { Card, CardHeader } from "./Card.tsx";

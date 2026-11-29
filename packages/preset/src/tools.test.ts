@@ -83,6 +83,19 @@ describe("preset tools", () => {
     ]);
   });
 
+  it("gives the chat card the proposal's ID and status, and nothing of the text", async () => {
+    const { store, tool, call } = setup();
+    const preset = await store.create({ name: "Rules", content: "- one\n" });
+    const value = await call(PRESET_TOOLS.update, {
+      preset: preset.id,
+      edits: [{ old_text: "one", new_text: "two" }],
+      note: "why",
+    });
+    const meta = tool(PRESET_TOOLS.update).output?.presentationMeta?.({}, value);
+    expect(meta).toEqual({ proposal: value.proposal, status: "proposed", preset: preset.id });
+    expect(store.proposals().map((proposal) => proposal.id)).toContain(value.proposal);
+  });
+
   it("checks the arguments before the store sees them", async () => {
     const { store, call } = setup();
     const preset = await store.create({ name: "Rules", content: "- one\n" });

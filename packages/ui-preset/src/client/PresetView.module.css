@@ -1,0 +1,132 @@
+/* The preset view: a header with the scope line and the two buttons, then the list column and
+   the detail pane, folded into one of the two by the view's own width. */
+
+.root {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  flex-direction: column;
+  container: cs-preset / inline-size;
+  background: var(--dsw-alias-bg-layer-0);
+  color: var(--dsw-alias-label-primary);
+}
+
+.header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l4);
+}
+
+.headText {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.scope {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.headActions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.note {
+  flex: none;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l4);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.centered {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+}
+
+.body {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.list {
+  box-sizing: border-box;
+  flex: 0 0 280px;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 12px 8px;
+  border-right: 0.5px solid var(--dsw-alias-border-l4);
+}
+
+.listEmpty {
+  margin: 8px 12px 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.detail {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+/* The back button is for the folded layout only. */
+.back {
+  display: none;
+  margin: -8px 0 8px -8px;
+}
+
+/*
+ * The center is narrow while the chat panel is open (about 400 to 550px), and a 280px list
+ * leaves the editor too little room beside it. Under 640px of the view's own width it shows
+ * the list, or the detail with a back button, never both.
+ */
+@container cs-preset (max-width: 640px) {
+  .list {
+    flex: 1 1 0;
+    border-right: 0;
+  }
+
+  .detail {
+    display: none;
+  }
+
+  .withDetail .list {
+    display: none;
+  }
+
+  .withDetail .detail {
+    display: block;
+  }
+
+  .withDetail .back {
+    display: block;
+  }
+}

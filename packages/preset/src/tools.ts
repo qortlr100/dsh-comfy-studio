@@ -202,7 +202,16 @@ function originOf(deps: PresetToolDeps, exec: ToolRunContext): CallOrigin {
  * @returns the definitions of {@link PRESET_TOOLS}.
  */
 export function presetTools(deps: PresetToolDeps): ToolDefinition[] {
-  const output = { schema: RESULT_SCHEMA, render };
+  const output = {
+    schema: RESULT_SCHEMA,
+    render,
+    // What the chat card reads to find its proposal: IDs and the status only, nothing of the preset's text.
+    presentationMeta: (_args: unknown, value: PresetToolValue) => ({
+      proposal: value.proposal,
+      status: value.status,
+      preset: value.preset,
+    }),
+  };
   return [
     defineTool({
       name: PRESET_TOOLS.update,

@@ -418,6 +418,20 @@ export function createShellActions(
     redo() {
       move(() => history.redo());
     },
+    renameSession(sessionId, title) {
+      const next = title.trim();
+      if (next === "") return;
+      run(() => host.renameSession(sessionId, next));
+    },
+    async archiveSession(sessionId, options) {
+      if (disposed) return "failed";
+      try {
+        return await host.archiveSession(sessionId, options?.stopActivity === true);
+      } catch (error) {
+        reportFailure(error);
+        return "failed";
+      }
+    },
     reportFailure,
     dispose() {
       disposed = true;

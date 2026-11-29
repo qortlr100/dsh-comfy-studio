@@ -98,20 +98,26 @@
 
 /* Project frame */
 
+/* Title, tab strip, history moves and the chat button on one line: the title keeps its width up
+   to 40% (then an ellipsis), the buttons never shrink, and the strip takes what is left and
+   scrolls sideways. */
 .topbar {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   flex: none;
   height: 44px;
+  min-width: 0;
   padding: 0 16px;
   box-sizing: border-box;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
 }
 
 .projectTitle {
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: 40%;
   margin: 0;
-  min-width: 0;
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
@@ -121,12 +127,24 @@
 }
 
 .tabs {
+  /* The offset parent of the tabs, so the selected one can be scrolled into view. */
+  position: relative;
   display: flex;
+  /* A zero basis: the strip gives way before the title does. */
+  flex: 1 1 0;
   align-items: center;
   gap: 2px;
+  min-width: 0;
+  /* Room for a tab's focus ring, which the scroller would clip. */
+  padding: 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
 }
 
 .tab {
+  flex: none;
   padding: 4px 10px;
   border: 0;
   border-radius: 8px;
@@ -134,11 +152,14 @@
   color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.tab:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+@media (hover: hover) {
+  .tab:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 .tab[aria-selected="true"] {

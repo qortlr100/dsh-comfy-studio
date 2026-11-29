@@ -218,3 +218,11 @@ export interface CharGetReport {
     more?: number;
   }>;
 }
+
+// Declared here, not in the host entry, so that a browser half that reads this module sees the slice typed.
+declare module "@cs/project/types" {
+  interface ComponentStates {
+    /** The project's characters and reference roles; absent while the character component is not loaded. */
+    char?: CharSlice;
+  }
+}

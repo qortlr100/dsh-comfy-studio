@@ -2,13 +2,19 @@ import { describe, expect, it } from "vitest";
 import {
   followMainSession,
   listedOrHome,
+  mostUrgent,
+  nextTabIndex,
+  pendingProposalCounts,
   pickSession,
   presetToRestore,
+  projectDot,
   projectOfSession,
   projectSessions,
+  sessionDot,
   startupRestore,
   visibleSessions,
   type SessionInfo,
+  type SessionStatusFacts,
   type WorkspaceRow,
 } from "./navigation.ts";
 
@@ -202,5 +208,99 @@ describe("presetToRestore", () => {
     ["archived", { archived: true }],
   ])("leaves a session %s alone", (_name, patch) => {
     expect(presetToRestore({ ...base, ...patch })).toBe(false);
+  });
+});
+
+const status = (patch: Partial<SessionStatusFacts> = {}): SessionStatusFacts => ({
+  running: false,
+  pendingInteraction: undefined,
+  completionUnread: false,
+  ...patch,
+});
+
+describe("sessionDot", () => {
+  it.each([
+    ["an approval", { pendingInteraction: { kind: "approval" }, running: true }, "warning"],
+    ["a plan review", { pendingInteraction: { kind: "plan-review" } }, "warning"],
+    ["a question", { pendingInteraction: { kind: "question" }, completionUnread: true }, "warning"],
+    ["a running turn", { running: true, completionUnread: true }, "ongoing"],
+    ["an unseen finished turn", { completionUnread: true }, "done"],
+    ["nothing", {}, null],
+    ["an interaction kind dsh does not show", { pendingInteraction: { kind: "other" } }, null],
+  ] as const)("shows %s by dsh's precedence", (_name, patch, dot) => {
+    expect(sessionDot(status(patch))).toBe(dot);
+  });
+
+  it("reads the list row's running flag only while the status has no running fact", () => {
+    expect(sessionDot(undefined, true)).toBe("ongoing");
+    expect(sessionDot(status({ running: undefined }), true)).toBe("ongoing");
+    expect(sessionDot(status({ running: false }), true)).toBeNull();
+    expect(sessionDot(undefined, undefined)).toBeNull();
+  });
+});
+
+describe("mostUrgent and projectDot", () => {
+  it("ranks warning over ongoing over done", () => {
+    expect(mostUrgent(["done", null, "ongoing"])).toBe("ongoing");
+    expect(mostUrgent(["ongoing", "warning", "done"])).toBe("warning");
+    expect(mostUrgent([null, "done"])).toBe("done");
+    expect(mostUrgent([])).toBeNull();
+  });
+
+  it("takes the most urgent session of the project, archived ones left out", () => {
+    const statuses = new Map<string, SessionStatusFacts>([
+      ["a", status({ completionUnread: true })],
+      ["b", status({ pendingInteraction: { kind: "approval" } })],
+    ]);
+    const running = new Map([["c", true]]);
+    const dot = (ids: string[], archived: string[] = []) =>
+      projectDot(
+        ids,
+        archived,
+        (id) => statuses.get(id),
+        (id) => running.get(id),
+      );
+    expect(dot(["a", "b", "c"])).toBe("warning");
+    expect(dot(["a", "b", "c"], ["b"])).toBe("ongoing");
+    expect(dot(["a"])).toBe("done");
+    expect(dot(["z"])).toBeNull();
+  });
+});
+
+describe("nextTabIndex", () => {
+  it.each([
+    ["ArrowRight", 1, 3, 2],
+    ["ArrowRight", 2, 3, 0],
+    ["ArrowRight", -1, 3, 0],
+    ["ArrowLeft", 1, 3, 0],
+    ["ArrowLeft", 0, 3, 2],
+    ["ArrowLeft", -1, 3, 2],
+    ["Home", 2, 3, 0],
+    ["End", 0, 3, 2],
+    ["Enter", 0, 3, null],
+    ["ArrowRight", -1, 0, null],
+  ] as const)("%s from %i of %i goes to %s", (key, index, count, next) => {
+    expect(nextTabIndex(key, index, count)).toBe(next);
+  });
+});
+
+describe("pendingProposalCounts", () => {
+  it("counts pending proposals by the session that made them", () => {
+    const counts = pendingProposalCounts({
+      r1: { status: "pending", session: "a" },
+      r2: { status: "pending", session: "a" },
+      r3: { status: "accepted", session: "a" },
+      r4: { status: "pending", session: "b" },
+      r5: { status: "rejected", session: "b" },
+      r6: { status: "pending", session: null },
+    });
+    expect([...counts]).toEqual([
+      ["a", 2],
+      ["b", 1],
+    ]);
+  });
+
+  it("counts nothing before the state is read", () => {
+    expect(pendingProposalCounts(undefined).size).toBe(0);
   });
 });

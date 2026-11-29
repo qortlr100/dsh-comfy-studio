@@ -1,0 +1,55 @@
+/* The preset tools' rows and cards in the conversation column (the look of @cs/ui-chat-cards'
+   tool view). The waiting row matches the height of dsh's 24px process rows. */
+
+.root {
+  min-width: 0;
+  margin: 4px 0;
+}
+
+.calling {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 24px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.callingLabel {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.callingNote {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plain {
+  min-width: 0;
+}
+
+.plainSummary {
+  margin-left: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.plainBody {
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

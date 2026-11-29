@@ -145,3 +145,11 @@ export interface DocReadReport {
   next_offset: number | null;
   updated_at: string;
 }
+
+// Declared here, not in the host entry, so that a browser half that reads this module sees the slice typed.
+declare module "@cs/project/types" {
+  interface ComponentStates {
+    /** The project's documents; absent while the document component is not loaded. */
+    doc?: DocSlice;
+  }
+}

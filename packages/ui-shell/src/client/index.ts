@@ -2,8 +2,8 @@
 // right-panel tab, and the service `ctx.csShell` the screen packages read the open project
 // through (service.ts, project-feed.ts, view-api.ts; `fetch` and `EventSource` are handed in
 // from here). This entry exports `inject` and `apply` only. `ctx` stays in this file, in
-// host.ts (the one reader of dsh services for actions.ts and follow.ts, whose `ctx` wrappers are
-// one line each), views.ts and chrome.ts; React components get what they need through the
+// host.ts (the one reader of dsh services for actions.ts, follow.ts and the navigator's search,
+// whose `ctx` wrappers are one line each), views.ts and chrome.ts; React components get what they need through the
 // registrations' `inject` factory (docs/DSH.md "업스트림의 브라우저 코드 규칙").
 // Design: docs/archive/PLAN_3-0.md.
 
@@ -26,11 +26,13 @@ import { applyChrome } from "./chrome.ts";
 import type { ShellInjected } from "./contract.ts";
 import { FailureToast } from "./FailureToast.tsx";
 import { followShell } from "./follow.ts";
+import { hostOf } from "./host.ts";
 import { CHAT_TAB_ID, CHAT_TAB_KIND, FAILURE_TOAST_ID } from "./ids.ts";
 import { Navigator } from "./Navigator.tsx";
 import { NewProjectButton } from "./NewProjectButton.tsx";
 import { openEventSource } from "./event-stream.ts";
 import { createProjectFeed } from "./project-feed.ts";
+import { createConversationSearch } from "./search.ts";
 import type { ShellService } from "./service.ts";
 import { createShellStore } from "./store.ts";
 import { strings } from "./strings.ts";
@@ -99,10 +101,18 @@ export function apply(ctx: Context): void {
   // Before any registration: dsh must not reach its first-use start with its own behaviour.
   applyChrome(ctx);
 
+  // The navigator's conversation search over dsh's content search; it ends with the plugin.
+  const host = hostOf(ctx);
+  const search = createConversationSearch((query, signal) => host.searchSessions(query, signal), {
+    limit: host.searchLimit(),
+  });
+  ctx.effect(() => search.dispose);
+
   // One face for every registration, so the navigator, the center and the toast read one state.
   const injected: ShellInjected = {
     actions,
-    hooks: { shell: store, views: followCenterViews(ctx), project: feed.project },
+    search,
+    hooks: { shell: store, views: followCenterViews(ctx), project: feed.project, search },
   };
   const face = (): ShellInjected => injected;
 

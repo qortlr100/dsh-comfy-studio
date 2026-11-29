@@ -14,16 +14,9 @@ import { documentOperations } from "./operations.ts";
 import { findDocument, sliceOf } from "./read.ts";
 import { docReducer } from "./reducer.ts";
 import { readBlobText } from "./text.ts";
-import { DOC_COMPONENT, type DocItem, type DocSlice } from "./types.ts";
+import { DOC_COMPONENT, type DocItem } from "./types.ts";
 
 export * from "./types.ts";
-
-declare module "@cs/project/types" {
-  interface ComponentStates {
-    /** The project's documents; absent while the document component is not loaded. */
-    doc?: DocSlice;
-  }
-}
 
 declare module "@deepseek-ai/cordis" {
   interface Context {

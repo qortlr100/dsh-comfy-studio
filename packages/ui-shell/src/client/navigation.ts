@@ -1,5 +1,6 @@
 // Pure navigation rules of the shell: which project follows the main session, which chat
-// session opening a project shows, when a blank project chat goes back on our agent preset.
+// session opening a project shows, when a blank project chat goes back on our agent preset, and
+// what the navigator's rows show (state dots, pending proposal counts).
 // No React and no dsh types, so tests need no fixtures.
 
 export interface WorkspaceRow {
@@ -175,6 +176,136 @@ export function pickSession<S extends SessionInfo>(
   // the chat they left (a blank one they just started would otherwise drop out of the list).
   if (currentRow) return currentRow;
   return rows.find((row) => !row.blank);
+}
+
+/**
+ * The state dot of a navigator row, as dsh's `StateDot` draws it: `warning` while the session
+ * waits for the user, `ongoing` while it runs, `done` for a finished turn not yet seen.
+ */
+export type NavDot = "warning" | "ongoing" | "done";
+
+/**
+ * What the dot reads of dsh's session status (`useSessionStatus`, upstream
+ * packages/client/ui-session/src/client/index.ts `SessionStatus`); dsh's value fits as is.
+ */
+export interface SessionStatusFacts {
+  /** Undefined until dsh has a baseline for the session. */
+  readonly running: boolean | undefined;
+  readonly pendingInteraction: { readonly kind: string } | undefined;
+  /**
+   * A turn that stopped while the session was not the main one. dsh keeps this in the browser's
+   * memory only: a reload forgets it, and the dot with it.
+   */
+  readonly completionUnread: boolean;
+}
+
+/** The interaction kinds dsh's own rows show (upstream ui-workspace tree.ts `visiblePendingKind`). */
+const VISIBLE_PENDING: readonly string[] = ["approval", "plan-review", "question"];
+
+/** Higher is more urgent. */
+const URGENCY: Readonly<Record<NavDot, number>> = { warning: 3, ongoing: 2, done: 1 };
+
+/**
+ * A session row's dot, by dsh's own precedence (upstream ui-workspace rows/Rows.tsx
+ * `sessionStatuses`): a pending approval, plan review or question, then running, then a finished
+ * turn not yet seen. dsh's dot for running subagents alone is left out: the navigator lists no
+ * subagents.
+ * @param status - dsh's status of the session; undefined while dsh has none.
+ * @param listedRunning - `running` of the session list's row, used while the status has no
+ *   running fact yet (as dsh's rows do).
+ * @returns the dot, or null for none.
+ */
+export function sessionDot(
+  status: SessionStatusFacts | undefined,
+  listedRunning?: boolean,
+): NavDot | null {
+  const kind = status?.pendingInteraction?.kind;
+  if (kind !== undefined && VISIBLE_PENDING.includes(kind)) return "warning";
+  if ((status?.running ?? listedRunning) === true) return "ongoing";
+  if (status?.completionUnread === true) return "done";
+  return null;
+}
+
+/**
+ * The most urgent of several dots: warning, then ongoing, then done.
+ * @param dots - the dots; null for none.
+ * @returns the most urgent, or null when there is none.
+ */
+export function mostUrgent(dots: Iterable<NavDot | null>): NavDot | null {
+  let top: NavDot | null = null;
+  for (const dot of dots) {
+    if (dot !== null && (top === null || URGENCY[dot] > URGENCY[top])) top = dot;
+  }
+  return top;
+}
+
+/**
+ * A project row's dot: the most urgent dot among its sessions that are not archived.
+ * @param sessionIds - the sessions of the project's workspace.
+ * @param archived - archived session ids, left out.
+ * @param statusOf - dsh's status of a session.
+ * @param listedRunning - `running` of a session's list row.
+ * @returns the dot, or null.
+ */
+export function projectDot<Id extends string>(
+  sessionIds: readonly Id[],
+  archived: readonly string[],
+  statusOf: (sessionId: Id) => SessionStatusFacts | undefined,
+  listedRunning: (sessionId: Id) => boolean | undefined,
+): NavDot | null {
+  return mostUrgent(
+    sessionIds
+      .filter((id) => !archived.includes(id))
+      .map((id) => sessionDot(statusOf(id), listedRunning(id))),
+  );
+}
+
+/** What the count reads of a proposal of the project (`components.proj.proposals`). */
+export interface ProposalFacts {
+  readonly status: string;
+  /** The chat session whose agent made it; null for one made outside a chat. */
+  readonly session: string | null;
+}
+
+/**
+ * The pending proposals of the open project, counted by the chat session that made them: the
+ * user's approval is waiting there.
+ * @param proposals - the project's proposals by id; undefined while the state is not read.
+ * @returns session id → count; sessions without a pending proposal are absent.
+ */
+export function pendingProposalCounts(
+  proposals: Readonly<Record<string, ProposalFacts>> | undefined,
+): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const proposal of Object.values(proposals ?? {})) {
+    if (proposal.status !== "pending" || proposal.session === null) continue;
+    counts.set(proposal.session, (counts.get(proposal.session) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * The tab a key moves to in the frame's view strip (WAI-ARIA tabs): the arrows step and wrap
+ * around, Home and End jump to the ends.
+ * @param key - `KeyboardEvent.key`.
+ * @param index - the selected tab; -1 when none is.
+ * @param count - the number of tabs.
+ * @returns the index to select, or null when the key is not one of these.
+ */
+export function nextTabIndex(key: string, index: number, count: number): number | null {
+  if (count === 0) return null;
+  switch (key) {
+    case "ArrowRight":
+      return index < 0 ? 0 : (index + 1) % count;
+    case "ArrowLeft":
+      return index <= 0 ? count - 1 : index - 1;
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    default:
+      return null;
+  }
 }
 
 /**

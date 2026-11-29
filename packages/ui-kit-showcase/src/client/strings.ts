@@ -172,5 +172,13 @@ export const strings = {
     thumbBadge: "승인",
     thumbCheck: "고르기",
     thumbCheckedValue: (checked: boolean): string => (checked ? "체크됨" : "체크 안 됨"),
+    pickerOpenSingle: "하나 고르기",
+    pickerOpenMultiple: "여럿 고르기(최대 2)",
+    pickerTitle: "에셋 고르기",
+    pickerItems: [
+      { id: "p1", name: "숲 속의 아침", kind: "image" },
+      { id: "p2", name: "파일 10", kind: "image" },
+      { id: "p3", name: "바다 소리", kind: "audio" },
+    ] as const,
   },
 } as const;
