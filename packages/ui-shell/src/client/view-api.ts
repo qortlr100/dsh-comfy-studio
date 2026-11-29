@@ -4,7 +4,7 @@
 
 import type { WireCatalogEntry, WireHistory, WireProposalDecision, WireState } from "@cs/api/wire";
 import type { ProjectRecord } from "@cs/project/types";
-import { failureOf, isRecord, malformed } from "./api.ts";
+import { ApiError, failureOf, isRecord, malformed } from "./api.ts";
 import type { OperationInfo, RunCall, ViewApi } from "./service.ts";
 import { strings } from "./strings.ts";
 
@@ -202,6 +202,19 @@ export function createViewApi(fetchImpl: typeof fetch, open: () => OpenProject):
     async run(call) {
       const answer = await postJson(fetchImpl, "/api/cs/operation", callBody(call));
       if (!isProjectRecord(answer)) throw malformed("/api/cs/operation");
+      // An operation that failed while it ran (or was stopped) still answers 200, with the
+      // record that says so. That is no success: a caller would drop a draft or go on with
+      // the next call. A pending or running record (a background operation) is one.
+      if (answer.status === "failed") {
+        throw new ApiError(
+          200,
+          answer.error?.code ?? "operation_failed",
+          answer.error?.message ?? strings.operationFailed,
+        );
+      }
+      if (answer.status === "cancelled") {
+        throw new ApiError(200, "operation_cancelled", strings.operationCancelled);
+      }
       return answer;
     },
     async check(call) {

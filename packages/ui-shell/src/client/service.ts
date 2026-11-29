@@ -69,7 +69,12 @@ export interface ApiFailure extends Error {
  * does not re-read after it.
  */
 export interface ViewApi {
-  /** `POST /api/cs/operation` with `surface: "view"` and the feed's session. */
+  /**
+   * `POST /api/cs/operation` with `surface: "view"` and the feed's session. Resolves with the
+   * record when the operation is done, or pending or running (a background operation, or one
+   * that waits for an input). Rejects with an `ApiFailure` when the record came back failed
+   * (the record's own code and sentence) or cancelled: the server answers 200 for those.
+   */
   run(call: RunCall): Promise<ProjectRecord>;
   /** `POST /api/cs/operation/check`: the sentences that would refuse the call; none when it can run. */
   check(call: RunCall): Promise<string[]>;

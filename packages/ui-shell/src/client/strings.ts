@@ -69,6 +69,8 @@ export const strings = {
   actionFailed: (message: string): string => `작업을 마치지 못했습니다: ${message}`,
   requestFailed: (status: number): string => `서버가 요청을 거절했습니다(HTTP ${String(status)}).`,
   unexpectedAnswer: "서버의 응답을 읽지 못했습니다.",
+  operationFailed: "작업이 실패했습니다.",
+  operationCancelled: "작업이 멈췄습니다.",
   workspaceNotReady: "프로젝트의 작업공간을 찾지 못했습니다. 잠시 뒤 다시 시도하세요.",
   unknownSession: "채팅을 찾지 못했습니다.",
   noOpenProject: "열린 프로젝트가 없습니다.",

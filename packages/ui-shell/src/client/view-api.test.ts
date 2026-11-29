@@ -89,6 +89,34 @@ describe("createViewApi", () => {
     });
   });
 
+  it("rejects a record that failed or was stopped, and resolves an unfinished one", async () => {
+    const failed = setup(() =>
+      json({
+        id: "r2",
+        status: "failed",
+        error: { code: "blob_write", message: "디스크가 찼습니다." },
+      }),
+    );
+    await expect(failed.api.run({ operation: "doc.update" })).rejects.toMatchObject({
+      name: "ApiError",
+      code: "blob_write",
+      message: "디스크가 찼습니다.",
+    });
+    const bare = setup(() => json({ id: "r3", status: "failed" }));
+    await expect(bare.api.run({ operation: "x" })).rejects.toMatchObject({
+      code: "operation_failed",
+      message: strings.operationFailed,
+    });
+    const stopped = setup(() => json({ id: "r4", status: "cancelled" }));
+    await expect(stopped.api.run({ operation: "x" })).rejects.toMatchObject({
+      code: "operation_cancelled",
+    });
+    for (const status of ["pending", "running", "done"]) {
+      const { api } = setup(() => json({ id: "r5", status }));
+      await expect(api.run({ operation: "gen.run" })).resolves.toMatchObject({ status });
+    }
+  });
+
   it("rejects an answer that is not a record", async () => {
     const { api } = setup(() => json({ id: 1 }));
     await expect(api.run({ operation: "x" })).rejects.toThrow(strings.unexpectedAnswer);
