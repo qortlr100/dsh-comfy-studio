@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api.ts";
 import { strings } from "./strings.ts";
-import { createFeedReads, createViewApi } from "./view-api.ts";
+import { createFeedReads, createViewApi, labelsOf } from "./view-api.ts";
 import type { OpenProject } from "./view-api.ts";
 
 interface Call {
@@ -271,16 +271,38 @@ describe("createFeedReads", () => {
     await expect(createFeedReads(bad.impl).catalog()).rejects.toThrow(strings.unexpectedAnswer);
   });
 
-  it("keeps the labels of the operations that have one", async () => {
+  it("reads the operations with their labels and agent calls", async () => {
     const { impl, calls } = fakeFetch(() =>
       json([
-        { name: "asset.tag", label: "태그" },
-        { name: "asset.move" },
-        { name: "odd", label: 3 },
+        { name: "asset.tag", label: "태그", agent: "run" },
+        { name: "asset.move", agent: "propose" },
+        { name: "odd", label: 3, agent: "none" },
+        { name: "gen.run", agent: "by_state" },
+        { name: "strange", agent: "maybe" },
+        { label: "이름 없음", agent: "run" },
         "junk",
       ]),
     );
-    await expect(createFeedReads(impl).operationLabels()).resolves.toEqual({ "asset.tag": "태그" });
+    await expect(createFeedReads(impl).operations()).resolves.toEqual([
+      { name: "asset.tag", label: "태그", agent: "run" },
+      { name: "asset.move", label: null, agent: "propose" },
+      { name: "odd", label: null, agent: "none" },
+      { name: "gen.run", label: null, agent: "by_state" },
+    ]);
     expect(calls[0]?.url).toBe("/api/cs/operations");
+  });
+
+  it("rejects an operation list that is not a list", async () => {
+    const { impl } = fakeFetch(() => json({ operations: [] }));
+    await expect(createFeedReads(impl).operations()).rejects.toThrow(strings.unexpectedAnswer);
+  });
+
+  it("turns the list into the labels of the operations that have one", () => {
+    expect(
+      labelsOf([
+        { name: "asset.tag", label: "태그", agent: "run" },
+        { name: "asset.move", label: null, agent: "propose" },
+      ]),
+    ).toEqual({ "asset.tag": "태그" });
   });
 });

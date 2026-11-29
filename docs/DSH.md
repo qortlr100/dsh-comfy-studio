@@ -347,6 +347,14 @@ ctx.slots.inject("sidebar.workspaces", () =>
 | 채팅 본문      | `conversation.chat.node`(keyed), `conversation.chat.turnTail`(list/session), `conversation.chat.markdown.fence`(hoc/session), `conversation.chat.assistant-actions`(list/session), `tool.call.toolview`(keyed), `tool.call.images`(single/session)                                                                       |
 | 설정           | `settings.section`(list/root), `settings.general.item`(list/root), `settings.models.provider-card`(keyed/root), `settings.action`(list/root)                                                                                                                                                                             |
 
+### 채팅 안의 슬롯 (3-4에서 쓴 것)
+
+- **`tool.call.toolview`는 열쇠가 도구 이름 그대로인 keyed 슬롯이다**(와일드카드가 없다). 도구마다 `ctx.slots.register({ name: "tool.call.toolview", key: <도구 이름>, inject }, Component)`로 등록한다. props는 `ToolCallViewProps`(`@deepseek-ai/dsh-client-ui-tool/client`)이고 `phase`가 `preparing`·`start`·`result`다. 호스트 도구의 `output.presentationMeta`가 돌려준 값이 `result`의 `block.meta`(`unknown`)로 온다(**띄워 확인**, 2026-11-29: 우리 연산 도구의 메타로 카드를 그린다).
+- **대화가 그려진 뒤에 한 등록도 적용된다**(**띄워 확인**, 2026-11-29). 새로고침 직후에는 dsh의 기본 줄이 잠깐 보였다가 우리 줄로 바뀐다.
+- **등록한 항목은 기본 줄로 물러날 수 없다**(**소스 확인**, 2026-11-29: keyed 슬롯은 열쇠가 비었을 때만 `fallback`을 그린다. dsh의 기본 도구 카드는 내보내지 않는다). 그릴 것이 없는 결과도 등록한 쪽이 그려야 한다.
+- **끝난 턴의 도구 호출은 두 겹으로 접힌다**(**띄워 확인**, 2026-11-29): 턴의 접힌 줄 `button[data-turn-process]`와, 그 안의 단계 묶음 `[data-step-process]`(본문은 `hidden="until-found"`). 접힌 도구 줄은 DOM에 남아 있어 `count()`에는 잡히지만 보이지 않는다. 턴이 열려 있는 동안에는 펼쳐져 있다.
+- **`conversation.chat.turnTail`(list/session)은 `turn/end` 뒤에만 그려진다**(**띄워 확인**, 2026-11-29). 새로고침 뒤의 지난 턴에도 `status: "closed"`로 그려진다. owner의 `turn.turn`은 호스트의 `agents.turnBoundaryOf(session).lastTurn`과 같은 번호다(우리 제안의 `turn`). 이 슬롯은 `@deepseek-ai/dsh-client-ui-chat`이 선언하므로 그 패키지를 `dsh.client.inject`에 적는다.
+
 ## 화면 교체
 
 DreamVerse의 `@dv/ui-shell`이 쓰는 장치다. 아래 표의 방법은 기본 dsh 0.2.2-rc.5 위에서 **띄워 확인**했다. 확인한 것은 장치(슬롯 교체, 우측 탭, 채팅 재배치, 프로젝트 만들고 열기)가 동작한다는 것이고, 그 시험 코드는 위의 주의대로 규칙을 따르지 않은 형태였다.

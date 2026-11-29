@@ -104,7 +104,8 @@ test("a turn gives the agent the project's tools and state, and the chat draws i
     expect(lines).toContainEqual(expect.objectContaining({ status: "done", outputs: [] }));
 
     // The chat drew the turn: the prompt, the reply, and under the fold the reasoning and
-    // the tool call.
+    // the tool call (our chat cards' view of it: @cs/ui-chat-cards takes the tool views of our
+    // operation tools from dsh's generic row).
     await seeText(chat, "cs-turn:memo add a memo", STEP_TIMEOUT_MS);
     const fold = chat.locator(DSH_CHAT.process).first();
     await fold.waitFor({ timeout: STEP_TIMEOUT_MS });
@@ -114,7 +115,9 @@ test("a turn gives the agent the project's tools and state, and the chat draws i
         timeout: STEP_TIMEOUT_MS,
       })
       .toContain("The user wants a memo");
-    expect(await chat.locator(DSH_CHAT.toolCall(MEMO_TOOL)).count()).toBe(1);
+    expect(
+      await chat.locator(`[data-slot="tool.call.toolview"] [data-cs-tool="${MEMO_TOOL}"]`).count(),
+    ).toBe(1);
 
     // A change made from a view reaches the agent with its next turn.
     const run = await page.evaluate<{ status: string }>(

@@ -4,7 +4,7 @@ import type { OpenEvents, StreamEvent } from "./event-stream.ts";
 import type { HostSource } from "./host.ts";
 import type { WorkspaceRow } from "./navigation.ts";
 import { FEED_DEBOUNCE_MS, canRedo, canUndo, createProjectFeed } from "./project-feed.ts";
-import type { ProjectFeed } from "./service.ts";
+import type { OperationInfo, ProjectFeed } from "./service.ts";
 import { createShellStore } from "./store.ts";
 import { strings } from "./strings.ts";
 import type { FeedReads } from "./view-api.ts";
@@ -18,7 +18,7 @@ interface Deferred<T> {
 function fakeReads() {
   const states: { projectId: string; answer: Deferred<WireState> }[] = [];
   const catalogs: Deferred<WireCatalogEntry[]>[] = [];
-  const labels: Deferred<Record<string, string>>[] = [];
+  const labels: Deferred<OperationInfo[]>[] = [];
   const pending = <T>(list: Deferred<T>[]): Promise<T> =>
     new Promise<T>((resolve, reject) => {
       list.push({ resolve, reject });
@@ -29,7 +29,7 @@ function fakeReads() {
         states.push({ projectId, answer: { resolve, reject } });
       }),
     catalog: () => pending(catalogs),
-    operationLabels: () => pending(labels),
+    operations: () => pending(labels),
   };
   return { reads, states, catalogs, labels };
 }
@@ -417,6 +417,9 @@ describe("createProjectFeed", () => {
   });
 });
 
+const tag: OperationInfo = { name: "asset.tag", label: "태그", agent: "run" };
+const move: OperationInfo = { name: "asset.move", label: null, agent: "propose" };
+
 describe("catalog and operation labels", () => {
   it("reads both when the first project opens, not before and not again on a switch", () => {
     const { store, catalogs, labels } = setup();
@@ -431,12 +434,14 @@ describe("catalog and operation labels", () => {
     const { feed, store, catalogs, labels, streams, states } = setup();
     expect(feed.catalog.getSnapshot()).toBeNull();
     expect(feed.operationLabels.getSnapshot()).toEqual({});
+    expect(feed.operations.getSnapshot()).toEqual([]);
     store.set({ projectId: "A" });
     catalogs[0]?.resolve([entry("one")]);
-    labels[0]?.resolve({ "asset.tag": "태그" });
+    labels[0]?.resolve([tag, move]);
     await settle();
     expect(feed.catalog.getSnapshot()).toEqual([entry("one")]);
     expect(feed.operationLabels.getSnapshot()).toEqual({ "asset.tag": "태그" });
+    expect(feed.operations.getSnapshot()).toEqual([tag, move]);
     streams[0]?.send("catalog");
     expect(catalogs).toHaveLength(2);
     expect(labels).toHaveLength(2);
@@ -452,17 +457,41 @@ describe("catalog and operation labels", () => {
     const { feed, store, catalogs, labels, streams } = setup();
     store.set({ projectId: "A" });
     catalogs[0]?.resolve([entry("one")]);
-    labels[0]?.resolve({ a: "가" });
+    labels[0]?.resolve([tag]);
     await settle();
     const held = feed.catalog.getSnapshot();
     const heldLabels = feed.operationLabels.getSnapshot();
+    const heldOperations = feed.operations.getSnapshot();
     streams[0]?.send("catalog");
     catalogs[1]?.reject(new Error("down"));
-    labels[1]?.resolve({ a: "가" });
+    labels[1]?.resolve([{ ...tag }]);
     await settle();
     expect(feed.catalog.getSnapshot()).toBe(held);
     expect(feed.operationLabels.getSnapshot()).toBe(heldLabels);
+    expect(feed.operations.getSnapshot()).toBe(heldOperations);
     expect(console.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the operation list on a failed read and takes a changed one", async () => {
+    const { feed, store, labels, streams } = setup();
+    store.set({ projectId: "A" });
+    labels[0]?.resolve([tag]);
+    await settle();
+    const held = feed.operations.getSnapshot();
+    const notified = vi.fn();
+    feed.operations.subscribe(notified);
+    streams[0]?.send("catalog");
+    labels[1]?.reject(new Error("down"));
+    await settle();
+    expect(feed.operations.getSnapshot()).toBe(held);
+    expect(notified).not.toHaveBeenCalled();
+    streams[0]?.send("catalog");
+    labels[2]?.resolve([tag, move]);
+    await settle();
+    expect(feed.operations.getSnapshot()).toEqual([tag, move]);
+    expect(notified).toHaveBeenCalledTimes(1);
+    // The labels did not change: `asset.move` has none.
+    expect(feed.operationLabels.getSnapshot()).toEqual({ "asset.tag": "태그" });
   });
 });
 
