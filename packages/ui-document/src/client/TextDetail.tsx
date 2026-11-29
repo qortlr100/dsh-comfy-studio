@@ -59,6 +59,9 @@ export function TextDetail({
   /** The blob whose read failed; null when none did. */
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A restore replaces the text and drops the draft when it answers: nothing typed while it is
+  // out could be kept, so the fields are read-only until then.
+  const [restoring, setRestoring] = useState(false);
 
   const { content } = doc;
   // A document without a blob has no text yet.
@@ -98,7 +101,7 @@ export function TextDetail({
   const text = draftText ?? base ?? "";
   const nameProblem = nameError(name);
   const textProblem = textDirty ? textError(text) : null;
-  const canSave = dirty && nameProblem === null && textProblem === null && !busy;
+  const canSave = dirty && nameProblem === null && textProblem === null && !busy && !restoring;
 
   const save = (): void => {
     if (!canSave) return;
@@ -133,6 +136,7 @@ export function TextDetail({
           type="text"
           autoComplete="off"
           value={name}
+          readOnly={restoring}
           data-cs-doc-name=""
           onChange={(event) => {
             const value = event.currentTarget.value;
@@ -169,7 +173,7 @@ export function TextDetail({
               value={text}
               // While a newer text is on its way the pane still shows the older one: a draft begun
               // now would be typed on the old text and saved over the new one without a notice.
-              readOnly={stale && draftText === null}
+              readOnly={restoring || (stale && draftText === null)}
               data-cs-doc-body=""
               onChange={(event) => {
                 const value = event.currentTarget.value;
@@ -204,7 +208,13 @@ export function TextDetail({
           </div>
         </>
       )}
-      <Versions doc={doc} dirty={dirty} actions={actions} onRestored={onClearDraft} />
+      <Versions
+        doc={doc}
+        dirty={dirty}
+        actions={actions}
+        onRestoring={setRestoring}
+        onRestored={onClearDraft}
+      />
     </DetailFrame>
   );
 }

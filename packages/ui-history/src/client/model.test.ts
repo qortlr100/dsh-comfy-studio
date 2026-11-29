@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { WireState } from "@cs/api/wire";
+import type { ProjectRecord } from "@cs/project/types";
 import type { HistoryListState } from "./contract.ts";
 import { entries, record, recordId, stateAt, wireAsset } from "./fixtures.ts";
 import {
@@ -96,6 +98,14 @@ describe("mergeAssets", () => {
   });
 });
 
+/** A state with its records replaced. */
+function withRecords(state: WireState, records: ProjectRecord[]): WireState {
+  return {
+    ...state,
+    components: { ...state.components, proj: { ...state.components.proj, records } },
+  };
+}
+
 describe("rowsOf", () => {
   const labels = { "asset.folder_create": "폴더 만들기" };
 
@@ -128,16 +138,40 @@ describe("rowsOf", () => {
         { record: record({ id: "a" }), place: "before" },
       ],
     });
-    const rows = rowsOf(
-      list,
+    const state = withRecords(
       stateAt(["a", "b", "c"], { stale: { b: "a" }, superseded: { a: "b" } }),
-      labels,
+      [record({ id: "a" }), record({ id: "b" }), record({ id: "c", status: "running" })],
     );
+    const rows = rowsOf(list, state, labels);
     expect(rows.map((r) => [r.stale, r.superseded, r.unfinished])).toEqual([
       [false, false, true],
       [true, false, false],
       [false, true, false],
     ]);
+  });
+
+  it("draws a row from the state's record: one read as running that has finished since", () => {
+    // The page that holds `a` was read while it ran and is not read again (it is past the first
+    // page); the state has it as it is now, with its output.
+    const list = listOf({
+      entries: [
+        { record: record({ id: "b" }), place: "current" },
+        { record: record({ id: "a", status: "running" }), place: "before" },
+      ],
+    });
+    const state = withRecords(stateAt(["a", "b"]), [
+      record({ id: "a", status: "done", outputs: ["out1"] }),
+      record({ id: "b" }),
+    ]);
+    const withAsset = { ...state, assets: [{ ...wireAsset("out1", "image/png"), made_by: null }] };
+    const [, row] = rowsOf(list, withAsset, labels);
+    expect(row?.status).toBe("done");
+    expect(row?.unfinished).toBe(false);
+    expect(row?.thumbs.map((thumb) => thumb.id)).toEqual(["out1"]);
+    // A record ahead of the current position is not in the state: the list's own stays.
+    const ahead = rowsOf(list, withRecords(stateAt(["a"]), [record({ id: "a" })]), labels);
+    expect(ahead[0]?.id).toBe("b");
+    expect(ahead[0]?.place).toBe("after");
   });
 
   it("shows at most four thumbnails and counts the rest, skipping unknown assets", () => {

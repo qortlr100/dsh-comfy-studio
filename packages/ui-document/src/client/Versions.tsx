@@ -14,6 +14,8 @@ export interface VersionsProps {
   /** Whether the user has an unsaved draft of this document. */
   dirty: boolean;
   actions: Pick<DocActions, "readText" | "restore">;
+  /** Called with true when a restore is sent and with false when it answers. */
+  onRestoring: (restoring: boolean) => void;
   /** Called after a version was brought back. */
   onRestored: () => void;
 }
@@ -29,7 +31,7 @@ interface Loaded {
  * @param props - the document, whether a draft exists and the actions.
  * @returns the section.
  */
-export function Versions({ doc, dirty, actions, onRestored }: VersionsProps) {
+export function Versions({ doc, dirty, actions, onRestoring, onRestored }: VersionsProps) {
   const [chosen, setChosen] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -54,9 +56,11 @@ export function Versions({ doc, dirty, actions, onRestored }: VersionsProps) {
 
   const restore = (target: DocVersionEntry): void => {
     setBusy(true);
+    onRestoring(true);
     const run = async (): Promise<void> => {
       const done = await actions.restore(doc, target);
       setBusy(false);
+      onRestoring(false);
       setConfirming(false);
       if (done) {
         setChosen(null);

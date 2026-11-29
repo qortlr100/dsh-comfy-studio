@@ -180,10 +180,21 @@ export function rowsOf(
 ): HistoryRow[] {
   const proj = state?.components.proj;
   const upTo = proj === undefined ? null : new Set<string>(proj.records.map((record) => record.id));
+  // The list is read page by page and only its first page is read again when the state moves,
+  // so a record on an older page would keep the status it had when that page was read (a
+  // generation that has finished since would stay "running"). The state has every record up to
+  // the current position as it is now: where it has the record, the row is drawn from it.
+  const live = new Map<string, ProjectRecord>(
+    (proj?.records ?? []).map((record) => [record.id, record]),
+  );
+  const assets: Readonly<Record<string, WireAsset>> =
+    state === null
+      ? list.assets
+      : { ...list.assets, ...Object.fromEntries(state.assets.map((each) => [each.id, each])) };
   return list.entries.map((entry) => {
-    const { record } = entry;
+    const record = live.get(entry.record.id) ?? entry.record;
     const operation = record.operation ?? "";
-    const thumbs = thumbsOf(record, list.assets);
+    const thumbs = thumbsOf(record, assets);
     return {
       id: record.id,
       record,
