@@ -1,0 +1,6 @@
+# Adds the parts showcase to a dsh: `pnpm dsh:start --patch packages/ui-kit-showcase/showcase.patch.yml`.
+# The integration tests launch with this file too. The row names the host entry by path, because a
+# `--patch` row resolves package names from the profile, where this package is not installed.
+- insert:
+    - id: cs-ui-kit-showcase
+      name: ./src/index.ts
