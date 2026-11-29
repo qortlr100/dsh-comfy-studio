@@ -24,8 +24,10 @@ function fakeShell() {
     undo: unused,
     redo: unused,
     cancelRecord: unused,
+    acceptStale: unused,
     history: unused,
     get: unused,
+    text: unused,
     post: unused,
     upload: unused,
     async decideProposal(proposal, decision) {

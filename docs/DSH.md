@@ -482,6 +482,13 @@ dsh가 싣고 오는 언어는 영어, 중국어, 일본어, 스페인어, 프�
 
 **우리 플러그인도 브라우저 쪽 서비스를 내놓을 수 있다**(**띄워 확인**, 2026-11-29): 브라우저 절반의 `apply`에서 `ctx.provide("csShell", 값)`을 부르고, `Context`의 멤버는 타입만 있는 모듈에서 선언 병합으로 더한다(`packages/ui-shell/src/client/service.ts`). 다른 플러그인의 브라우저 절반이 `inject`에 그 이름을 적으면 서비스가 나올 때까지 기다렸다가 올라온다. 서비스가 없으면 그 플러그인은 올라오지 않고 부팅 로그에 `pending (waiting for service: csShell)` 경고가 남는데, 조합 시험은 이것을 콘솔 문제로 센다. 업스트림의 예는 `ui-file-actions`의 `ctx.provide('fileActions', …)`다(**소스 확인**).
 
+3-6의 내비게이터가 더 쓴 것(**띄워 확인**, 조합 시험 `navigator.test.ts`, 2026-11-29):
+
+- **세션 상태**: 슬롯 `sidebar.workspaces`의 props에 훅 `useSessionStatus`가 온다(타입은 `@deepseek-ai/dsh-client-ui-session/client`). 턴이 도는 동안 `running`이 참이고, 주 세션이 아닌 세션에서 턴이 끝나면 `completionUnread`가 참이 되며 그 세션을 열면 꺼진다. `completionUnread`는 브라우저의 메모리에만 있어 새로고침하면 사라진다(**소스 확인**).
+- **이름 바꾸기**: `ctx.sessions.using(id, { source }, (ref) => ref.binding.session.rename(title))`. `source`는 플러그인마다 자기 열쇠를 선언 병합으로 더한다(`declare module "@deepseek-ai/dsh-api-session-controller/client" { interface SessionReferenceSourceMap { csNavigator: unknown } }`). 바꾼 이름은 새로고침 뒤에도 남는다.
+- **보관**: `ctx.uiWorkspace.archiveSession(id, { stopActivity? })`. 턴이 도는 세션은 거절한다(오류의 이름 `WorkspaceArchiveError`, `rpcError.code`가 `workspace/session-active`). `{ stopActivity: true }`로 다시 부르면 멈추고 보관한다.
+- **검색**: `ctx.sessions.search(query, signal)`과 `searchResultLimit`. **기본 구성에서는 본문 검색이 꺼져 있다**: `session-query-sqlite`는 프로필에 실려 있지만 `dsh-base`와 `dsh-web-app`이 `openAt: never`로 두어, 부르면 "session search is disabled"로 거절된다. 뒤의 패치 계층에서 `{ id: session-query-sqlite, config: { path, openAt: "first-search" } }`로 덮으면 켜지고, 답의 조각(snippet)에 사용자가 쓴 글이 온다(시험용 덮어쓰기로 확인. 번들에는 넣지 않았다).
+
 로그인한 페이지에서 `new EventSource("/cs/events?project=<id>")`는 따로 할 일 없이 된다(**띄워 확인**, 2026-11-29): 로그인 쿠키가 같이 가고 이름 붙은 이벤트(`ready`, `record`, `line` …)가 온다.
 
 ## 호스트 쪽
@@ -598,8 +605,8 @@ dsh 웹(`dsh-web-app` 번들)에서 에이전트가 가질 도구·스킬·페�
 | 서브에이전트 | `subagent`(`description`, `prompt`)를 부르면 자식이 따로 돌고 끝나면 마지막 글이 부모에게 메시지로 와서 부모가 이어 간다. 자식은 부모의 구성을 물려받아 프로젝트 도구와 프로젝트 규칙·상태를 받는다(**띄워 확인**). 자식 세션은 우리 내비게이터에 줄로 뜨지 않는다(**띄워 확인(실험)**). `tool-subagent` 행의 `agentPreset`·`allowedAgentPresets`로 자식의 프리셋을 정하거나 고르게 할 수 있다(**소스 확인**) | 이름 있는 역할 에이전트, 검수 판정과 재시도, 위임 카드 | `docs/subsystems/subagent.md` |
 | 첨부 | 입력창이 파일을 받는다. 이미지(PNG·JPEG·WebP·GIF, 20장까지)는 모델 항목에 `input: [text, image]`가 있으면 요청에 이미지로 실린다. 없으면 보내기가 막힌다. 그 밖의 파일은 사본이 `$DSH_HOME/attachments/v1/…`에 생기고 에이전트에게는 그 경로를 알리는 글만 간다(**띄워 확인(실험)**). 호스트 플러그인은 `ctx.attachments`(`imageHostPath`, `fileHostPath`, `readImage`, `readFileStream`)로 참조에서 경로와 바이트를 얻는다(`imageHostPath`는 **띄워 확인**, 2026-11-29. 나머지는 **소스 확인**). 입력창의 숨은 `input[type=file]`이 파일을 받아 `POST /api/session/uploadFileBinary`로 올리고, 올리는 중이거나 실패한 파일이 있으면 보내기 단추가 꺼져 있다(이미지가 아닌 바이트를 `.png`로 올리면 계속 꺼져 있다). 이미지를 받는 모델에게 가는 사용자 메시지는 dsh의 안내 글(이름, sha256, 저장된 사본의 경로), 이미지, 사용자가 쓴 글의 차례다(**띄워 확인**, 2026-11-29). 에이전트 루프는 `agent/pre-step` 사슬이 끝난 뒤에 `user/message`를 기록하므로, 그 스텝의 메시지에 무언가를 맞추려면 `user/message` 이벤트가 아니라 pre-step에서 한다(**소스 확인**). 도구 결과도 이미지를 싣는다(`{ type: "image", attachment }` 블록. `ctx.attachments.saveImage`로 저장한 참조): OpenAI 호환 경로에서는 도구 메시지 뒤의 user 메시지("Attached image(s) from tool result:")로 가고, 도구 메시지에는 dsh가 사본의 이름·sha256·경로 안내를 덧붙인다. 같은 인자로 같은 도구를 되풀이해 부르면 dsh가 그만하라는 user 메시지를 넣는다(**띄워 확인**, 2026-11-29. `tests/integration/media.test.ts`). 저장소는 이미지를 정규화하고(긴 변 2048까지), 선언한 종류와 바이트가 다르면 거절한다. 이미지를 받지 않는 모델에게는 자리 표시 글로 바뀌고, 요청 하나에 50장을 넘으면 오래된 것부터 글이 된다(**소스 확인**) | 오디오·영상을 에이전트가 볼 수 있는 모양으로 바꾸는 것(2-6). 첨부를 프로젝트의 에셋으로 들이는 것은 2-5가 만들었다(`@cs/asset`. 첨부 저장소는 home에 있고 에셋은 프로젝트 폴더로 복사된다) | `docs/subsystems/attachment.md` |
 | 메시지 | 복사, 좋아요·싫어요, "Branch into a new conversation"(그 메시지에서 새 세션으로 갈라지고 우리 내비게이터에 뜬다. **띄워 확인(실험)**) | 답 다시 만들기, 보낸 글을 고쳐 다시 보내기(버튼도 메뉴도 문자열도 없다) | — |
-| 대화 검색 | 세션 전문 검색 백엔드(`session-query-sqlite`)와 세션 컨트롤러의 `search`, 입력창의 `@`로 다른 세션 참조(**소스 확인**) | 에이전트가 쓰는 검색 도구. 우리 셸의 검색 입력(3-6) | — |
-| 진행·안 읽음 | 브라우저 쪽 서비스 `uiSession.sessionStatus`가 세션별 `running`·`pendingInteraction`·`completionUnread`를 준다(**소스 확인**. 우리 플러그인에서 읽어 보지 않았다) | 우리 내비게이터의 표시(3-6) | — |
+| 대화 검색 | 세션 전문 검색 백엔드(`session-query-sqlite`)와 세션 컨트롤러의 `search`, 입력창의 `@`로 다른 세션 참조(**소스 확인**. `search`는 3-6에서 불러 봤다: 기본 구성에서는 색인이 꺼져 있어 거절된다. "브라우저 쪽 서비스") | 에이전트가 쓰는 검색 도구(셸의 검색 입력은 3-6에서 했다) | — |
+| 진행·안 읽음 | 브라우저 쪽 서비스 `uiSession.sessionStatus`가 세션별 `running`·`pendingInteraction`·`completionUnread`를 준다(**띄워 확인**, 2026-11-29: 슬롯 `sidebar.workspaces`의 props `useSessionStatus`로 읽었다) | —(내비게이터의 점은 3-6에서 했다) | — |
 | 기억 | 서드파티 MCP 기억 서버 세 가지의 예시 구성만 있다(기본 꺼짐) | | `docs/user/guide/mcp-memory.md` |
 | 원격 접속 | 리버스 프록시 + `--trusted-host`. 로그인은 토큰 주소 + 세션 쿠키(아래 "리버스 프록시와 로그인") | | `docs/user/guide/public-deployments.md` |
 
@@ -762,7 +769,10 @@ span[class$="_brandMark"]:has(> [data-slot="sidebar.brand.mark"]:empty) { displa
 - 왼쪽 사이드바의 `sidebar.workspaces` 자리는 dsh의 사이드바 뷰포트가 스크롤한다. 그 안의 우리 요소에 `overflow`를 주면 줄 아래로 내려오는 메뉴가 잘린다(2026-11-28에 밟았다. Playwright는 스크롤해서 누르므로 클릭은 통과한다. 시험은 `document.elementFromPoint`로 가려지지 않았는지를 본다).
 - `pointer-events: none`인 요소는 Playwright의 `click()`이 기다리다 시간 초과로 끝난다. 눌러도 아무 일이 없는지를 볼 때는 `page.mouse.click(x, y)`로 좌표를 누른다.
 - 헤드리스 확인에서 `page.evaluate`에 넘기는 문자열은 식이다. `locator.evaluate`에 함수 모양의 문자열을 넘기면 요소를 받지 못한다. 선택자를 문자열 안에 넣어 `page.evaluate`로 부른다.
-- 헤드리스 확인 환경에 한국어 글꼴이 없으면 스크린샷의 한국어가 네모로 나온다. DOM의 글자로 확인한다.
+- 헤드리스 확인 환경에 한국어 글꼴이 없으면 스크린샷의 한국어가 네모로 나온다. DOM의 글자로 확인한다. 한국어 글의 폭도 실제와 다르므로, 넘침을 보는 시험은 한국어 이름표의 폭에 기대지 않는다(3-6의 탭 줄 시험은 긴 영어 이름으로 넘치게 한다).
+- dsh의 `Tag`와 `Switch`는 `data-*` 속성을 DOM에 넘기지 않는다(**띄워 확인**, 2026-11-29). 시험의 손잡이는 감싸는 요소에 단다. `Select`의 메뉴는 `Modal` 안에서도 `role="menuitem"`으로 뜬다.
+- 도구가 `presentationMeta`를 주지 않으면 결과 블록의 `meta`는 비어 있다. 결과 블록에는 `callTime`과 `time`은 있고 턴 번호는 없다(**띄워 확인**, 2026-11-29). 카드가 무엇을 찾아야 하면 도구가 메타로 id를 싣는다.
+- 같은 체크아웃에서 조합 시험을 여러 개 따로 띄우면 서로를 깨뜨린다: 띄울 때마다 브라우저 번들을 다시 빌드해서, 돌고 있던 다른 dsh의 페이지가 번들을 못 받거나 다시 올라온다(3-6에서 여러 에이전트가 같이 돌리다 겪었다). 한 번에 하나만 돌린다.
 - 프로필의 번들 링크는 절대 경로다. 저장소 폴더를 옮기거나 다른 워크트리에서 띄우려면 링크를 다시 건다("워크트리와 DSH_HOME").
 - Playwright는 크기가 0인 요소를 "숨김"으로 본다. 표시용 빈 요소를 기다릴 때는 `state: 'attached'`를 쓴다.
 - 토스트 같은 알림은 화면에 안 보이는 `aria-live` 사본이 따로 있다. 시험에서 보이는 요소만 골라야 한다.
@@ -919,6 +929,7 @@ const session = await openPage(dsh.url, { modelConfigured: true });
 
 - **채팅에서 남은 것.** 메시지·추론·도구 호출·중지·탭을 닫아도 도는 턴은 1-3에서 확인했다("실제 모델로 확인한 것"). 남은 것: 채팅 안의 카드 슬롯에 우리 React 컴포넌트를 그리는 것(3-4), 승인을 묻는 도구, 첨부와 이미지 입력, 긴 대화의 압축, 재생성·편집·분기, DeepSeek 프로바이더에서의 동작(추론 표시, 웹 검색), 설정 화면의 폼으로 프로바이더를 추가하는 것.
 - **홈에서 우측 패널을 다시 펼치는 길.** 홈으로 가면 패널을 접을 뿐이고 패널은 dsh의 것이다. dsh의 펼침 버튼이 홈에서도 남아 있으면 사용자가 눌러 직전 세션의 채팅을 볼 수 있다(리뷰가 소스로 짚었다. 띄워 보지 않았다, **미확인**). 막으려면 dsh 내부에 기대는 장치가 하나 더 든다. 사용자가 고른 "최소"의 밖이라 하지 않았다.
+- **3-6의 화면에서 보지 못한 것.** 응답 대기의 점(승인·질문이 실제로 떠 있을 때), 제안 수 배지와 캐릭터의 대기 중인 제안 표시를 브라우저에서, 스토리지의 실패 경로(연결 확인 실패, 실패한 복제), 문서 본문 읽기의 실패와 다시 시도, 실제 한국어 글꼴에서의 폭과 어두운 테마, 실제 모델이 프리셋 도구를 부를 때의 카드.
 - **셸(3-0)에서 보지 못한 것.** 브라우저 탭 둘이 같은 프로젝트를 볼 때(대화가 있는 세션이 여럿일 때의 목록과 전환은 1-3에서 확인했다), 플러그인이 내려갈 때 두 장치가 되돌아가는지, 브랜드에 키보드로 닿아 Enter를 누르는 경우(CSS로는 막지 못한다), 접힌 사이드바의 모양.
 - **슬롯 등록의 `store` 칸.** `inject`(값, 콜백)와 `hooks`, TSX와 JSX 자동 런타임, dsh 타입으로 하는 타입 검사, 공유 모듈 열한 개만 external로 둔 빌드, Astryx가 전혀 없는 브라우저 번들은 1-1에서 확인했다(2026-11-26).
 - 서드파티 패키지가 같이 실린 브라우저 번들, 공유 모듈의 하위 경로(`zod/v4` 등), 플러그인이 내려갈 때 로더가 우리 `<style>`을 지우는 것, 호스트 절반을 고쳤을 때 다시 실리는지.

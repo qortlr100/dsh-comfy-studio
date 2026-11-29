@@ -3,7 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SEAT_WAIT_MS, createShellActions, projectReader } from "./actions.ts";
 import { ApiError } from "./api.ts";
 import type { ShellClient } from "./contract.ts";
-import type { HostSessionList, HostSource, HostWorkspaceList, ShellHost } from "./host.ts";
+import type {
+  ArchiveResult,
+  HostSessionList,
+  HostSource,
+  HostWorkspaceList,
+  ShellHost,
+} from "./host.ts";
 import type { SessionInfo, WorkspaceRow } from "./navigation.ts";
 import { createShellStore } from "./store.ts";
 import { strings } from "./strings.ts";
@@ -48,6 +54,10 @@ interface FakeOptions {
   ready?: boolean;
   workspaces?: WorkspaceRow[];
   sessions?: SessionInfo[];
+  /** dsh's answer to a rename; default success. */
+  rename?: (id: string, title: string) => Promise<void>;
+  /** dsh's answer to an archive; default success. */
+  archive?: (id: string, stopActivity: boolean) => Promise<ArchiveResult>;
 }
 
 /** A hand-made dsh face that records what the actions call. */
@@ -109,6 +119,16 @@ function fakeHost(options: FakeOptions = {}) {
       calls.push("collapseRightPanel");
     },
     claimFirstVisit: () => false,
+    renameSession: (id, title) => {
+      calls.push(`renameSession ${id} ${title}`);
+      return options.rename?.(id, title) ?? Promise.resolve();
+    },
+    archiveSession: (id, stopActivity) => {
+      calls.push(`archiveSession ${id}${stopActivity ? " stop" : ""}`);
+      return options.archive?.(id, stopActivity) ?? Promise.resolve("archived");
+    },
+    searchSessions: () => Promise.reject(new Error("not used by the actions")),
+    searchLimit: () => 20,
   };
   return { host, calls, workspaces, sessions, mounted, chatTab };
 }
@@ -647,5 +667,58 @@ describe("undo, redo and reportFailure", () => {
     actions.undo();
     await settle();
     expect(store.getSnapshot().failure?.message).toBe(strings.actionFailed(strings.noOpenProject));
+  });
+});
+
+describe("renameSession", () => {
+  it("hands dsh the trimmed title, and nothing for a blank one", async () => {
+    const { actions, calls, store } = setup();
+    actions.renameSession("s1", "  Sketches  ");
+    actions.renameSession("s2", "   ");
+    await settle();
+    expect(calls).toEqual(["renameSession s1 Sketches"]);
+    expect(store.getSnapshot().failure).toBeNull();
+  });
+
+  it("shows dsh's refusal in the toast", async () => {
+    const { actions, store } = setup({
+      rename: () => Promise.reject(new Error("title too long")),
+    });
+    actions.renameSession("s1", "x");
+    await settle();
+    expect(store.getSnapshot().failure?.message).toBe(strings.actionFailed("title too long"));
+  });
+});
+
+describe("archiveSession", () => {
+  it("archives and resolves archived", async () => {
+    const { actions, calls } = setup();
+    await expect(actions.archiveSession("s1")).resolves.toBe("archived");
+    expect(calls).toEqual(["archiveSession s1"]);
+  });
+
+  it("resolves active, without a toast, when dsh refuses for running work; the retry stops it", async () => {
+    const { actions, calls, store } = setup({
+      archive: (_id, stop) => Promise.resolve(stop ? "archived" : "active"),
+    });
+    await expect(actions.archiveSession("s1")).resolves.toBe("active");
+    expect(store.getSnapshot().failure).toBeNull();
+    await expect(actions.archiveSession("s1", { stopActivity: true })).resolves.toBe("archived");
+    expect(calls).toEqual(["archiveSession s1", "archiveSession s1 stop"]);
+  });
+
+  it("shows another refusal in the toast and resolves failed", async () => {
+    const { actions, store } = setup({
+      archive: () => Promise.reject(new Error("host gone")),
+    });
+    await expect(actions.archiveSession("s1")).resolves.toBe("failed");
+    expect(store.getSnapshot().failure?.message).toBe(strings.actionFailed("host gone"));
+  });
+
+  it("does nothing once disposed", async () => {
+    const { actions, calls } = setup();
+    actions.dispose();
+    await expect(actions.archiveSession("s1")).resolves.toBe("failed");
+    expect(calls).toEqual([]);
   });
 });

@@ -97,6 +97,7 @@ import { strings } from "./strings.ts";
 | `ProgressBar` | 진행 막대. `value`가 없으면 흐르는 막대 | `value`(0~1), `label`, `tone` |
 | `EmptyState` | 내용이 없는 자리의 안내 | `title`, `description`, `icon`, `action`, `variant`(`page`·`inline`) |
 | `MediaThumb` | 에셋의 미리 보기 타일. 썸네일이 없거나 못 읽으면 종류의 아이콘 | `kind`(`image`·`video`·`audio`·`file`), `src`, `alt`, `ratio`, `fit`, `durationSec`, `badge`, `corner`, `selected`, `onClick` |
+| `MediaPickerDialog` | 에셋을 골라 돌려주는 창(3-6). 검색 칸과 `MediaThumb` 타일의 격자 | `open`, `title`, `items`(`{id, name, kind, thumbUrl, durationSec?}`), `multiple`, `max`, `confirmLabel`, `onPick(ids)`, `onClose` |
 
 상태 표시는 dsh `Tag`(`tone`: `success`·`info`·`warning`·`danger`·`neutral`)와 `StateDot`를 쓴다.
 
@@ -117,6 +118,8 @@ import { strings } from "./strings.ts";
 - **`Tree`**: 탭 순서에는 행 하나만 있다(roving tabindex). ↑↓·Home·End는 비활성 행을 건너뛴다. →는 접힌 것을 펴고 펴진 것이면 첫 자식으로, ←는 펴진 것을 접고 아니면 부모로 간다. Enter와 Space가 고른다. 화살표(`data-cs-tree-toggle`)는 접고 펴기만 하고 고르지 않는다. 행을 누르면 고르기만 하고 펴지 않는다. `renderActions`의 내용은 hover나 포커스일 때 보인다. `expandedIds`를 주면 제어 모드다. 행에 `data-cs-tree-id="<id>"`가 있다.
 - **`ProgressBar`**: `value`는 0~1로 맞추고 `aria-valuenow`는 백분율이다. `value`가 없으면 흐르는 막대이고 `aria-valuenow`가 없다.
 - **`MediaThumb`**: API를 모른다(주소는 쓰는 쪽이 준다). 이미지는 `loading="lazy"`로 읽고, 읽지 못하면 그 `src`를 기억해 종류의 아이콘으로 바꾼다(`src`가 바뀌면 다시 읽는다). dsh에 이미지·오디오 아이콘이 없어 `FileTypeIcon`과 재생·마이크 아이콘이 대신한다. `onClick`을 주면 버튼이 된다(`role="button"`, `aria-pressed`는 `selected`, Enter·Space는 타일 자신에 포커스가 있을 때만). `corner`에 넣은 것(체크박스 등)의 클릭과 키는 타일로 올라가지 않는다. 고른 표시는 안쪽 `outline`이라 자리를 밀지 않는다. 길이 배지는 영상·오디오에만 뜬다. 시험 손잡이는 `data-cs-media-placeholder="<종류>"`, `data-cs-media-duration`이다.
+- **`MediaPickerDialog`**: API를 모른다(고를 것의 목록은 쓰는 쪽이 준다). 열 때마다 새로 올라와 앞서 고른 것이 남지 않는다. 하나 고르기에서는 새로 고른 것이 앞의 것을 바꾸고, 여럿 고르기에서는 `max`에 닿으면 더 고르지 못한다. 확인을 눌러야 `onPick`이 불린다.
+- **`EmptyState`는 `data-*` 속성을 넘기지 않는다.** 시험의 손잡이는 감싸는 요소에 단다.
 - **`Spinner`**: `role="status"`이고 이름은 `label`(기본 "불러오는 중")이다. 기본 크기는 16이다.
 - **`DataList`**: `<dl>`이다. `row`의 이름 폭은 `--cs-data-list-label-width`(기본 96px)다.
 

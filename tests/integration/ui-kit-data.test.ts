@@ -178,6 +178,68 @@ test("the display parts respond to mouse and keyboard in both themes", async () 
   }
 });
 
+test("MediaPickerDialog searches, picks one or several up to the limit, and cancels", async () => {
+  const dsh = await launchDsh({ patches: [SHOWCASE_PATCH] });
+  try {
+    const session = await openPage(dsh.url);
+    try {
+      const { page } = session;
+      const root = await openShowcase(page);
+      const section = await kitSection(root, "media-picker");
+      const picked = section.locator('[data-cs-kit-value="media-picker-picked"]');
+      const item = (id: string): Locator => page.locator(`[data-cs-media-picker-item="${id}"]`);
+      const confirm = page.locator("[data-cs-media-picker-confirm]");
+      const step = { timeout: KIT_STEP_TIMEOUT_MS };
+
+      // Single: a click picks one, a second click moves the pick; confirm is off until then.
+      await section.locator('[data-cs-picker-open="single"]').click();
+      await item("p1").waitFor(step);
+      expect(await confirm.isDisabled()).toBe(true);
+      await item("p1").locator("[role=button]").click();
+      await item("p2").locator("[role=button]").click();
+      expect(await item("p1").locator("[role=button]").getAttribute("aria-pressed")).toBe("false");
+      await confirm.click();
+      await expect.poll(() => picked.innerText()).toBe("p2");
+      await item("p1").waitFor({ state: "detached", ...step });
+
+      // Multiple with a limit of two: the third tile cannot be added; the search narrows.
+      await section.locator('[data-cs-picker-open="multiple"]').click();
+      await item("p1").waitFor(step);
+      await item("p3").locator("[role=button]").click();
+      await item("p1").locator("[role=button]").click();
+      await item("p2").locator("[role=button]").click();
+      expect(await item("p2").locator("[role=button]").getAttribute("aria-pressed")).toBe("false");
+      expect(await page.locator("[data-cs-media-picker-count]").innerText()).toBe("2개 선택");
+      await page.locator("[data-cs-media-picker-search]").fill("바다");
+      await item("p1").waitFor({ state: "detached", ...step });
+      expect(await item("p3").count()).toBe(1);
+      await page.locator("[data-cs-media-picker-search]").fill("없는 이름");
+      await page.locator("[data-cs-media-picker-empty]").waitFor(step);
+      await page.locator("[data-cs-media-picker-search]").fill("");
+      await confirm.click();
+      await expect.poll(() => picked.innerText()).toBe("p3,p1");
+
+      // Cancel leaves the value alone and a reopened dialog starts empty.
+      await section.locator('[data-cs-picker-open="multiple"]').click();
+      await item("p2").locator("[role=button]").click();
+      await page.locator("[data-cs-media-picker-cancel]").click();
+      await item("p2").waitFor({ state: "detached", ...step });
+      expect(await picked.innerText()).toBe("p3,p1");
+      await section.locator('[data-cs-picker-open="multiple"]').click();
+      await item("p2").waitFor(step);
+      expect(await confirm.isDisabled()).toBe(true);
+      await page.keyboard.press("Escape");
+      await item("p2").waitFor({ state: "detached", ...step });
+
+      expect(session.issues).toEqual([]);
+    } finally {
+      await session.close();
+    }
+  } finally {
+    await dsh.stop();
+  }
+});
+
 test("MediaThumb loads, falls back, selects, and the format helpers print fixed text", async () => {
   const dsh = await launchDsh({ patches: [SHOWCASE_PATCH] });
   try {

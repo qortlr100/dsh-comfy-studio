@@ -1,8 +1,22 @@
-// Types only: what the shell's modules share with each other, and the slot the shell declares
-// for the views other packages draw in the center. Spec: docs/archive/PLAN_3-0.md "만들 것".
+// Types only: what the shell's modules share with each other, the slot the shell declares for
+// the views other packages draw in the center, and the label of the shell's session references
+// (a declaration merge into dsh's session controller). Spec: docs/archive/PLAN_3-0.md "만들 것".
 
 import type { WireProject } from "@cs/api/wire";
+import type {} from "@deepseek-ai/dsh-api-session-controller/client";
 import type { ProjectFeed } from "./service.ts";
+import type { SearchState } from "./search.ts";
+
+declare module "@deepseek-ai/dsh-api-session-controller/client" {
+  interface SessionReferenceSourceMap {
+    /**
+     * The navigator's short-lived session references (`host.ts` `SESSION_SOURCE`): a rename
+     * holds one for its call. Every plugin declares its own label this way; dsh's sidebar uses
+     * `workspaceOperation`.
+     */
+    csNavigator: unknown;
+  }
+}
 
 /** A value with the two members the slot renderer turns into a `use<Name>(selector)` hook. */
 export interface Observable<T> {
@@ -93,6 +107,30 @@ export interface ShellActions {
   undo(this: void): void;
   /** Move the open project's current position one step forward (`POST /api/cs/redo`). */
   redo(this: void): void;
+  /**
+   * Give a chat session the user's title. A blank title does nothing; a refusal shows in the
+   * toast. The row takes the new title from dsh's session list.
+   */
+  renameSession(this: void, sessionId: string, title: string): void;
+  /**
+   * Archive a chat session; it leaves the navigator with dsh's archive list. Never rejects:
+   * `active` means dsh refused because the session has work running and nothing changed (ask
+   * the user, then call again with `stopActivity`), `failed` that the toast shows why.
+   */
+  archiveSession(
+    this: void,
+    sessionId: string,
+    options?: { stopActivity?: boolean },
+  ): Promise<ArchiveOutcome>;
+}
+
+/** How an archive ended (see `ShellActions.archiveSession`). */
+export type ArchiveOutcome = "archived" | "active" | "failed";
+
+/** The navigator's conversation search box (search.ts). */
+export interface SearchControls {
+  /** The box's text changed; empty returns to the list. */
+  setText(this: void, text: string): void;
 }
 
 /** One registered view of the open project, as the frame's view switch shows it. */
@@ -106,12 +144,18 @@ export interface CenterViewTab {
 /** What every shell registration's `inject` factory hands over. Built once in `apply`. */
 export interface ShellInjected {
   actions: ShellActions;
-  /** Reach a component as `useShell(selector)`, `useViews(selector)` and `useProject(selector)`. */
+  search: SearchControls;
+  /**
+   * Reach a component as `useShell(selector)`, `useViews(selector)`, `useProject(selector)` and
+   * `useSearch(selector)`.
+   */
   hooks: {
     shell: Observable<ShellState>;
     views: Observable<readonly CenterViewTab[]>;
     /** The open project's feed, the one `ctx.csShell.project` serves. */
     project: Observable<ProjectFeed>;
+    /** The navigator's conversation search. */
+    search: Observable<SearchState>;
   };
 }
 

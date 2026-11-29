@@ -27,6 +27,30 @@ export const strings = {
   showChats: "채팅 목록 펼치기",
   hideChats: "채팅 목록 접기",
 
+  // Chat rows: menu, state dots, proposals
+  sessionMenu: "채팅 메뉴",
+  renameSessionLabel: "채팅 이름",
+  archiveSession: "보관",
+  archiveActiveTitle: "실행 중인 채팅을 보관할까요?",
+  archiveActiveBody: (title: string): string =>
+    `‘${title}’ 채팅에서 작업이 실행 중입니다. 실행을 멈추고 보관합니다. 대화 기록은 그대로 남습니다.`,
+  archiveStop: "멈추고 보관",
+  dotWarning: "응답 대기",
+  dotOngoing: "실행 중",
+  dotDone: "새 답변",
+  pendingProposals: (count: number): string => `승인을 기다리는 제안 ${String(count)}개`,
+
+  // Search
+  searchLabel: "프로젝트와 대화 검색",
+  searchPlaceholder: "검색",
+  searchClear: "검색어 지우기",
+  searchProjects: "프로젝트",
+  searchChats: "대화",
+  searchPending: "대화 내용을 찾는 중…",
+  searchUnavailable: "대화 내용은 찾을 수 없어 제목에서만 찾았습니다.",
+  searchNoMatches: "찾은 것이 없습니다.",
+  searchHasMore: "결과가 많아 일부만 보입니다. 검색어를 더 자세히 써 보세요.",
+
   // Chat
   chat: "채팅",
   chatDescription: "에이전트와 대화합니다",
@@ -45,6 +69,8 @@ export const strings = {
   actionFailed: (message: string): string => `작업을 마치지 못했습니다: ${message}`,
   requestFailed: (status: number): string => `서버가 요청을 거절했습니다(HTTP ${String(status)}).`,
   unexpectedAnswer: "서버의 응답을 읽지 못했습니다.",
+  operationFailed: "작업이 실패했습니다.",
+  operationCancelled: "작업이 멈췄습니다.",
   workspaceNotReady: "프로젝트의 작업공간을 찾지 못했습니다. 잠시 뒤 다시 시도하세요.",
   unknownSession: "채팅을 찾지 못했습니다.",
   noOpenProject: "열린 프로젝트가 없습니다.",

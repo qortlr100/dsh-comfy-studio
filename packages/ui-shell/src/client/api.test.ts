@@ -77,6 +77,17 @@ describe("createShellClient", () => {
     });
   });
 
+  it("reads the preset routes' error body too", async () => {
+    const { client } = fake(json({ code: "name_taken", message: "the name is taken" }, 409));
+    const error = await client.removeProject("x").catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      name: "ApiError",
+      status: 409,
+      code: "name_taken",
+      message: "the name is taken",
+    });
+  });
+
   it("falls back to http_error for bodies that are not ours", async () => {
     for (const response of [
       new Response("Unauthorized", { status: 401 }),

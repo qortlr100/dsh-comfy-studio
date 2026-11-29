@@ -10,6 +10,7 @@ import type {} from "@deepseek-ai/dsh-client-ui-sidebar-right/client";
 import type {} from "@deepseek-ai/dsh-client-ui-workspace/client";
 import { AGENT_PRESET, CHAT_TAB_KIND } from "./ids.ts";
 import type { SessionInfo, WorkspaceRow } from "./navigation.ts";
+import type { ContentPage } from "./search.ts";
 import { strings } from "./strings.ts";
 import { claimFirstVisit, pageStorage } from "./visit.ts";
 
@@ -37,6 +38,15 @@ export interface HostSessionList {
 
 /** How `ShellHost.selectPreset` ended. */
 export type PresetOutcome = "selected" | "declined";
+
+/**
+ * How `ShellHost.archiveSession` ended: `archived`, or `active` when dsh refused because the
+ * session has work running (`workspace/session-active`) and nothing changed.
+ */
+export type ArchiveResult = "archived" | "active";
+
+/** The `source` the shell's session references carry (declared in contract.ts). */
+export const SESSION_SOURCE = "csNavigator";
 
 /** The dsh services the shell's actions and subscriptions call, reduced to what they use. */
 export interface ShellHost {
@@ -88,6 +98,39 @@ export interface ShellHost {
    * state). It marks the browser as visited, so call it once per page load. Never throws.
    */
   claimFirstVisit(): boolean;
+  /**
+   * Give a session the user's title (dsh pins it against its automatic titles). Rejects with
+   * `strings.unknownSession` for an unlisted session and with dsh's message when dsh refuses.
+   */
+  renameSession(sessionId: string, title: string): Promise<void>;
+  /**
+   * Archive a session; dsh then lists it in `archivedSessionIds`. `stopActivity` stops what the
+   * session is running first. Rejects with `strings.unknownSession` for an unlisted session and
+   * with dsh's error for any refusal other than running work.
+   */
+  archiveSession(sessionId: string, stopActivity: boolean): Promise<ArchiveResult>;
+  /**
+   * Search the messages of the host's sessions (`sessions.search`). Rejects when the host
+   * answers an error or cannot search at all.
+   */
+  searchSessions(query: string, signal: AbortSignal): Promise<ContentPage>;
+  /** The most content hits the host answers (`sessions.searchResultLimit`). */
+  searchLimit(): number;
+}
+
+/**
+ * Whether dsh refused to archive because the session has work running. dsh's own sidebar tells
+ * it the same way: by the error's name and its `rpcError.code` (upstream ui-workspace
+ * src/client/index.ts `activeSessionRefusal`; client bundles share no error classes).
+ */
+function isActiveRefusal(error: unknown): boolean {
+  if (!(error instanceof Error) || error.name !== "WorkspaceArchiveError") return false;
+  const rpcError: unknown = Reflect.get(error, "rpcError");
+  return (
+    typeof rpcError === "object" &&
+    rpcError !== null &&
+    Reflect.get(rpcError, "code") === "workspace/session-active"
+  );
 }
 
 /**
@@ -178,6 +221,39 @@ export function hostOf(ctx: Context): ShellHost {
       ctx.sidebarRight.openTab(CHAT_TAB_KIND);
     },
     claimFirstVisit: () => claimFirstVisit(pageStorage()),
+    async renameSession(sessionId, title) {
+      const typed = typedSession(sessionId);
+      if (typed === undefined) throw new Error(strings.unknownSession);
+      // As dsh's sidebar renames (upstream ui-workspace src/client/index.ts `renameSession`):
+      // hold a reference for the call, under a source of our own.
+      const result = await ctx.sessions.using(typed, { source: SESSION_SOURCE }, (reference) =>
+        reference.binding.session.rename(title),
+      );
+      if (!result.ok) throw new Error(result.error.message);
+    },
+    async archiveSession(sessionId, stopActivity) {
+      const typed = typedSession(sessionId);
+      if (typed === undefined) throw new Error(strings.unknownSession);
+      try {
+        await ctx.uiWorkspace.archiveSession(typed, { stopActivity });
+        return "archived";
+      } catch (error) {
+        if (isActiveRefusal(error)) return "active";
+        throw error;
+      }
+    },
+    async searchSessions(query, signal) {
+      const result = await ctx.sessions.search(query, signal);
+      if (!result.ok) throw new Error(result.error.message);
+      return {
+        items: result.value.items.map((item) => ({
+          sessionId: item.sessionId,
+          snippet: item.snippet,
+        })),
+        hasMore: result.value.hasMore,
+      };
+    },
+    searchLimit: () => ctx.sessions.searchResultLimit,
     collapseRightPanel() {
       try {
         if (ctx.sidebarRight.isExpanded()) ctx.sidebarRight.toggleExpanded();

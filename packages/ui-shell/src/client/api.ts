@@ -51,7 +51,7 @@ export function malformed(path: string): Error {
 /**
  * The `ApiError` of a non-2xx answer.
  * @param response - the answer.
- * @returns the error, with the server's code and sentence when the body is the view API's.
+ * @returns the error, with the server's code and sentence when the body carries them.
  */
 export async function failureOf(response: Response): Promise<ApiError> {
   let body: unknown;
@@ -60,8 +60,10 @@ export async function failureOf(response: Response): Promise<ApiError> {
   } catch {
     body = undefined;
   }
-  if (isRecord(body) && typeof body["error"] === "string" && typeof body["code"] === "string") {
-    return new ApiError(response.status, body["code"], body["error"]);
+  if (isRecord(body) && typeof body["code"] === "string") {
+    // The view API answers `{error, code}`; the preset routes answer `{code, message}`.
+    const sentence = typeof body["error"] === "string" ? body["error"] : body["message"];
+    if (typeof sentence === "string") return new ApiError(response.status, body["code"], sentence);
   }
   return new ApiError(response.status, "http_error", strings.requestFailed(response.status));
 }

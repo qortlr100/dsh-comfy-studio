@@ -1,0 +1,16 @@
+.form {
+  display: flex;
+  min-width: 0;
+  /* The form is a fieldset (it locks its controls while a request is out): drop its frame. */
+  margin: 0;
+  padding: 0;
+  border: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

@@ -109,6 +109,10 @@ function fakeHost(ready = true, firstVisit = false) {
       claimed();
       return firstVisit;
     },
+    renameSession: unused,
+    archiveSession: unused,
+    searchSessions: unused,
+    searchLimit: () => 20,
   };
   return { host, workspaces, mounted, chatTab, collapse, claimed };
 }

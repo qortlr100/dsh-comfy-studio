@@ -4,7 +4,7 @@
 
 import type { WireCatalogEntry, WireHistory, WireProposalDecision, WireState } from "@cs/api/wire";
 import type { ProjectRecord } from "@cs/project/types";
-import { failureOf, isRecord, malformed } from "./api.ts";
+import { ApiError, failureOf, isRecord, malformed } from "./api.ts";
 import type { OperationInfo, RunCall, ViewApi } from "./service.ts";
 import { strings } from "./strings.ts";
 
@@ -202,6 +202,19 @@ export function createViewApi(fetchImpl: typeof fetch, open: () => OpenProject):
     async run(call) {
       const answer = await postJson(fetchImpl, "/api/cs/operation", callBody(call));
       if (!isProjectRecord(answer)) throw malformed("/api/cs/operation");
+      // An operation that failed while it ran (or was stopped) still answers 200, with the
+      // record that says so. That is no success: a caller would drop a draft or go on with
+      // the next call. A pending or running record (a background operation) is one.
+      if (answer.status === "failed") {
+        throw new ApiError(
+          200,
+          answer.error?.code ?? "operation_failed",
+          answer.error?.message ?? strings.operationFailed,
+        );
+      }
+      if (answer.status === "cancelled") {
+        throw new ApiError(200, "operation_cancelled", strings.operationCancelled);
+      }
       return answer;
     },
     async check(call) {
@@ -241,6 +254,17 @@ export function createViewApi(fetchImpl: typeof fetch, open: () => OpenProject):
       if (!isDecision(answer)) throw malformed("/api/cs/proposal/decide");
       return answer;
     },
+    async acceptStale(record) {
+      const { project, session } = target();
+      const answer = await postJson(fetchImpl, "/api/cs/stale/accept", {
+        project,
+        record,
+        surface: "view",
+        session,
+      });
+      if (!isProjectRecord(answer)) throw malformed("/api/cs/stale/accept");
+      return answer;
+    },
     async history(query) {
       const { project } = target();
       // The open project wins over a `project` in the filters: the call is for the open one.
@@ -251,6 +275,12 @@ export function createViewApi(fetchImpl: typeof fetch, open: () => OpenProject):
     async get(path, query = {}) {
       target();
       return send(fetchImpl, withQuery(path, query));
+    },
+    async text(path, query = {}) {
+      target();
+      const response = await fetchImpl(withQuery(path, query));
+      if (!response.ok) throw await failureOf(response);
+      return response.text();
     },
     async post(path, body) {
       target();

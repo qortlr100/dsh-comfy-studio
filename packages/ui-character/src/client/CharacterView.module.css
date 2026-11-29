@@ -1,0 +1,70 @@
+.root {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  flex-direction: column;
+  container: cs-char / inline-size;
+  background: var(--dsw-alias-bg-layer-0);
+  color: var(--dsw-alias-label-primary);
+}
+
+.centered {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+}
+
+.body {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.list {
+  box-sizing: border-box;
+  flex: 0 0 280px;
+  min-width: 0;
+  border-right: 0.5px solid var(--dsw-alias-border-l4);
+}
+
+.detail {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow-y: auto;
+}
+
+/* The back button of the detail shows only where the list is folded away. */
+.detail [data-cs-char-back] {
+  display: none;
+}
+
+/*
+ * The center is narrow while the chat panel is open, so the two columns give way by the view's
+ * own width: below the fold width the view shows the list, or the detail of the character that
+ * is chosen (with a back button), never a squeezed pair.
+ */
+@container cs-char (max-width: 640px) {
+  .list {
+    flex: 1 1 0;
+    border-right: 0;
+  }
+
+  .detail {
+    display: none;
+  }
+
+  .withDetail .list {
+    display: none;
+  }
+
+  .withDetail .detail {
+    display: block;
+  }
+
+  .detail [data-cs-char-back] {
+    display: inline-flex;
+  }
+}

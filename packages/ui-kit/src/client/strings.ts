@@ -24,6 +24,16 @@ export const strings = {
     close: "닫기",
   },
 
+  // Choice and action: MediaPickerDialog
+  mediaPicker: {
+    searchPlaceholder: "이름으로 찾기",
+    searchLabel: "에셋 찾기",
+    confirm: "고르기",
+    count: (count: number): string => `${String(count)}개 선택`,
+    noItems: "고를 수 있는 에셋이 없습니다.",
+    noMatches: "맞는 에셋이 없습니다.",
+  },
+
   // Display: Table, Tree, Spinner
   table: {
     empty: "표시할 항목이 없습니다.",

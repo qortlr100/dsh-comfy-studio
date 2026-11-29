@@ -12,6 +12,7 @@ import {
   Card,
   CardHeader,
   DataList,
+  MediaPickerDialog,
   MediaThumb,
   ProgressBar,
   Section,
@@ -353,6 +354,56 @@ function MediaThumbSection() {
   );
 }
 
+function MediaPickerSection() {
+  const [open, setOpen] = useState<"single" | "multiple" | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const items = text.pickerItems.map((item) => ({
+    id: item.id,
+    name: item.name,
+    kind: item.kind,
+    thumbUrl: item.kind === "image" ? SAMPLE_PNG : null,
+  }));
+  return (
+    <ShowcaseSection name="media-picker" title="MediaPickerDialog">
+      <div className={styles.sample} data-cs-kit-sample="media-picker">
+        <div>
+          <Button
+            data-cs-picker-open="single"
+            onClick={() => {
+              setOpen("single");
+            }}
+          >
+            {text.pickerOpenSingle}
+          </Button>{" "}
+          <Button
+            data-cs-picker-open="multiple"
+            onClick={() => {
+              setOpen("multiple");
+            }}
+          >
+            {text.pickerOpenMultiple}
+          </Button>
+        </div>
+        <SampleValue name="media-picker-picked">{picked.join(",") || "-"}</SampleValue>
+      </div>
+      <MediaPickerDialog
+        open={open !== null}
+        title={text.pickerTitle}
+        items={items}
+        multiple={open === "multiple"}
+        max={2}
+        onPick={(ids) => {
+          setPicked(ids);
+          setOpen(null);
+        }}
+        onClose={() => {
+          setOpen(null);
+        }}
+      />
+    </ShowcaseSection>
+  );
+}
+
 function FormatSection() {
   return (
     <ShowcaseSection name="format" title="format">
@@ -387,6 +438,7 @@ export function DataSections() {
       <SpinnerSection />
       <ProgressSection />
       <MediaThumbSection />
+      <MediaPickerSection />
       <FormatSection />
     </>
   );
