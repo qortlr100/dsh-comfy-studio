@@ -124,7 +124,7 @@ export function RolesDialog({ roles, onSubmit, onClose }: RolesDialogProps) {
       description={strings.rolesDialog.description}
       footer={footer}
     >
-      <div className={styles.body} data-cs-char-roles-dialog="">
+      <fieldset className={styles.body} disabled={busy} data-cs-char-roles-dialog="">
         {updated && (
           <p className={styles.hint} role="status" data-cs-char-roles-updated="">
             {strings.rolesDialog.updated}
@@ -207,7 +207,7 @@ export function RolesDialog({ roles, onSubmit, onClose }: RolesDialogProps) {
           </Button>
         </div>
         <p className={styles.hint}>{strings.rolesDialog.keepsReferences}</p>
-      </div>
+      </fieldset>
     </Modal>
   );
 }

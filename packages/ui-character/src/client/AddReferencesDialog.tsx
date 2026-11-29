@@ -96,7 +96,7 @@ export function AddReferencesDialog({
       closeLabel={strings.addDialog.close}
       footer={footer}
     >
-      <div className={styles.body} data-cs-char-add-dialog="">
+      <fieldset className={styles.body} disabled={busy} data-cs-char-add-dialog="">
         <p className={styles.text}>{strings.addDialog.selected(assets.length)}</p>
         <Field label={strings.addDialog.role}>
           <Select
@@ -151,7 +151,7 @@ export function AddReferencesDialog({
             }}
           />
         </Field>
-      </div>
+      </fieldset>
     </Modal>
   );
 }

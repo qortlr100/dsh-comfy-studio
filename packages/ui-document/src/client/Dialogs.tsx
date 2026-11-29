@@ -50,7 +50,10 @@ function DialogShell({
   );
   return (
     <Modal open onClose={onClose} title={title} closeLabel={strings.dialogs.close} footer={footer}>
-      <div className={styles.form}>{children}</div>
+      {/* Locked while the request is out: the dialog closes when it answers. */}
+      <fieldset className={styles.form} disabled={busy}>
+        {children}
+      </fieldset>
     </Modal>
   );
 }

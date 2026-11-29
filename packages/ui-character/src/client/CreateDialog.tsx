@@ -88,7 +88,7 @@ export function CreateDialog({ takenNames, onSubmit, onClose }: CreateDialogProp
       closeLabel={strings.createDialog.close}
       footer={footer}
     >
-      <div className={styles.body} data-cs-char-create-dialog="">
+      <fieldset className={styles.body} disabled={busy} data-cs-char-create-dialog="">
         <Field
           label={strings.createDialog.name}
           htmlFor="cs-char-create-name"
@@ -126,7 +126,7 @@ export function CreateDialog({ takenNames, onSubmit, onClose }: CreateDialogProp
             onKeyDown={onEnter}
           />
         </Field>
-      </div>
+      </fieldset>
     </Modal>
   );
 }

@@ -125,7 +125,7 @@ export function CopyDialog({ actions, takenNames, onSubmit, onClose }: CopyDialo
       closeLabel={strings.copyDialog.close}
       footer={footer}
     >
-      <div className={styles.body} data-cs-char-copy-dialog="">
+      <fieldset className={styles.body} disabled={busy} data-cs-char-copy-dialog="">
         <Field label={strings.copyDialog.project}>
           {projects.phase === "loading" ? (
             <Spinner size={16} label={strings.copyDialog.loading} />
@@ -199,7 +199,7 @@ export function CopyDialog({ actions, takenNames, onSubmit, onClose }: CopyDialo
             />
           </Field>
         )}
-      </div>
+      </fieldset>
     </Modal>
   );
 }
