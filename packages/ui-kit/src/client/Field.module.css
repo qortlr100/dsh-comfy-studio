@@ -1,0 +1,48 @@
+.root {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 4px;
+  min-width: 0;
+}
+
+.row {
+  grid-template-columns: var(--cs-field-label-width, 120px) minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: start;
+}
+
+.label {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* A row label lines up with the 32px control next to it. */
+.row .label {
+  padding-top: 7px;
+}
+
+.required {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.control {
+  display: block;
+  min-width: 0;
+}
+
+.message {
+  display: block;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.row .message {
+  grid-column: 2;
+}
+
+.error {
+  color: var(--dsw-alias-state-error-primary);
+}

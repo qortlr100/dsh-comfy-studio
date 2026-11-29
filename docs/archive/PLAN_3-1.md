@@ -2,7 +2,7 @@
 
 dsh 기본 부품(`@deepseek-ai/dsh-client-ui-primitives`)에 없는 부품을 만들고, 토큰·부품·사용 예를 `docs/DESIGN.md`에 쓴다. 뒤의 화면 단계(3-2~3-6)가 이 부품으로 그린다.
 
-- 브랜치 `3-1`, 워크트리 `.worktree/3-1`.
+- 브랜치 `3-1`. 끝났다(2026-11-29. 아래 "결과").
 - 읽을 문서: `docs/DSH.md` "그릴 재료"·"브라우저 절반", `docs/CONVENTIONS.md` "브라우저 절반", 업스트림 `docs/web-styling.md`·`docs/ui-radius.md`(태그 `dsh-v0.2.2-rc.5`).
 
 ## 만들 것
@@ -249,6 +249,18 @@ interface ProgressBarProps { value?: number | undefined; label: string; tone?: "
 | C 보여 주기 | 표준 | `Card`, `Section`, `Table`+`table`, `Tree`+`tree`, `DataList`, `Spinner`, `ProgressBar`, `sections/Data.tsx`, `ui-kit-data.test.ts` |
 
 `index.ts`(내보내기)와 두 `strings.ts`는 지휘 세션이 틀을 먼저 만든다. 묶음은 `strings.ts`에서 자기 칸만 고친다.
+
+## 결과 (2026-11-29)
+
+- 만든 것은 계획대로다: 부품 열여섯(본보기 `EmptyState` 포함), 순수 모듈 여섯(`cx`, `number-field`, `tags`, `select`, `table`, `tree`), 견본 플러그인, 조합 시험 넷, `docs/DESIGN.md`.
+- 계획과 달라진 곳:
+  - 견본의 패치 행은 패키지 이름이 아니라 **호스트 진입점의 파일 경로**다. `--patch`의 행은 패키지 이름을 프로필에서 찾아서, 프로필에 설치하지 않은 워크스페이스 패키지는 실리지 않았다(띄워 확인). 경로로 이름 붙이면 브라우저 절반까지 실린다. 패치 파일은 `packages/ui-kit-showcase/showcase.patch.yml`이고 개발자와 조합 시험이 같은 파일을 쓴다.
+  - 부품마다 뿌리(또는 방아쇠)가 `data-*`를 받게 했다: `Select`·`IconButton`·`NumberField`·`Slider`·`TagInput`·`Table`·`Tree`·`DataList`·`Spinner`·`ProgressBar`는 `data-${string}` 색인 서명으로, `Field`·`Card`·`Section`은 HTML 속성으로.
+  - `Select`의 검색은 dsh `Menu`의 `children`에 입력과 `MenuItemButton` 행을 넣어 만들었다(`MenuSurface`로 따로 만들지 않았다). `select.ts`의 `menuEntries`는 dsh 타입이 아니라 자체 타입(`SelectEntry`)을 돌려준다(순수 모듈이 dsh에 기대지 않게).
+  - `Field`는 `htmlFor`가 없으면 `<label>`이 조작부를 감싼다. `TagInput`은 `max`에 닿으면 입력이 읽기 전용이 된다.
+  - `index.ts`는 `SortValue` 타입도 내보낸다. `moveFocus`·`decimalPlaces`·`menuEntries`는 내보내지 않았다(부품 안에서만 쓴다).
+- 확인: `pnpm check`(단위 시험 2,025개)와 조합 시험 통과. 견본을 띄워 라이트·다크의 스크린샷을 한 번 봤다(확인 환경에 한국어 글꼴이 없어 글자는 네모로 나온다. 모양만 봤다).
+- 확인하지 못한 것: hover의 모양, 고정된 머리 줄이 스크롤 안에서 붙는 것, `prefers-reduced-motion`, Firefox·Safari에서의 `Slider` 모양.
 
 ## 완료 기준
 

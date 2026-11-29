@@ -1,0 +1,37 @@
+.root {
+  display: inline-block;
+  box-sizing: border-box;
+  flex: none;
+  border: 2px solid var(--dsw-alias-border-l4);
+  border-top-color: var(--dsw-alias-label-secondary);
+  border-radius: 50%;
+  corner-shape: round;
+  animation: spin 800ms linear infinite;
+}
+
+.s14 {
+  width: 14px;
+  height: 14px;
+}
+
+.s16 {
+  width: 16px;
+  height: 16px;
+}
+
+.s20 {
+  width: 20px;
+  height: 20px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root {
+    animation: none;
+  }
+}
