@@ -801,6 +801,10 @@ describe("agent tools", () => {
     );
     expect(unbound).toContain("cs_proj_redo goes forward one step. These moves add no step.");
     expect(unbound).toContain(
+      "They cross only steps that your own calls in this conversation made; a step of the user or of another " +
+        "conversation is the user's to undo or redo in the app.",
+    );
+    expect(unbound).toContain(
       "A new change after a move discards the steps after the current one for good",
     );
     expect(unbound).not.toMatch(/branch/);
