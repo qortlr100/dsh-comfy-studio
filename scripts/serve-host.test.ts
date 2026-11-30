@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { onlyAddress, serveHostArgs, type LocalAddress } from "./serve-host.ts";
+import { onlyAddress, probeUrls, serveHostArgs, type LocalAddress } from "./serve-host.ts";
 
 const loopback: LocalAddress = { address: "127.0.0.1", family: "IPv4", internal: true };
 const bridge: LocalAddress = { address: "172.18.0.5", family: "IPv4", internal: false };
@@ -17,6 +17,19 @@ describe("onlyAddress", () => {
 
   it("refuses to guess between several", () => {
     expect(() => onlyAddress([loopback, bridge, second])).toThrow(/172\.18\.0\.5, 172\.19\.0\.7/);
+  });
+});
+
+describe("probeUrls", () => {
+  it("asks every address dsh may listen on, IPv6 in brackets, link-local left out", () => {
+    const unique: LocalAddress = { address: "fd00::3", family: "IPv6", internal: false };
+    const loopback6: LocalAddress = { address: "::1", family: "IPv6", internal: true };
+    expect(probeUrls([loopback, bridge, loopback6, unique, linkLocal], 3080)).toEqual([
+      "http://127.0.0.1:3080/",
+      "http://172.18.0.5:3080/",
+      "http://[::1]:3080/",
+      "http://[fd00::3]:3080/",
+    ]);
   });
 });
 

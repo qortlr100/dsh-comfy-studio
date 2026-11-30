@@ -30,7 +30,7 @@ const LOOPBACK = "127.0.0.1";
 const WILDCARDS = new Set(["0.0.0.0", "::", "[::]", "*"]);
 
 /** Every address of this machine's interfaces. */
-function localAddresses(): LocalAddress[] {
+export function localAddresses(): LocalAddress[] {
   return Object.values(networkInterfaces())
     .flatMap((list) => list ?? [])
     .map(({ address, family, internal }) => ({ address, family, internal }));
@@ -55,6 +55,24 @@ export function onlyAddress(addresses: readonly LocalAddress[]): string {
     );
   }
   return first.address;
+}
+
+/**
+ * Where a health check asks whether dsh answers: every address dsh may have been told to listen on. It can be any
+ * address `CS_SERVE_HOST` accepts, IPv6 included, so all of the machine's are asked. A link-local IPv6 address is
+ * left out: it cannot be written in a URL without its zone, and `serveHostArgs` never picks one by itself.
+ * @param addresses - the machine's addresses.
+ * @param port - the port dsh listens on.
+ * @returns the URLs of the root path, IPv6 addresses in brackets.
+ */
+export function probeUrls(addresses: readonly LocalAddress[], port: number): string[] {
+  return addresses
+    .filter((entry) => entry.family === "IPv4" || !/^fe[89ab]/i.test(entry.address))
+    .map((entry) =>
+      entry.family === "IPv6"
+        ? `http://[${entry.address}]:${port}/`
+        : `http://${entry.address}:${port}/`,
+    );
 }
 
 /** The local address the routing table picks for `target`. Nothing is sent: UDP connect only binds. */
