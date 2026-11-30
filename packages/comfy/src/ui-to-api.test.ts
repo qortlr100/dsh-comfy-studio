@@ -387,19 +387,88 @@ describe("convertUiWorkflow", () => {
           node(1, "LoadImage", { outputs: out("IMAGE", "MASK") }, { image: "a.png" }),
           node(2, "Mask", {
             mode: 4,
-            // The saved list has only the linked input; the definition puts `image` back in front of it.
-            inputs: [slot("points", "POINTS", 1)],
+            inputs: [slot("image", "IMAGE", null), slot("points", "POINTS", 1)],
             outputs: out("MASK"),
           }),
           node(3, "Mask", { inputs: [slot("points", "POINTS", 2)], outputs: out("MASK") }),
           node(4, "Mask", { outputs: out("POINTS") }),
         ],
         [
-          [1, 4, 0, 2, 0, "POINTS"],
+          [1, 4, 0, 2, 1, "POINTS"],
           [2, 2, 0, 3, 0, "POINTS"],
         ],
       );
       expect(convertUiWorkflow(document, CATALOG).graph["3"]?.inputs["points"]).toEqual(["4", 0]);
+    });
+
+    it("looks through a bypassed node's link-only inputs before its widget inputs, as the canvas orders them", () => {
+      // Prefixer is defined as [prefix (a widget), text (link only)] with one STRING output. The canvas puts `text`
+      // first, and the saved list has dropped the unlinked `prefix`: output 0 passes `text` through.
+      const catalog: ObjectInfo = {
+        ...CATALOG,
+        Prefixer: {
+          input: { required: { prefix: ["STRING", {}], text: ["STRING", { forceInput: true }] } },
+          output: ["STRING"],
+        },
+        Words: { input: { required: { value: ["STRING", {}] } }, output: ["STRING"] },
+      };
+      const document = workflow(
+        [
+          node(1, "Words", { outputs: out("STRING") }, { value: "upstream" }),
+          node(
+            2,
+            "Prefixer",
+            { mode: 4, inputs: [slot("text", "STRING", 1)], outputs: out("STRING") },
+            {
+              prefix: "p",
+            },
+          ),
+          node(3, "Encode", { inputs: [slot("text", "STRING", 2, true)] }, { text: "stale" }),
+        ],
+        [
+          [1, 1, 0, 2, 0, "STRING"],
+          [2, 2, 0, 3, 0, "STRING"],
+        ],
+      );
+      expect(convertUiWorkflow(document, catalog).graph["3"]?.inputs["text"]).toEqual(["1", 0]);
+    });
+
+    it("puts back the widget inputs the saved list left out, after the link-only ones", () => {
+      // Lora is defined as [model, clip, lora_name, strength]: bypassed, its CLIP output (slot 1) passes `clip`
+      // through whether or not the saved list still has the unlinked widget inputs.
+      const lora = (inputs: Json[]): Json =>
+        workflow(
+          [
+            node(1, "Loader", { outputs: out("MODEL", "CLIP") }, { ckpt_name: "a.safetensors" }),
+            node(
+              2,
+              "Lora",
+              { mode: 4, inputs, outputs: out("MODEL", "CLIP") },
+              {
+                lora_name: "x.safetensors",
+                strength: 1,
+              },
+            ),
+            node(3, "Encode", { inputs: [slot("clip", "CLIP", 3)] }, { text: "t" }),
+          ],
+          [
+            [1, 1, 0, 2, 0, "MODEL"],
+            [2, 1, 1, 2, 1, "CLIP"],
+            [3, 2, 1, 3, 0, "CLIP"],
+          ],
+        );
+      const linked = [slot("model", "MODEL", 1), slot("clip", "CLIP", 2)];
+      const whole = [
+        ...linked,
+        slot("lora_name", "COMBO", null, true),
+        slot("strength", "FLOAT", null, true),
+      ];
+      for (const inputs of [linked, whole]) {
+        expect(convertUiWorkflow(lora(inputs), CATALOG).graph["3"]?.inputs["clip"]).toEqual([
+          "1",
+          1,
+        ]);
+      }
     });
 
     it("drops a link through a bypassed node that has no input of a matching type, and says so", () => {

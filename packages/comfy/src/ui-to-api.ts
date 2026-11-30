@@ -553,19 +553,22 @@ class Conversion {
           },
       );
     }
+    const saved = at.node.inputs;
     const specs = specsOf(this.definitionOf(at.node.type));
-    if (specs.length === 0) return at.node.inputs;
-    // The saved list leaves out unlinked widget inputs; the definition puts them back in their places.
-    const shown: Slot[] = specs.map(
-      ([name, spec]) =>
-        at.node.inputs.find((slot) => slot.name === name) ?? {
-          name,
-          type: inputSpecType(spec),
-          link: null,
-          widget: true,
-        },
-    );
-    for (const slot of at.node.inputs) if (!shown.includes(slot)) shown.push(slot);
+    if (specs.length === 0) return saved;
+    // The frontend gives a node its link-only inputs first and then one input per widget, each group in the order of
+    // the definition, and saves the list without the widget inputs nothing is linked to. So: the saved link-only
+    // inputs as they are, then the widget inputs of the definition, the ones the saved list left out put back.
+    const shown = saved.filter((slot) => !slot.widget);
+    for (const [name, spec] of specs) {
+      const slot = saved.find((one) => one.name === name);
+      if (slot === undefined) {
+        shown.push({ name, type: inputSpecType(spec), link: null, widget: true });
+      } else if (slot.widget) {
+        shown.push(slot);
+      }
+    }
+    for (const slot of saved) if (!shown.includes(slot)) shown.push(slot);
     return shown;
   }
 
