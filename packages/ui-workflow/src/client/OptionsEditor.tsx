@@ -36,7 +36,9 @@ export function OptionsEditor({ options, onChange }: OptionsEditorProps) {
         <ul className={styles.list}>
           {options.map((option, index) => (
             <li key={`${index}:${option}`} className={styles.item} data-cs-wf-field-option={index}>
-              <span className={styles.text}>{option}</span>
+              <span className={styles.text} data-cs-wf-field-option-text="">
+                {option}
+              </span>
               <IconButton
                 size="sm"
                 icon={<IconCloseOutlineRegular size={14} />}

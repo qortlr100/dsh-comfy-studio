@@ -403,7 +403,7 @@ describe("the run form", () => {
     expect(cleanForm(EMPTY_FORM, entry.fields)).toBe(EMPTY_FORM);
   });
 
-  it("sends only values that differ from the default, and no seed while it is random", () => {
+  it("names every value, the defaults too, and no seed while it is random", () => {
     const form: FormState = {
       ...EMPTY_FORM,
       values: { "1.text": "a fox", "2.steps": 30 },
@@ -411,17 +411,23 @@ describe("the run form", () => {
     const call = buildRun(entry, form, place.key, views);
     expect(call.params).toEqual({
       workflow: "w1",
-      values: { "2.steps": 30 },
+      values: { "1.text": "a fox", "2.steps": 30 },
       count: 1,
       target: { provider: "fake", target: "one" },
     });
     expect(call.inputs).toEqual([]);
     expect(call.name).toBe("Fox");
+    // An untouched form names the defaults: the batch then says what it ran with, whatever the
+    // workflow's defaults become later.
+    expect(buildRun(entry, EMPTY_FORM, place.key, views).params["values"]).toEqual({
+      "1.text": "a fox",
+      "2.steps": 20,
+    });
   });
 
   it("sends a fixed seed even when it equals the default", () => {
     const call = buildRun(entry, { ...EMPTY_FORM, values: { "2.seed": 7 } }, null, views);
-    expect(call.params["values"]).toEqual({ "2.seed": 7 });
+    expect(call.params["values"]).toEqual({ "1.text": "a fox", "2.steps": 20, "2.seed": 7 });
     expect("target" in call.params).toBe(false);
   });
 

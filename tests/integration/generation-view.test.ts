@@ -44,6 +44,9 @@ interface WireStateBody {
   components: {
     proj: { records: WireRecord[] };
     asset: { items: Record<string, { review: string }> };
+    workflow: {
+      items: Record<string, { fields: Array<{ id: string; type: string; default: unknown }> }>;
+    };
   };
 }
 
@@ -278,6 +281,50 @@ test("the generation view: batches, review, values, run again, failure, stop, fi
       await root.locator("[data-cs-gen-detail-rerun-note]").waitFor(step);
       // The values list folds the long text, and "more" opens it.
       expect(await root.locator("[data-cs-gen-detail-values]").innerText()).toContain("더 보기");
+
+      // A field the request left out takes the workflow's default of the moment. After the
+      // workflow's fields changed, a batch that left a field out cannot be run again from here;
+      // one that named every non-seed, non-media field still can.
+      const fieldsNow = (await stateOf(page, projectId)).components.workflow.items[workflow]
+        ?.fields;
+      if (fieldsNow === undefined) throw new Error("no workflow fields");
+      const everyValue: Record<string, unknown> = {};
+      for (const field of fieldsNow) {
+        if (!["seed", "image", "audio", "video"].includes(field.type)) {
+          everyValue[field.id] = field.default;
+        }
+      }
+      const bare = await runOperation(page, projectId, "gen.run", {
+        workflow,
+        label: "bare",
+        target: { provider: "fake", target: "one" },
+      });
+      const full = await runOperation(page, projectId, "gen.run", {
+        workflow,
+        label: "full",
+        values: everyValue,
+        target: { provider: "fake", target: "one" },
+      });
+      await expect.poll(() => itemStatus(bare.id), step).toBe("done");
+      await expect.poll(() => itemStatus(full.id), step).toBe("done");
+      await runOperation(page, projectId, "workflow.update", {
+        workflow,
+        fields: fieldsNow.map((field) =>
+          field.id === "1.text" ? { ...field, default: "a changed default" } : field,
+        ),
+      });
+      await row(bare.id).click();
+      await detail(bare.id).waitFor(step);
+      await expect
+        .poll(() => root.locator("[data-cs-gen-detail-rerun]").isDisabled(), step)
+        .toBe(true);
+      expect(await root.locator("[data-cs-gen-detail-rerun-note]").innerText()).toContain(
+        "기본값을 알 수 없습니다",
+      );
+      await row(full.id).click();
+      await detail(full.id).waitFor(step);
+      expect(await root.locator("[data-cs-gen-detail-rerun]").isDisabled()).toBe(false);
+      expect(await root.locator("[data-cs-gen-detail-rerun-note]").count()).toBe(0);
 
       // Narrow center: one column at a time, with a back button from the detail to the list.
       await row(first.id).click();

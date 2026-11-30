@@ -30,6 +30,9 @@ export const GEN_RUN = "gen.run";
  */
 const WIRE_PARAM_CHARS = 4000;
 
+/** The field types that name a file (`MEDIA_PARAM_TYPES` of `@cs/comfy/workflow`, a host-side module). */
+const MEDIA_TYPES: readonly string[] = ["image", "audio", "video"];
+
 /** The params of `gen.run` that run it again; `ops` is the one-off graph patch. */
 const RERUN_PARAMS = ["workflow", "values", "ops", "media_fields", "target", "count", "label"];
 
@@ -283,6 +286,7 @@ function batchOf(record: ProjectRecord, source: OutputSource): Batch {
     runs,
     outputs: runs.flatMap((run) => run.outputs),
     values: report?.values ?? fieldValues(params["values"]),
+    requested: Object.keys(fieldValues(params["values"])),
     media,
     rerun: rerun.call,
     rerunBlock: rerun.block,
@@ -364,6 +368,17 @@ export function rerunBlockOf(
   if (batch.rerunBlock !== null) return batch.rerunBlock;
   const workflow = workflows[batch.workflow];
   if (workflow === undefined) return "workflow";
+  // `gen.run` fills a field the request left out from the workflow's current default. When the
+  // workflow changed after the batch was requested (a created time, on purpose: an edit made while
+  // the batch waited counts), the default it used is not known. A seed left out is a new random
+  // seed per run, and a media field is covered by the media inputs.
+  const left = workflow.fields.some(
+    (field) =>
+      field.type !== "seed" &&
+      !MEDIA_TYPES.includes(field.type) &&
+      !batch.requested.includes(field.id),
+  );
+  if (left && workflow.updated_at > batch.createdAt) return "defaults";
   if (catalog === null) return null;
   const graphs = catalog.filter((entry) => entry.primitive === "graph");
   // The call names `batch.target`, so this checks the same key.

@@ -2,6 +2,8 @@ import type { ProjectAsset, WireCatalogEntry, WireState } from "@cs/api/wire";
 import type { AssetItem } from "@cs/asset/types";
 import type { AssetId, ProjectId, ProjectRecord, RecordId, RecordStatus } from "@cs/project/types";
 import type { WorkflowItem } from "@cs/workflow/types";
+
+type Field = WorkflowItem["fields"][number];
 import { describe, expect, it } from "vitest";
 import { batchesOf, filterBatches, hasCutString, rerunBlockOf } from "./model.ts";
 
@@ -336,5 +338,62 @@ describe("rerunBlockOf", () => {
     expect(rerunBlockOf(batch, { w1: workflow(null) }, [entry("fake", "two")])).toBe("target");
     expect(rerunBlockOf(batch, { w1: workflow(null) }, [])).toBe("target");
     expect(rerunBlockOf(batch, { w1: workflow(null) }, null)).toBeNull();
+  });
+});
+
+const field = (id: string, type: Field["type"]): Field => ({
+  id,
+  nodeId: id.split(".")[0] ?? "",
+  input: id.split(".")[1] ?? "",
+  label: id,
+  type,
+  default: "",
+});
+const textOnly = [field("1.text", "text")];
+const withSeedAndMedia = [
+  field("1.text", "text"),
+  field("2.seed", "seed"),
+  field("3.image", "image"),
+];
+const edited = (fields: Field[], updatedAt: string): WorkflowItem => ({
+  ...workflow(null),
+  fields,
+  updated_at: updatedAt,
+});
+const batchOf = (values: Record<string, string> | undefined) => {
+  const [batch] = batchesOf(
+    stateOf([
+      record("r1", "done", "2026-01-01T00:00:10.000Z", {
+        params: { workflow: "w1", target: { provider: "fake", target: "one" }, values },
+      }),
+    ]),
+  );
+  return batch ?? failing();
+};
+
+describe("rerunBlockOf: defaults", () => {
+  const BEFORE = "2026-01-01T00:00:05.000Z";
+  const AFTER = "2026-01-01T00:00:20.000Z";
+
+  it("does not block when the request gave the values and the workflow changed", () => {
+    const given = batchOf({ "1.text": "x" });
+    expect(rerunBlockOf(given, { w1: edited(textOnly, AFTER) }, null)).toBeNull();
+  });
+
+  it("does not block a missing field when the workflow is unchanged since the request", () => {
+    expect(rerunBlockOf(batchOf(undefined), { w1: edited(textOnly, BEFORE) }, null)).toBeNull();
+  });
+
+  it("blocks a missing field when the workflow changed after the request, with or without the catalog", () => {
+    const bare = batchOf(undefined);
+    expect(rerunBlockOf(bare, { w1: edited(textOnly, AFTER) }, null)).toBe("defaults");
+    expect(rerunBlockOf(bare, { w1: edited(textOnly, AFTER) }, [entry("fake", "one")])).toBe(
+      "defaults",
+    );
+  });
+
+  it("does not block when only a seed or a media field is missing", () => {
+    const given = batchOf({ "1.text": "x" });
+    expect(rerunBlockOf(given, { w1: edited(withSeedAndMedia, AFTER) }, null)).toBeNull();
   });
 });

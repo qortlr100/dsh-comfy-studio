@@ -52,7 +52,7 @@ export interface RerunCall {
 }
 
 /** Why a batch cannot be run again. */
-export type RerunBlock = "cut" | "media" | "workflow" | "target" | "untargeted";
+export type RerunBlock = "cut" | "media" | "workflow" | "target" | "untargeted" | "defaults";
 
 /** One batch: a `gen.run` record read as the screen needs it. */
 export interface Batch {
@@ -79,6 +79,8 @@ export interface Batch {
   readonly outputs: readonly BatchOutput[];
   /** The values the batch ran with: the report's, else the request's. */
   readonly values: Readonly<Record<string, FieldValue>>;
+  /** The field ids the request itself gave a value for (the rest came from the workflow's defaults). */
+  readonly requested: readonly string[];
   readonly media: readonly BatchMedia[];
   /** What to send to run it again; null when it cannot be rebuilt from the state (see `rerunBlock`). */
   readonly rerun: RerunCall | null;

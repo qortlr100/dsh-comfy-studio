@@ -725,8 +725,11 @@ export function shownValue(field: WorkflowParam, form: FormState): string | numb
 }
 
 /**
- * Build the call of a run: only the fields whose value differs from the default go in `values`,
- * except a fixed seed, which always goes (an absent seed is drawn anew).
+ * Build the call of a run. Every field that is not a seed or a media field goes in `values`,
+ * the ones the user left alone with their default: the server fills a field the request leaves
+ * out from the workflow's defaults as they are when it runs, so only a request that names its
+ * values can be run again with the same ones after a default was edited. A seed goes only when
+ * it is fixed (an absent seed is drawn anew for each run).
  * @param entry - the workflow.
  * @param form - the form, cleaned against the workflow's fields.
  * @param target - the place chosen; null sends none.
@@ -752,8 +755,11 @@ export function buildRun(
       continue;
     }
     const set = form.values[field.id];
-    if (set === undefined) continue;
-    if (field.type === "seed" || set !== field.default) values[field.id] = set;
+    if (field.type === "seed") {
+      if (set !== undefined) values[field.id] = set;
+      continue;
+    }
+    values[field.id] = set === undefined ? field.default : set;
   }
   const params: Record<string, unknown> = { workflow: entry.id };
   if (Object.keys(values).length > 0) params["values"] = values;

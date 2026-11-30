@@ -416,7 +416,9 @@ test("the workflow view: import, edit, fields, outside changes, run, copy, delet
       expect((await recordsOf(page, projectId, "gen.run")).length).toBe(0);
       expect(await root.locator("[data-cs-wf-run-started]").count()).toBe(0);
 
-      // A valid one runs: the batch is a pending record at first, with only the changed values.
+      // A valid one runs: the batch is a pending record at first. It names every value it runs
+      // with (a later edit of a default must not change what running it again does), and no
+      // seed while the seed is random.
       await label.fill("blue foxes");
       await root.locator("[data-cs-wf-run-submit]").click();
       await root.locator("[data-cs-wf-run-started]").waitFor(step);
@@ -619,7 +621,7 @@ test("without a generation provider the run section has no place to run", async 
       await choices
         .locator('[data-cs-wf-field-option="0"] [data-cs-wf-field-option-remove]')
         .click();
-      expect(await choices.locator("[data-cs-wf-field-option]").allInnerTexts()).toEqual([
+      expect(await choices.locator("[data-cs-wf-field-option-text]").allInnerTexts()).toEqual([
         "model.safetensors",
       ]);
       const choiceInput = choices.locator("[data-cs-wf-field-option-input]");
