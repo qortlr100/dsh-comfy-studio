@@ -14,8 +14,10 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@cs/asset": "workspace:*",
     "@cs/project": "workspace:*",
     "@deepseek-ai/dsh-brand": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
     "zod": "4.6.6"
   },
   "peerDependencies": {
@@ -24,6 +26,8 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-agent": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-attachment": "0.2.2-rc.5",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
     "@deepseek-ai/schemastery": "3.19.0",
     "@types/node": "24.19.2"

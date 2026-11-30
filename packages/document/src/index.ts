@@ -5,9 +5,13 @@
  *
  * @module @cs/document
  */
-import type { ProjectState } from "@cs/project/types";
+// Types only: the `csAsset` service on the context, whose `stage` the chat intake uses when it is mounted.
+import type {} from "@cs/asset";
+import type { AssetId, ProjectId, ProjectState } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
+import { brandString } from "@deepseek-ai/dsh-brand";
 import z from "@deepseek-ai/schemastery";
+import { registerChatDocuments } from "./chat-attachments.ts";
 import { documentExporter } from "./export.ts";
 import { describeDocument, DOCUMENT_MENTION_KIND } from "./mention.ts";
 import { documentOperations } from "./operations.ts";
@@ -17,6 +21,14 @@ import { readBlobText } from "./text.ts";
 import { DOC_COMPONENT, type DocItem } from "./types.ts";
 
 export * from "./types.ts";
+export {
+  ChatDocuments,
+  isTextAttachment,
+  noteText,
+  registerChatDocuments,
+  type AttachmentOutcome,
+  type ChatDocumentDeps,
+} from "./chat-attachments.ts";
 
 declare module "@deepseek-ai/cordis" {
   interface Context {
@@ -59,6 +71,24 @@ export default class CsDocument extends Service {
         ),
       "csDocument exporter",
     );
+    const log = ctx.logger("csDocument");
+    // The text files a person attaches in a project's chat become documents, as the user.
+    registerChatDocuments(ctx, {
+      sessionProject: (session) => ctx.csProject.sessionProject(session),
+      holdToolCalls: (session, work) => {
+        ctx.csProject.holdToolCalls(session, work);
+      },
+      run: (request) => ctx.csProject.run(request),
+      state: (project) => ctx.csProject.getState(project),
+      readText: (item) => this.readText(item),
+      attachments: () => ctx.get("attachments"),
+      // The asset component's `stage` is the way bytes get into a project's folder for another component's
+      // operation to take as an input. It is optional here: without it an attachment is skipped with a reason.
+      stage: (project, bytes, meta) => ctx.get("csAsset")?.stage(project, bytes, meta),
+      warn: (message) => {
+        log.warn(message);
+      },
+    });
     const specs = documentOperations({ assets: () => ctx.csProject.assets() });
     for (const spec of specs) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csDocument ${spec.name}`);
