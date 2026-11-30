@@ -362,6 +362,21 @@ export interface OperationContext {
    * @param progress - the record's progress now; it replaces the value reported before.
    */
   progress(progress: RecordProgress): void;
+  /**
+   * The last checkpoint an earlier process saved for this record with {@link saveCheckpoint}: set when the runner
+   * executes a `resumable` operation again after a restart, on the same running record. Null on a first execution,
+   * and always for an operation that is not `resumable` and for a read-only operation.
+   */
+  checkpoint: JsonValue | null;
+  /**
+   * Save where a `resumable` operation has got, so that after a restart the runner can execute it again with this value
+   * as {@link checkpoint}. Each save replaces the one before. The value stays beside the record in the project folder
+   * until the record ends and is never part of the record, the state or a view; it must hold no secret. Does nothing
+   * for an operation that is not `resumable`, for a read-only operation, and once the record has ended. Never throws:
+   * a save that cannot be written is logged, and the record then cannot be resumed from it.
+   * @param value - the checkpoint, a JSON value; `null` counts as none.
+   */
+  saveCheckpoint(value: JsonValue): void;
 }
 
 /**

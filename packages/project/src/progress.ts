@@ -4,13 +4,15 @@
  * and ends with the record.
  *
  * Which records run comes from the record store's events ({@link RecordProgresses.observe}): the `update` to `running`
- * opens a record, and its final `update` ends it. The service calls `observe` before it delivers the event to the
- * subscribers, so a subscriber never receives a `progress` event of a record after the `update` that ended it.
+ * opens a record, and its final `update` ends it. A record that an earlier process left running and the runner executes
+ * again has no such `update`; the runner opens it ({@link RecordProgresses.open}). The service calls `observe` before it
+ * delivers the event to the subscribers, so a subscriber never receives a `progress` event of a record after the
+ * `update` that ended it.
  *
  * Throttle: per record, at most one `progress` event every {@link PROGRESS_INTERVAL_MS}. A report inside the interval
  * waits on a timer, and the event it sends carries the last value reported by then; the end of the record drops it.
  *
- * Calls: the event sink it is given (the service's subscriptions). Called by the runner (`report`) and the service
+ * Calls: the event sink it is given (the service's subscriptions). Called by the runner (`report`, `open`, `drop`) and the service
  * (`observe`, `of`, `forget`, `dispose`).
  *
  * @module @cs/project/progress
@@ -72,14 +74,24 @@ export class RecordProgresses {
   observe(project: ProjectId, event: ProjectEvent): void {
     if (event.kind !== "update" || this.disposed) return;
     const { id, status } = event.record;
-    if (status === "running") {
-      let records = this.running.get(project);
-      if (records === undefined) {
-        records = new Map();
-        this.running.set(project, records);
-      }
-      if (!records.has(id)) records.set(id, null);
-    } else if (status !== "pending") this.drop(project, id);
+    if (status === "running") this.open(project, id);
+    else if (status !== "pending") this.drop(project, id);
+  }
+
+  /**
+   * Open a running record without its `update` to `running`: a record that an earlier process left running and the
+   * runner executes again (a resumed operation). Opening an open record keeps its value.
+   * @param project - the project.
+   * @param record - the record.
+   */
+  open(project: ProjectId, record: RecordId): void {
+    if (this.disposed) return;
+    let records = this.running.get(project);
+    if (records === undefined) {
+      records = new Map();
+      this.running.set(project, records);
+    }
+    if (!records.has(record)) records.set(record, null);
   }
 
   /**
