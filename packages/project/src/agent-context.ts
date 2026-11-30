@@ -41,7 +41,9 @@ export function projectContext(project: Pick<CsProject, "listReferenceKinds">): 
       "the decision, which reaches you as a project update; never repeat a proposal that waits.",
     "- When the user asks to undo, roll back or go back to an earlier state, call cs_proj_undo: without to it goes back one " +
       "step; with to = a record ID from cs_proj_history_list the project shows its state just after that step. cs_proj_redo goes " +
-      "forward one step. These moves add no step. A new change after a move discards the steps after the current one for good, " +
+      "forward one step. These moves add no step. They cross only steps that your own calls in this conversation made; a " +
+      "step of the user or of another conversation is the user's to undo or redo in the app. " +
+      "A new change after a move discards the steps after the current one for good, " +
       "so when the user may still want them, ask before you change anything. Never rebuild an earlier state with new edits when " +
       "the user asked to go back.",
     "- Name things by the IDs in the project summary: a record by its record ID, an output of a record as <record>#<n>, " +

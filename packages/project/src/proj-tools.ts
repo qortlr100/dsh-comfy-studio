@@ -63,19 +63,49 @@ export interface ProjToolDeps {
 }
 
 /**
- * Refuse an agent's move through the history that would undo or bring back a step only the user decides: a step of
- * an operation whose agent call is `propose` or `none` in the project's current state (`agentCallOf`). Without this an
- * agent could redo a deletion the user undid, or undo the user's review, with no proposal. A move the history itself
- * refuses (no step, an unknown or discarded record) is left to it.
+ * Whether a step is the calling agent's own: its record was written by an agent's tool call (actor `agent`) in the
+ * calling chat session, in any turn. A step of the user (an edit in a view, a call through the view API, an accepted
+ * proposal, which runs as the deciding user), of an automatic run (actor `system`), or of another chat session's agent
+ * is not.
+ * @param record - a step.
+ * @param session - the calling agent's chat session.
+ * @returns whether the agent may move across it.
+ */
+function isOwnStep(record: ProjectRecord, session: SessionId): boolean {
+  return record.actor === "agent" && record.session === session;
+}
+
+/**
+ * @param record - a step that is not the calling agent's own.
+ * @returns who made it, as the refusal names it.
+ */
+function makerOf(record: ProjectRecord): string {
+  if (record.actor === "user") return "the user made";
+  if (record.actor === "agent") return "an agent made in another conversation";
+  return "an automatic run made";
+}
+
+/**
+ * Refuse an agent's move through the history that would undo or bring back a step that is not the agent's to move:
+ * - a step only the user decides: a step of an operation whose agent call is `propose` or `none` in the project's
+ *   current state (`agentCallOf`). Without this an agent could redo a deletion the user undid, or undo the user's
+ *   review, with no proposal;
+ * - a step the calling agent did not make ({@link isOwnStep}). Without this an agent could undo a step the user made
+ *   in a view and then discard it for good with its next change.
+ *
+ * Only the agent's moves (`cs_proj_undo`, `cs_proj_redo`) pass this check; the user's moves through the view API do
+ * not. A move the history itself refuses (no step, an unknown or discarded record) is left to it.
  * @param project - the Project service.
  * @param projectId - the project.
  * @param target - one step back, one step forward, or the record to go to.
+ * @param session - the chat session of the agent that moves.
  * @throws ProjectError `agent_not_allowed` naming the first such step.
  */
 export function refuseGuardedMove(
   project: Pick<CsProject, "listHistory" | "listOperations" | "getState">,
   projectId: ProjectId,
   target: "back" | "forward" | RecordId,
+  session: SessionId,
 ): void {
   // Newest first: a step back is the next index, a step forward the one before.
   const entries = project.listHistory({ project: projectId });
@@ -107,15 +137,26 @@ export function refuseGuardedMove(
   const registered = new Set(project.listOperations().map((spec) => spec.name));
   const isGuarded = (operation: string): boolean =>
     guarded.has(operation) || !(registered.has(operation) || operation.startsWith("proj."));
+  const guardedStep = (record: ProjectRecord): boolean =>
+    record.operation !== null && isGuarded(record.operation);
   // The steps between the two positions: the later of the two is crossed, the earlier one stays in effect.
   const crossed = entries
     .slice(Math.min(current, to), Math.max(current, to))
-    .find(({ record }) => record.operation !== null && isGuarded(record.operation));
+    .find(({ record }) => guardedStep(record) || !isOwnStep(record, session));
   if (crossed === undefined) return;
+  const move = to > current ? "undo" : "bring back";
   const operation = crossed.record.operation ?? "an operation";
+  if (!guardedStep(crossed.record)) {
+    throw new ProjectError(
+      "agent_not_allowed",
+      `This move would ${move} step ${crossed.record.id} (${operation}), which ${makerOf(crossed.record)}. ` +
+        "You move the history only across steps that your own calls in this conversation made; " +
+        "the user can undo or redo that step in the app.",
+    );
+  }
   throw new ProjectError(
     "agent_not_allowed",
-    `This move would ${to > current ? "undo" : "bring back"} step ${crossed.record.id} of ` +
+    `This move would ${move} step ${crossed.record.id} of ` +
       (registered.has(operation)
         ? `${operation}, which only the user decides. `
         : `${operation}, an operation that is not available now, so only the user moves across it. `) +
@@ -550,8 +591,10 @@ export function projTools(project: CsProject, deps: ProjToolDeps): ToolDefinitio
         "cs_proj_history_list, before or after the current one: the project shows its state just after that step. A move adds " +
         "no step. The steps after the current one stay until a new change is made; a new change discards them for good. " +
         "When the user asks to roll back, return to an earlier version or undo several changes, use this tool; never rebuild " +
-        "the old state with new edits. A move across a step that only the user decides (a step of a tool that proposes, " +
-        "or of an operation without a tool) is refused: the user makes that move in the app.",
+        "the old state with new edits. A move crosses only steps that your own calls in this conversation made: a move " +
+        "across a step of the user (an edit in the app, an accepted proposal) or of another conversation, or across a step " +
+        "that only the user decides (a step of a tool that proposes, or of an operation without a tool), is refused, and " +
+        "the user makes that move in the app.",
       parameters: {
         to: {
           type: "string",
@@ -564,7 +607,7 @@ export function projTools(project: CsProject, deps: ProjToolDeps): ToolDefinitio
         const to = args.to === undefined ? undefined : brandString<RecordId>(args.to);
         // Checked under the project lock, so no step can land between the check and the move.
         const check = (): void => {
-          refuseGuardedMove(project, projectId, to ?? "back");
+          refuseGuardedMove(project, projectId, to ?? "back", sessionOf(exec));
         };
         await (to === undefined
           ? project.undo(projectId, check)
@@ -575,14 +618,14 @@ export function projTools(project: CsProject, deps: ProjToolDeps): ToolDefinitio
     defineTool({
       name: "cs_proj_redo",
       description:
-        "Move the project one step forward again, after an undo. A move adds no step. Bringing back a step that only " +
-        "the user decides is refused, as in cs_proj_undo.",
+        "Move the project one step forward again, after an undo. A move adds no step. Bringing back a step that your " +
+        "own calls in this conversation did not make, or that only the user decides, is refused, as in cs_proj_undo.",
       parameters: {},
       output: stateOutput,
       execute: async (_args, exec) => {
         const projectId = projectOf(exec);
         await project.redo(projectId, () => {
-          refuseGuardedMove(project, projectId, "forward");
+          refuseGuardedMove(project, projectId, "forward", sessionOf(exec));
         });
         return summary(exec, projectId);
       },
