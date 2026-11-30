@@ -3,9 +3,11 @@
 //   node scripts/dsh.ts profile            create the profile if needed and link our bundle
 //   node scripts/dsh.ts start [dsh args]   the above, build the browser bundles, launch dsh web
 //   node scripts/dsh.ts config [dsh args]  link the bundle, then print the composed profile config
+//   node scripts/dsh.ts serve [dsh args]   link the bundle and launch dsh web with the browser bundles
+//                                          as they were built (for a service: no build, no browser)
 
 import { spawn } from "node:child_process";
-import { buildClientBundles } from "./build-client.ts";
+import { buildClientBundles, missingClientBundles } from "./build-client.ts";
 import {
   bundleDir,
   checkoutRoot,
@@ -16,8 +18,9 @@ import {
   resolveDshHome,
   type ProfileState,
 } from "./dsh-env.ts";
+import { serveHostArgs } from "./serve-host.ts";
 
-const USAGE = "Usage: node scripts/dsh.ts <profile|start|config> [dsh args]";
+const USAGE = "Usage: node scripts/dsh.ts <profile|start|config|serve> [dsh args]";
 
 // Everything we print goes to stderr. stdout carries only what dsh itself prints.
 function report(state: ProfileState): void {
@@ -60,6 +63,22 @@ async function main(): Promise<void> {
       await buildClientBundles(checkoutRoot);
       handOverToDsh(home, ["--profile", PROFILE, ...rest]);
       return;
+    case "serve": {
+      // A service starts often and may have no write access to the checkout, so nothing is built
+      // here. A bundle that was never built would leave its screens out without a word.
+      const missing = missingClientBundles(checkoutRoot);
+      if (missing.length > 0) {
+        throw new Error(
+          `No browser bundle for ${missing.join(", ")}. Run "pnpm build" in ${checkoutRoot} first.`,
+        );
+      }
+      report(ensureProfile(home));
+      // dsh listens on loopback unless told one concrete address; `CS_SERVE_HOST` finds it.
+      const host = await serveHostArgs(process.env.CS_SERVE_HOST);
+      if (host.length > 0) console.error(`listen on: ${host[1] ?? ""}`);
+      handOverToDsh(home, ["--profile", PROFILE, "--no-open", ...host, ...rest]);
+      return;
+    }
     case "config":
       ensureProfile(home);
       handOverToDsh(home, ["--profile", PROFILE, "--dump-config", ...rest]);

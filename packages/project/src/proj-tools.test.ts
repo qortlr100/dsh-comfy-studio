@@ -17,6 +17,7 @@ import CsProject, {
   type OperationSpec,
   type OperationToolValue,
   type ProjectId,
+  type RecordId,
   type SessionId,
 } from "./index.ts";
 import {
@@ -167,6 +168,64 @@ function value(result: ToolExecutionResult): OperationToolValue {
 /** The error message of a failed call. */
 function errorOf(result: ToolExecutionResult): string {
   return result.isError ? result.error.message : "";
+}
+
+/**
+ * Register a project setting, `proj_tools_guard.choose` (outside the history, the user's only), that decides whether
+ * an agent's call of `asset.render` runs or proposes, and make chat session `s1`'s folder a project.
+ * @param fixture - the fixture.
+ * @param title - the project's title.
+ * @returns the project, and a run of an operation as the user in the app that returns its record.
+ */
+async function guardSetting(
+  fixture: Fixture,
+  title: string,
+): Promise<{
+  projectId: ProjectId;
+  asUser: (operation: string, params: Record<string, unknown>) => Promise<string>;
+}> {
+  fixture.project.registerComponent("proj_tools_guard");
+  fixture.project.registerReducer("proj_tools_guard", {
+    initial: () => ({ guarded: false }),
+    reduce: (slice, record) =>
+      record.operation === "proj_tools_guard.choose"
+        ? { guarded: record.params["guarded"] === true }
+        : slice,
+  });
+  fixture.project.registerOperation(
+    still({
+      name: "proj_tools_guard.choose",
+      component: "proj_tools_guard",
+      params: { guarded: { type: "boolean", required: true } },
+      inputs: {},
+      outputs: [],
+      outsideHistory: true,
+      agent: "none",
+      execute: () => Promise.resolve({ outputs: [] }),
+    }),
+  );
+  fixture.project.registerOperation(
+    still({
+      name: "asset.render",
+      agent: (state) => (state.components.proj_tools_guard?.guarded === true ? "propose" : "run"),
+    }),
+  );
+  const projectId = brandString<ProjectId>(
+    String(json(await fixture.call("cs_proj_create", { title }))["project_id"]),
+  );
+  return {
+    projectId,
+    asUser: async (operation, params) => {
+      const result = await fixture.project.run({
+        ...userOrigin(),
+        project: projectId,
+        operation,
+        params,
+        inputs: [],
+      });
+      return defined(result.record).id;
+    },
+  };
 }
 
 describe("cs_proj_* tools", () => {
@@ -474,6 +533,112 @@ describe("cs_proj_* tools", () => {
     expect(fixture.project.line(projectId).at).toBe(dropped);
   });
 
+  it("moves an agent only across steps its own calls in this conversation made", async () => {
+    const fixture = await start();
+    fixture.project.registerOperation(still());
+    const projectId = brandString<ProjectId>(
+      String(json(await fixture.call("cs_proj_create", { title: "own steps" }))["project_id"]),
+    );
+    const create = defined(
+      fixture.project.listHistory({ project: projectId, operation: "proj.create" })[0],
+    ).record.id;
+    const first = value(await fixture.call("cs_asset_crop", { reason: "first", prompt: "one" }));
+    const second = value(await fixture.call("cs_asset_crop", { reason: "second", prompt: "two" }));
+    // The agent undoes and redoes its own steps.
+    expect(json(await fixture.call("cs_proj_undo", {}))).toMatchObject({ head: first.record });
+    expect(json(await fixture.call("cs_proj_redo", {}))).toMatchObject({ head: second.record });
+    // A step the user made in the app, in this very conversation: the agent neither undoes it nor jumps back over it.
+    const edited = defined(
+      (
+        await fixture.project.run({
+          ...userOrigin({ session: brandString<SessionId>("s1") }),
+          project: projectId,
+          operation: "asset.crop",
+          params: { prompt: "the user's" },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+    expect(errorOf(await fixture.call("cs_proj_undo", {}))).toBe(
+      `This move would undo step ${edited} (asset.crop), which the user made. You move the history only across ` +
+        "steps that your own calls in this conversation made; the user can undo or redo that step in the app.",
+    );
+    expect(errorOf(await fixture.call("cs_proj_undo", { to: first.record }))).toContain(
+      `would undo step ${edited} (asset.crop), which the user made`,
+    );
+    expect(fixture.project.line(projectId).at).toBe(edited);
+    // The user's own moves are not checked. Once the user undoes the step, the agent cannot bring it back.
+    await fixture.project.undo(projectId);
+    expect(errorOf(await fixture.call("cs_proj_redo", {}))).toContain(
+      `would bring back step ${edited} (asset.crop), which the user made`,
+    );
+    expect(errorOf(await fixture.call("cs_proj_undo", { to: edited }))).toContain(
+      `would bring back step ${edited}`,
+    );
+    expect(fixture.project.line(projectId).at).toBe(second.record);
+    // Its own steps below the user's still move.
+    expect(json(await fixture.call("cs_proj_undo", {}))).toMatchObject({ head: first.record });
+    expect(json(await fixture.call("cs_proj_redo", {}))).toMatchObject({ head: second.record });
+    // A move to a step across a mixed range is refused as a whole; the user moves anywhere.
+    await fixture.project.moveTo(projectId, edited);
+    expect(errorOf(await fixture.call("cs_proj_undo", { to: create }))).toContain(
+      `would undo step ${edited}`,
+    );
+    expect(fixture.project.line(projectId).at).toBe(edited);
+    await fixture.project.moveTo(projectId, create);
+    expect(errorOf(await fixture.call("cs_proj_undo", { to: edited }))).toContain(
+      `would bring back step ${edited}`,
+    );
+    expect(fixture.project.line(projectId).at).toBe(create);
+    expect(json(await fixture.call("cs_proj_undo", { to: second.record }))).toMatchObject({
+      head: second.record,
+    });
+    // Another conversation of the same project: neither agent moves across the other's steps.
+    fixture.services.chats.open("s2", fixture.chatFolder);
+    const other = value(
+      await fixture.call("cs_asset_crop", { reason: "other chat", prompt: "three" }, "s2"),
+    );
+    expect(errorOf(await fixture.call("cs_proj_undo", {}))).toContain(
+      `would undo step ${other.record} (asset.crop), which an agent made in another conversation`,
+    );
+    expect(json(await fixture.call("cs_proj_undo", {}, "s2"))).toMatchObject({
+      head: second.record,
+    });
+    expect(errorOf(await fixture.call("cs_proj_undo", {}, "s2"))).toContain(
+      `would undo step ${second.record} (asset.crop), which an agent made in another conversation`,
+    );
+    expect(fixture.project.line(projectId).at).toBe(second.record);
+  });
+
+  it("refuses an agent's move across the step of a proposal the user accepted, which ran as the user", async () => {
+    const fixture = await start();
+    const { projectId, asUser } = await guardSetting(fixture, "accepted");
+    await asUser("proj_tools_guard.choose", { guarded: true });
+    const proposed = value(
+      await fixture.call("cs_asset_render", { reason: "render it", prompt: "one" }),
+    );
+    expect(proposed.status).toBe("proposed");
+    const outcome = await fixture.project.decideProposal(
+      projectId,
+      brandString<RecordId>(proposed.record),
+      "accept",
+      userOrigin(),
+    );
+    const ran = defined(outcome.result?.record).id;
+    expect(fixture.project.line(projectId).at).toBe(ran);
+    // The setting no longer makes the agent propose the operation: only who made the step refuses the move.
+    await asUser("proj_tools_guard.choose", { guarded: false });
+    expect(errorOf(await fixture.call("cs_proj_undo", {}))).toContain(
+      `would undo step ${ran} (asset.render), which the user made`,
+    );
+    expect(fixture.project.line(projectId).at).toBe(ran);
+    // The user undoes it, and the agent cannot redo it.
+    await fixture.project.undo(projectId);
+    expect(errorOf(await fixture.call("cs_proj_redo", {}))).toContain(
+      `would bring back step ${ran} (asset.render), which the user made`,
+    );
+  });
+
   it("carries a short report in the recent records and a note in place of a long one", async () => {
     const fixture = await start();
     fixture.project.registerOperation(
@@ -521,47 +686,11 @@ describe("cs_proj_* tools", () => {
 
   it("guards a step of an operation whose agent call is a function by the project's current state", async () => {
     const fixture = await start();
-    fixture.project.registerComponent("proj_tools_guard");
-    fixture.project.registerReducer("proj_tools_guard", {
-      initial: () => ({ guarded: false }),
-      reduce: (slice, record) =>
-        record.operation === "proj_tools_guard.choose"
-          ? { guarded: record.params["guarded"] === true }
-          : slice,
-    });
-    fixture.project.registerOperation(
-      still({
-        name: "proj_tools_guard.choose",
-        component: "proj_tools_guard",
-        params: { guarded: { type: "boolean", required: true } },
-        inputs: {},
-        outputs: [],
-        outsideHistory: true,
-        agent: "none",
-        execute: () => Promise.resolve({ outputs: [] }),
-      }),
-    );
-    fixture.project.registerOperation(
-      still({
-        name: "asset.render",
-        agent: (state) => (state.components.proj_tools_guard?.guarded === true ? "propose" : "run"),
-      }),
-    );
-    const projectId = brandString<ProjectId>(
-      String(json(await fixture.call("cs_proj_create", { title: "by state" }))["project_id"]),
-    );
-    const asUser = async (operation: string, params: Record<string, unknown>): Promise<string> => {
-      const result = await fixture.project.run({
-        ...userOrigin(),
-        project: projectId,
-        operation,
-        params,
-        inputs: [],
-      });
-      return defined(result.record).id;
-    };
-    const rendered = await asUser("asset.render", { prompt: "one" });
-    // While the setting lets the agent run it, the agent moves across the step.
+    const { projectId, asUser } = await guardSetting(fixture, "by state");
+    const rendered = value(
+      await fixture.call("cs_asset_render", { reason: "render", prompt: "one" }),
+    ).record;
+    // While the setting lets the agent run it, the agent moves across its step.
     expect(json(await fixture.call("cs_proj_undo", {}))).not.toHaveProperty("record");
     expect(json(await fixture.call("cs_proj_redo", {}))).toMatchObject({ head: rendered });
     // Once the setting makes the agent propose it, the step is the user's to undo.

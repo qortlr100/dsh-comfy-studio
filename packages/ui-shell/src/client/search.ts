@@ -123,8 +123,9 @@ export function createConversationSearch(
           hasMore: page.hasMore || page.items.length > options.limit,
         });
       } catch {
-        // The host may have no content index (dsh's base bundle mounts it with `openAt: never`,
-        // and every search then fails); titles still match, and the box says so once.
+        // The host may have no content index (our bundle opens it, but a profile can switch it
+        // to `openAt: never`, and every search then fails); titles still match, and the box says
+        // so. Driven by the host's answer, not by an assumption.
         if (!current()) return;
         publish({ ...state, content: "unavailable", hits: [], hasMore: false });
       }

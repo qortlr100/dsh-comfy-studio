@@ -1,0 +1,9 @@
+# What the image builds itself, and what must never be in it (a development home holds credentials).
+.git
+.claude
+.worktree
+.dsh-home
+**/node_modules
+**/lib
+**/build
+**/*.tsbuildinfo

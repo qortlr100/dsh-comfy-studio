@@ -1,9 +1,13 @@
 // Every user-facing string of this package's browser half. Kept in one module until step 1-6
 // decides whether they move into the dsh locale dictionary.
 
+/** The product name (decided by the user, 2026-11-28: the name of the app this replaces). */
+const BRAND_NAME = "ComfyStudio";
+
 export const strings = {
-  /** The product name (decided by the user, 2026-11-28: the name of the app this replaces). */
-  brandName: "ComfyStudio",
+  brandName: BRAND_NAME,
+  /** The browser tab title while a project is open (decided by the user, 2026-11-30). */
+  projectTabTitle: (project: string): string => `${project} — ${BRAND_NAME}`,
 
   // Navigator and home
   home: "홈",

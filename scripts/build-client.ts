@@ -317,6 +317,13 @@ export async function buildClientBundles(root: string): Promise<void> {
   }
 }
 
+/** The packages under `root/packages` that declare `dsh.client` and have no built lib/client.js. */
+export function missingClientBundles(root: string): string[] {
+  return discoverTargets(root)
+    .filter((target) => !existsSync(join(target.dir, "lib", "client.js")))
+    .map((target) => target.name);
+}
+
 if (import.meta.main) {
   try {
     await buildClientBundles(checkoutRoot);
