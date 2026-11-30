@@ -23,6 +23,9 @@ function mockFetch(handler: (url: string) => Response) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+/** One entry of a `GET /queue` list: `[number, prompt_id, prompt, extra_data, outputs]`. */
+const queueEntry = (id: string) => [3, id, {}, {}, ["9"]];
+
 const cloudClient = () =>
   new ComfyClient({ kind: "cloud", baseUrl: "https://cloud.comfy.org", apiKey: "k" });
 
@@ -464,6 +467,49 @@ describe("ComfyClient", () => {
     const cloud = new ComfyClient({ kind: "cloud", baseUrl: "https://c.example", apiKey: "k" });
     expect(cloud.listModels).toBeUndefined();
     expect(cloud.modelMetadata).toBeUndefined();
+  });
+
+  it("knows a run in the queue (running or pending) without reading the history", async () => {
+    const calls = mockFetch(() =>
+      Response.json({
+        queue_running: [queueEntry("p-run")],
+        queue_pending: [queueEntry("p-wait")],
+      }),
+    );
+    const local = new ComfyClient({ kind: "local", baseUrl: "http://gpu:8188", apiKey: null });
+    expect(await local.knows!("p-run")).toBe(true);
+    expect(await local.knows!("p-wait")).toBe(true);
+    expect(calls.map((c) => c.url)).toEqual(["http://gpu:8188/queue", "http://gpu:8188/queue"]);
+  });
+
+  it("knows a run in the history, and not one the server has no trace of", async () => {
+    const calls = mockFetch((url) => {
+      if (url.endsWith("/queue")) return Response.json({ queue_running: [], queue_pending: [] });
+      // ComfyUI answers a prompt it does not have with an empty object.
+      if (url.endsWith("/history/p-done"))
+        return Response.json({ "p-done": { outputs: {}, status: { completed: true } } });
+      return Response.json({});
+    });
+    const local = new ComfyClient({ kind: "local", baseUrl: "http://gpu:8188", apiKey: null });
+    expect(await local.knows!("p-done")).toBe(true);
+    expect(await local.knows!("p-lost")).toBe(false);
+    expect(calls.map((c) => c.url)).toEqual([
+      "http://gpu:8188/queue",
+      "http://gpu:8188/history/p-done",
+      "http://gpu:8188/queue",
+      "http://gpu:8188/history/p-lost",
+    ]);
+  });
+
+  it("throws rather than answers when the server cannot be asked whether it knows a run", async () => {
+    mockFetch((url) =>
+      url.endsWith("/queue")
+        ? Response.json({ queue_running: [], queue_pending: [] })
+        : new Response("down", { status: 502 }),
+    );
+    const local = new ComfyClient({ kind: "local", baseUrl: "http://gpu:8188", apiKey: null });
+    await expect(local.knows!("p-1")).rejects.toBeInstanceOf(ComfyError);
+    expect(cloudClient().knows).toBeUndefined();
   });
 
   it("fails a model list that is missing or not an array", async () => {

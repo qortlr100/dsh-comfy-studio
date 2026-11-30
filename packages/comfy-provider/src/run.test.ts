@@ -13,7 +13,9 @@ import { FakeBackend, outputFile } from "./testing/fake-backend.ts";
 import { asError, defined, standIn } from "./testing/support.ts";
 import {
   follow,
+  LOST_RUN_MESSAGE,
   pollInterval,
+  resumeGraph,
   runGraph,
   safeFileName,
   uploadName,
@@ -30,6 +32,7 @@ const TIMINGS: RunTimings = {
   pollRetryMs: 5,
   unreachableMs: 60,
   cancelWaitMs: 80,
+  lostCheckEvery: 3,
 };
 
 /** The secret the tests' server holds; the scrubber replaces it. */
@@ -105,6 +108,29 @@ function start(setup: Setup = {}) {
       assets: setup.assets ?? memoryAssets(),
       ...(setup.signal === undefined ? {} : { signal: setup.signal }),
     },
+    {
+      timings: { ...TIMINGS, ...setup.timings },
+      log: (message) => {
+        logs.push(message);
+      },
+    },
+  );
+  return { backend, dir, logs, events, opened: () => opened };
+}
+
+/** Resume a run on a fake backend that has `knows`; nothing happens until it is iterated. */
+function resume(run: string, setup: Omit<Setup, "request" | "assets"> = {}) {
+  const backend = setup.backend ?? new FakeBackend({ knows: true });
+  const dir = scratch();
+  const logs: string[] = [];
+  let opened = 0;
+  const events = resumeGraph(
+    () => {
+      opened += 1;
+      return Promise.resolve({ backend, scrub });
+    },
+    run,
+    { dir, ...(setup.signal === undefined ? {} : { signal: setup.signal }) },
     {
       timings: { ...TIMINGS, ...setup.timings },
       log: (message) => {
@@ -719,6 +745,231 @@ describe("follow", () => {
     );
     expect(error).toBeNull();
     expect(kinds(events)).toEqual(["output", "done"]);
+  });
+});
+
+describe("resume", () => {
+  it("yields the outputs and done of a run that finished while nobody followed it, polling at once", async () => {
+    const backend = new FakeBackend({ knows: true, extras: true });
+    backend.serve("out.png", Uint8Array.from([1]));
+    backend.settle("earlier", { state: "succeeded", files: [outputFile("4", "out.png")] });
+    const run = resume("earlier", { backend, timings: { pollFirstMs: 10_000 } });
+    expect(run.opened()).toBe(0);
+
+    const { events, error } = await drain(run.events);
+
+    expect(error).toBeNull();
+    expect(kinds(events)).toEqual(["output", "done"]);
+    expect(events[0]).toMatchObject({ kind: "output", node: "4", name: "out.png" });
+    expect(run.opened()).toBe(1);
+    expect(backend.polls).toBe(1);
+    // A finished run is never asked about.
+    expect(backend.asked).toEqual([]);
+    expect(backend.cancelled).toEqual([]);
+    expect(backend.released).toHaveLength(1);
+  });
+
+  it("follows a run that is still going to its end, asking at its first poll whether the server has it", async () => {
+    const backend = new FakeBackend({ knows: true });
+    setTimeout(() => {
+      backend.settle("earlier", { state: "succeeded", files: [] });
+    }, 30);
+    const { events, error } = await drain(resume("earlier", { backend }).events);
+    expect(error).toBeNull();
+    expect(kinds(events)).toEqual(["done"]);
+    expect(backend.asked[0]).toBe("earlier");
+    expect(backend.cancelled).toEqual([]);
+  });
+
+  it("rejects a run the server no longer has, after two answers, and sends no cancel", async () => {
+    const backend = new FakeBackend({ knows: true });
+    backend.forget("earlier");
+    const { events, error } = await drain(resume("earlier", { backend }).events);
+    expect(events).toEqual([]);
+    expect(error).not.toBeInstanceOf(RequestRejected);
+    expect(asError(error, Error).message).toBe(LOST_RUN_MESSAGE);
+    // The first poll, then the third.
+    expect(backend.asked).toEqual(["earlier", "earlier"]);
+    await sleep(20);
+    expect(backend.cancelled).toEqual([]);
+  });
+
+  it("rejects with the opening failure when the server cannot be opened", async () => {
+    const events = resumeGraph(
+      () => Promise.reject(new Error("The server is not registered.")),
+      "earlier",
+      { dir: scratch() },
+      { timings: TIMINGS, log: () => undefined },
+    );
+    const { error } = await drain(events);
+    expect(asError(error, Error).message).toBe(
+      "The ComfyUI server could not be opened: The server is not registered.",
+    );
+  });
+});
+
+/**
+ * Resume `earlier`, and abort at its first poll, which still answers "not finished yet"; `afterAbort` runs once that
+ * poll has answered.
+ */
+async function stopResumed(backend: FakeBackend, afterAbort?: () => void) {
+  const controller = new AbortController();
+  backend.onPoll = () => {
+    if (controller.signal.aborted) return;
+    controller.abort(new Error("stopped by the user"));
+    if (afterAbort !== undefined) setTimeout(afterAbort, 0);
+  };
+  const began = Date.now();
+  const result = await drain(resume("earlier", { backend, signal: controller.signal }).events);
+  return { ...result, ms: Date.now() - began };
+}
+
+describe("a stop of a resumed run", () => {
+  it("rejects with the signal's reason when the server cancelled the run, after one cancel", async () => {
+    const backend = new FakeBackend({ knows: true });
+    backend.cancelAnswer = "canceled";
+    const { events, error } = await stopResumed(backend);
+    expect(events).toEqual([]);
+    expect(asError(error, Error).message).toBe("stopped by the user");
+    expect(backend.cancelled).toEqual(["earlier"]);
+  });
+
+  it("yields the outputs and done when the server had already finished the run", async () => {
+    const backend = new FakeBackend({ knows: true });
+    backend.cancelAnswer = "finished";
+    backend.serve("out.png", Uint8Array.from([1]));
+    const { events, error } = await stopResumed(backend, () => {
+      backend.settle("earlier", { state: "succeeded", files: [outputFile("2", "out.png")] });
+    });
+    expect(error).toBeNull();
+    expect(kinds(events)).toEqual(["output", "done"]);
+    expect(backend.cancelled).toEqual(["earlier"]);
+  });
+
+  it("waits for the end of a running run: done when it finished, a rejection when it was interrupted", async () => {
+    const finishing = new FakeBackend({ knows: true });
+    finishing.cancelAnswer = "running";
+    const finished = await stopResumed(finishing, () => {
+      setTimeout(() => {
+        finishing.settle("earlier", { state: "succeeded", files: [] });
+      }, 20);
+    });
+    expect(finished.error).toBeNull();
+    expect(kinds(finished.events)).toEqual(["done"]);
+
+    const interrupted = new FakeBackend({ knows: true });
+    interrupted.cancelAnswer = "running";
+    const stopped = await stopResumed(interrupted, () => {
+      setTimeout(() => {
+        interrupted.settle("earlier", { state: "interrupted" });
+      }, 20);
+    });
+    expect(asError(stopped.error, Error).message).toBe("stopped by the user");
+    expect(stopped.ms).toBeLessThan(TIMINGS.cancelWaitMs);
+    expect(interrupted.cancelled).toEqual(["earlier"]);
+  });
+
+  it("is a stop when the signal was aborted before the iteration: one cancel, then the server's answer", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("stopped before resuming"));
+
+    const cancelled = new FakeBackend({ knows: true });
+    const gone = resume("earlier", { backend: cancelled, signal: controller.signal });
+    const stopped = await drain(gone.events);
+    expect(stopped.events).toEqual([]);
+    expect(asError(stopped.error, Error).message).toBe("stopped before resuming");
+    expect(gone.opened()).toBe(1);
+    expect(cancelled.cancelled).toEqual(["earlier"]);
+
+    const done = new FakeBackend({ knows: true });
+    done.cancelAnswer = "finished";
+    done.serve("out.png", Uint8Array.from([1]));
+    done.settle("earlier", { state: "succeeded", files: [outputFile("2", "out.png")] });
+    const kept = await drain(
+      resume("earlier", { backend: done, signal: controller.signal }).events,
+    );
+    expect(kept.error).toBeNull();
+    expect(kinds(kept.events)).toEqual(["output", "done"]);
+    expect(done.cancelled).toEqual(["earlier"]);
+  });
+
+  it("sends one cancel when the caller leaves early", async () => {
+    const backend = new FakeBackend({ knows: true });
+    backend.onPoll = (run) => {
+      backend.settle(run, { state: "pending", progress: { node: "2", value: 1, max: 2 } });
+    };
+    for await (const event of resume("earlier", { backend }).events) {
+      if (event.kind === "progress") break;
+    }
+    await sleep(20);
+    expect(backend.cancelled).toEqual(["earlier"]);
+  });
+});
+
+describe("a run the server loses", () => {
+  it("rejects an ordinary run after two answers in a row that the server no longer has it, without a cancel", async () => {
+    const backend = new FakeBackend({ knows: true });
+    backend.onQueued = (run) => {
+      backend.forget(run);
+    };
+    const run = start({ backend });
+    const { events, error } = await drain(run.events);
+    expect(kinds(events)).toEqual(["queued"]);
+    expect(asError(error, Error).message).toBe(LOST_RUN_MESSAGE);
+    // Every third unfinished poll asks; an ordinary run is not asked at its first.
+    expect(backend.asked).toEqual(["run-1", "run-1"]);
+    expect(backend.polls).toBe(2 * TIMINGS.lostCheckEvery);
+    await sleep(20);
+    expect(backend.cancelled).toEqual([]);
+  });
+
+  it("does not fail on answers that are not two false in a row", async () => {
+    const backend = new FakeBackend({ knows: true });
+    backend.knowsAnswers.push(false, true, false, true);
+    backend.onPoll = (run) => {
+      if (backend.asked.length >= 4) backend.settle(run, { state: "succeeded", files: [] });
+    };
+    const { events, error } = await drain(start({ backend }).events);
+    expect(error).toBeNull();
+    expect(kinds(events)).toEqual(["queued", "done"]);
+    expect(backend.asked).toHaveLength(4);
+  });
+
+  it("takes a question that fails for no answer: it neither fails the run nor breaks a row of false answers", async () => {
+    const failing = new FakeBackend({ knows: true });
+    failing.knowsAnswers.push(
+      new ComfyError(`queue unreadable ${SECRET}`),
+      new ComfyError("again"),
+    );
+    failing.onPoll = (run) => {
+      if (failing.asked.length >= 2) failing.settle(run, { state: "succeeded", files: [] });
+    };
+    const kept = start({ backend: failing });
+    const done = await drain(kept.events);
+    expect(done.error).toBeNull();
+    expect(kept.logs.join(" ")).toContain("could not tell whether it still has run run-1");
+    expect(kept.logs.join(" ")).not.toContain(SECRET);
+
+    const lost = new FakeBackend({ knows: true });
+    lost.knowsAnswers.push(false, new ComfyError("queue unreadable"), false);
+    const { error } = await drain(start({ backend: lost }).events);
+    expect(asError(error, Error).message).toBe(LOST_RUN_MESSAGE);
+    expect(lost.asked).toHaveLength(3);
+  });
+
+  it("ends as a stop when the run was stopped while the server was found to have lost it", async () => {
+    const backend = new FakeBackend({ knows: true });
+    backend.cancelAnswer = new ComfyError("queue unreadable");
+    const controller = new AbortController();
+    backend.onQueued = (run) => {
+      backend.forget(run);
+      controller.abort(new Error("stopped by the user"));
+    };
+    const run = start({ backend, signal: controller.signal, timings: { cancelWaitMs: 10_000 } });
+    const { error } = await drain(run.events);
+    expect(asError(error, Error).message).toBe("stopped by the user");
+    expect(backend.asked).toEqual(["run-1", "run-1"]);
+    expect(backend.cancelled).toEqual(["run-1"]);
   });
 });
 

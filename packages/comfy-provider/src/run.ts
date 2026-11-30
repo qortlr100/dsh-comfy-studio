@@ -2,7 +2,7 @@
  * One graph run on a ComfyUI server, as the catalog contract (`CatalogEntry.run` of `@cs/catalog/types`) describes
  * it: upload the media inputs into a copy of the graph, submit the copy, then follow the run until the server's end
  * state is known and collect its outputs into the caller's directory. Following is its own generator, {@link follow},
- * so that a later `resume` (stage 4-2b) can follow a run that was submitted before a restart.
+ * so that `resume` ({@link resumeGraph}) can follow a run that was submitted before a restart.
  *
  * Completion is decided by polling `ComfyBackend.result`; the socket only adds progress and a hint to poll at once.
  * Every text that leaves goes through the server's scrubber and is cut (`text.ts`). The design is
@@ -35,7 +35,7 @@ import { clean, cut, failure, rawMessage, stopReason, throwIfStopped, type Scrub
 /** The largest media input a run uploads, in bytes. */
 export const MAX_INPUT_BYTES = 512 * 1024 * 1024;
 
-/** How a run waits; every value is in milliseconds. Tests pass small ones. */
+/** How a run waits; every value but `lostCheckEvery` is in milliseconds. Tests pass small ones. */
 export interface RunTimings {
   /** The interval between polls when the run has just started. */
   pollFirstMs: number;
@@ -49,6 +49,11 @@ export interface RunTimings {
   unreachableMs: number;
   /** After a stop that did not cancel the run at once, how long the run waits for the server's end state. */
   cancelWaitMs: number;
+  /**
+   * A count, not a time: while polls answer "not finished yet", every this many of them the run asks the server
+   * whether it still has the run (`ComfyBackend.knows`). See {@link follow}.
+   */
+  lostCheckEvery: number;
 }
 
 /** The timings of a real server. */
@@ -59,7 +64,15 @@ export const DEFAULT_TIMINGS: RunTimings = {
   pollRetryMs: 5000,
   unreachableMs: 15 * 60_000,
   cancelWaitMs: 30_000,
+  lostCheckEvery: 10,
 };
+
+/** The message a run rejects with once the server has no trace of it. */
+export const LOST_RUN_MESSAGE =
+  "The ComfyUI server no longer has the run (it may have restarted, or its history was cleared).";
+
+/** How many `false` answers of `knows` in a row end a run as lost. */
+const LOST_ANSWERS = 2;
 
 /** What a run needs from the server it runs on. */
 export interface RunServer {
@@ -129,12 +142,49 @@ export async function* runGraph(
     feed?.bind(run);
     yield { kind: "queued", run, graph };
     followed = true;
-    yield* follow(server, run, options, environment, feed);
+    yield* follow(server, run, options, environment, { feed });
   } finally {
     feed?.close();
     // The caller left its loop right after `queued`: the run is on the server and is asked to stop, without waiting.
     if (run !== null && !followed) void backend.cancel(run).catch(() => undefined);
   }
+}
+
+/**
+ * Follow a run that the server accepted earlier, before a restart: `CatalogEntry.resume`. The events are those of
+ * {@link follow}, under the same rules of a stop, an early end and a failure. No progress socket is opened: ComfyUI
+ * sends a run's progress frames only to the client that queued it, so a resumed run only learns its end state and
+ * collects its outputs. A signal that is already aborted when the iteration starts is a stop like any other: the run
+ * exists on the server, so it is asked once to cancel and the run ends by the server's answer.
+ * @param open - opens the server for this run (`csComfyServers.open`); called only once the iteration starts.
+ * @param run - the run ID the server gave when the run was queued.
+ * @param options - the output directory and the stop signal.
+ * @param environment - the timings and the log.
+ * @returns the events of the run after `queued`.
+ */
+export async function* resumeGraph(
+  open: () => Promise<RunServer>,
+  run: string,
+  options: Pick<RunOptions, "dir" | "signal">,
+  environment: RunEnvironment,
+): AsyncGenerator<GraphRunEvent> {
+  let server: RunServer;
+  try {
+    server = await open();
+  } catch (error) {
+    // Without the server the run cannot be asked to stop; a stopped call still rejects as a stop.
+    throwIfStopped(options.signal);
+    throw failure(error, (text) => text, "The ComfyUI server could not be opened:");
+  }
+  yield* follow(server, run, options, environment, { resumed: true });
+}
+
+/** How {@link follow} follows a run besides its options. */
+export interface FollowMode {
+  /** The run's progress socket, bound to the run; none by default. The caller closes it. */
+  feed?: ProgressFeed | null;
+  /** The run was queued before a restart: the server is asked at the first unfinished poll whether it still has it. */
+  resumed?: boolean;
 }
 
 /**
@@ -284,11 +334,18 @@ function createWaker(): Waker {
  * written; it rejects when the server failed it, when the server cannot be reached for `unreachableMs`, and on a
  * stop unless the server had already finished the run. Ending the iteration early asks the server to cancel a run
  * whose end is not known, once, without waiting.
+ *
+ * A self-hosted server answers a run it never heard of as still pending, so a server that restarted would be polled
+ * forever. Where the backend can tell (`ComfyBackend.knows`), the run asks it whether it still has the run: at every
+ * `lostCheckEvery`-th poll that answers "not finished yet", and also at the first such poll of a resumed run. Two
+ * `false` answers in a row end the run with {@link LOST_RUN_MESSAGE}, and no cancel is sent (there is nothing to
+ * cancel); a `true` answer starts the count again, and a question that fails is no answer (it is logged). A stop that
+ * comes first still ends the run as a stop.
  * @param server - the server's backend and scrubber.
  * @param run - the run ID the server gave.
  * @param options - the output directory and the stop signal.
  * @param environment - the timings, the log and the clock.
- * @param feed - the run's progress socket, bound to `run`; null for none. The caller closes it.
+ * @param mode - the progress socket, and whether the run is resumed.
  * @returns the events of the run after `queued`.
  */
 export async function* follow(
@@ -296,10 +353,12 @@ export async function* follow(
   run: string,
   options: Pick<RunOptions, "dir" | "signal">,
   environment: RunEnvironment,
-  feed: ProgressFeed | null = null,
+  mode: FollowMode = {},
 ): AsyncGenerator<GraphRunEvent> {
   const { backend, scrub } = server;
   const { timings, log } = environment;
+  const feed = mode.feed ?? null;
+  const resumed = mode.resumed === true;
   const now = environment.now ?? Date.now;
   const { signal } = options;
   const waker = createWaker();
@@ -320,7 +379,12 @@ export async function* follow(
   let stopDeadline: number | null = null;
   let failingSince: number | null = null;
   let lastPolled = "";
-  let nextPoll = startedAt + timings.pollFirstMs;
+  /** A resumed run polls at once: it may have finished while nobody followed it. */
+  let nextPoll = resumed ? startedAt : startedAt + timings.pollFirstMs;
+  /** How many polls answered "not finished yet". */
+  let pendingPolls = 0;
+  /** How many `false` answers of `knows` came in a row. */
+  let lostAnswers = 0;
 
   try {
     for (;;) {
@@ -380,6 +444,32 @@ export async function* follow(
                 value: progress.value,
                 max: progress.max,
               };
+            }
+          }
+          pendingPolls += 1;
+          const every = Math.max(1, timings.lostCheckEvery);
+          if (
+            backend.knows !== undefined &&
+            ((resumed && pendingPolls === 1) || pendingPolls % every === 0)
+          ) {
+            let known: boolean | null = null;
+            try {
+              known = await backend.knows(run);
+            } catch (error) {
+              log(
+                clean(
+                  `The ComfyUI server could not tell whether it still has run ${run}: ${rawMessage(error)}`,
+                  scrub,
+                ),
+              );
+            }
+            if (known === true) lostAnswers = 0;
+            if (known === false) lostAnswers += 1;
+            if (lostAnswers >= LOST_ANSWERS) {
+              // The server has no run to cancel.
+              ended = true;
+              throwIfStopped(signal);
+              throw new Error(LOST_RUN_MESSAGE);
             }
           }
           nextPoll = now() + pollInterval(now() - startedAt, timings);
