@@ -305,40 +305,41 @@ test("the agent and the views read a registered server through the workflow look
   }
 }, 120_000);
 
+/** The fake model of the real-server case: one turn searches the nodes, one lists the checkpoints. */
+const realServerScript: FakeScript = (request): FakeReply => {
+  if (isTitleRequest(request)) return { text: "Real lookups" };
+  const turn = turnOf(request);
+  if (turn === "nodes") {
+    return calledTool(request)
+      ? { text: "searched the real nodes" }
+      : {
+          toolCalls: [
+            {
+              name: "cs_workflow_node_search",
+              arguments: { query: "EmptyImage", reason: "find the node" },
+            },
+          ],
+        };
+  }
+  if (turn === "files") {
+    return calledTool(request)
+      ? { text: "listed the real files" }
+      : {
+          toolCalls: [
+            {
+              name: "cs_workflow_model_files",
+              arguments: { folder: "checkpoints", limit: 5, reason: "see what is there" },
+            },
+          ],
+        };
+  }
+  return { text: "plain reply" };
+};
+
 test.skipIf(REAL_SERVER === "")(
   "the lookups read a real ComfyUI server's nodes, model files and run history",
   async () => {
-    const script: FakeScript = (request): FakeReply => {
-      if (isTitleRequest(request)) return { text: "Real lookups" };
-      const turn = turnOf(request);
-      if (turn === "nodes") {
-        return calledTool(request)
-          ? { text: "searched the real nodes" }
-          : {
-              toolCalls: [
-                {
-                  name: "cs_workflow_node_search",
-                  arguments: { query: "EmptyImage", reason: "find the node" },
-                },
-              ],
-            };
-      }
-      if (turn === "files") {
-        return calledTool(request)
-          ? { text: "listed the real files" }
-          : {
-              toolCalls: [
-                {
-                  name: "cs_workflow_model_files",
-                  arguments: { folder: "checkpoints", limit: 5, reason: "see what is there" },
-                },
-              ],
-            };
-      }
-      return { text: "plain reply" };
-    };
-
-    await withChat(script, async ({ llm, page }) => {
+    await withChat(realServerScript, async ({ llm, page }) => {
       const project = await createProject(page);
       const chat = visibleChat(page);
       await registerServer(page, REAL_SERVER, "Real server");
