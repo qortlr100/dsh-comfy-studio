@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./types": "./src/types.ts",
     "./files": "./src/files.ts",
+    "./lookup-wire": "./src/lookup-wire.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
