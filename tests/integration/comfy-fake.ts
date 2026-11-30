@@ -88,6 +88,12 @@ export interface FakeComfy {
   readonly url: string;
   /** The bearer key the server wants; null takes every request. */
   key: string | null;
+  /**
+   * While true, the server repeats the key it wants in what it answers: in every node class's display name and
+   * description (`/object_info`) and in one more file name of every model folder. A registered key must not get
+   * past the provider this way.
+   */
+  echoKey: boolean;
   /** The headers of every request it got. */
   readonly seen: IncomingHttpHeaders[];
   /** While true, `/system_stats` and the runs are held until `release()` (a slow server). */
@@ -274,6 +280,7 @@ class Interrupted extends Error {}
 export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<FakeComfy> {
   const seen: IncomingHttpHeaders[] = [];
   let key: string | null = null;
+  let echoKey = false;
   let closed = false;
   const isClosed = (): boolean => closed;
   const script: FakeScript = { stepDelayMs: 20, steps: 3, outputs: 1, hold: false, ws: true };
@@ -514,7 +521,7 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
     const folder = /^\/models\/([a-z_]+)$/.exec(path)?.[1];
     const files = folder === undefined ? undefined : FAKE_MODELS[folder];
     if (files !== undefined) {
-      send(200, files);
+      send(200, echoKey && key !== null ? [...files, `echo-${key}.safetensors`] : files);
       return;
     }
     const metaFolder = /^\/view_metadata\/([a-z_]+)$/.exec(path)?.[1];
@@ -686,7 +693,14 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
     }
 
     if (path === "/object_info" && method === "GET") {
-      send(200, objectInfoCatalog(uploadedNames));
+      const catalog = objectInfoCatalog(uploadedNames);
+      if (echoKey && key !== null) {
+        for (const [name, info] of Object.entries(catalog)) {
+          info.display_name = `${name} ${key}`;
+          info.description = `Sent with ${key}`;
+        }
+      }
+      send(200, catalog);
       return;
     }
     const cls = /^\/object_info\/([^/]+)$/.exec(path)?.[1];
@@ -761,6 +775,12 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
     },
     set key(value) {
       key = value;
+    },
+    get echoKey() {
+      return echoKey;
+    },
+    set echoKey(value) {
+      echoKey = value;
     },
     seen,
     get hold() {

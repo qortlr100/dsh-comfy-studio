@@ -13,7 +13,7 @@ import { CATALOG_TTL_MS, nodeCatalogFor } from "@cs/comfy/node-catalog";
 import type { ObjectInfo } from "@cs/comfy/workflow";
 import type { OpenedServer, ServerRecord } from "@cs/comfy-servers";
 import { DEFAULT_TIMINGS, resumeGraph, runGraph, type RunServer, type RunTimings } from "./run.ts";
-import { cut, failure, stopReason } from "./text.ts";
+import { cut, failure, scrubAnswer, stopReason } from "./text.ts";
 
 /** The provider name of every entry's key. */
 export const PROVIDER = "comfy";
@@ -66,6 +66,8 @@ export function comfyEntry(server: ServerRecord, deps: EntryDeps): ComfyEntry {
   /** The node catalog the entry holds, and when it was read. */
   let held: { at: number; catalog: ObjectInfo } | null = null;
   let fetching: Promise<ObjectInfo> | null = null;
+  /** The last catalog the shared cache gave and its scrubbed form, so that an unchanged catalog is scrubbed once. */
+  let scrubbed: { raw: ObjectInfo; clean: ObjectInfo } | null = null;
   /** Bumped by `invalidate`, so that a fetch that started before does not fill the entry. */
   let generation = 0;
 
@@ -79,11 +81,16 @@ export function comfyEntry(server: ServerRecord, deps: EntryDeps): ComfyEntry {
     const read = (async () => {
       const opened = await deps.open(id);
       try {
-        const catalog = await nodeCatalogFor(
+        const raw = await nodeCatalogFor(
           { id, updatedAt: new Date(opened.server.updated_at) },
           opened.backend,
         );
-        if (started === generation) held = { at: now(), catalog };
+        // What the server answered is scrubbed before anything reads it: `validate`, the lookups, the views.
+        const catalog = scrubbed?.raw === raw ? scrubbed.clean : scrubAnswer(raw, opened.scrub);
+        if (started === generation) {
+          scrubbed = { raw, clean: catalog };
+          held = { at: now(), catalog };
+        }
         return catalog;
       } catch (error) {
         throw failure(error, opened.scrub, "The node catalog could not be read:");
@@ -108,19 +115,22 @@ export function comfyEntry(server: ServerRecord, deps: EntryDeps): ComfyEntry {
   };
 
   /**
-   * Run a lookup on the server's backend, with its failure scrubbed.
+   * Run a lookup on the server's backend, with its answer and its failure scrubbed: a server may repeat the key it
+   * was sent in what it answers, and the answer goes to the agent, the browser and records.
    * @param lookup - what to ask the opened server.
-   * @returns the answer.
+   * @returns the answer, without the server's secrets.
    */
   const ask = async <T>(lookup: (opened: OpenedServer) => Promise<T>): Promise<T> => {
     const opened = await deps.open(id).catch((error: unknown) => {
       throw failure(error, (text) => text, "The ComfyUI server could not be opened:");
     });
+    let answer: T;
     try {
-      return await lookup(opened);
+      answer = await lookup(opened);
     } catch (error) {
       throw failure(error, opened.scrub);
     }
+    return scrubAnswer(answer, opened.scrub);
   };
 
   const entry: ComfyEntry = {
@@ -132,6 +142,8 @@ export function comfyEntry(server: ServerRecord, deps: EntryDeps): ComfyEntry {
       generation += 1;
       facts = null;
       held = null;
+      // A changed key changes what is scrubbed.
+      scrubbed = null;
       fetching = null;
     },
     facts() {

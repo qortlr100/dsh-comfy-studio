@@ -88,6 +88,9 @@ const FLUX_GRAPH = {
 test("the agent and the views read a registered server through the workflow lookups", async () => {
   const comfy = await startFakeComfy({ steps: 2, stepDelayMs: 20 });
   comfy.key = KEY;
+  // The server repeats its key in what it answers (node names and descriptions, a model file name): the answers of
+  // the lookups must reach the agent, the page and the records without it.
+  comfy.echoKey = true;
   try {
     let run = "";
     const script: FakeScript = (request): FakeReply => {
@@ -101,6 +104,30 @@ test("the agent and the views read a registered server through the workflow look
                 {
                   name: "cs_workflow_node_search",
                   arguments: { query: "KSampler", reason: "find the sampler" },
+                },
+              ],
+            };
+      }
+      if (turn === "describe") {
+        return calledTool(request)
+          ? { text: "described the node" }
+          : {
+              toolCalls: [
+                {
+                  name: "cs_workflow_node",
+                  arguments: { class: "KSampler", reason: "read its inputs" },
+                },
+              ],
+            };
+      }
+      if (turn === "files") {
+        return calledTool(request)
+          ? { text: "listed the files" }
+          : {
+              toolCalls: [
+                {
+                  name: "cs_workflow_model_files",
+                  arguments: { folder: "checkpoints", reason: "see what is there" },
                 },
               ],
             };
@@ -157,6 +184,21 @@ test("the agent and the views read a registered server through the workflow look
         const searchResult = answered.messages.at(-1)?.text ?? "";
         expect(searchResult).toContain("KSampler");
         seen.push(searchResult);
+
+        // The server repeats its key in every node's name and description and in a file name: the answers of the
+        // reads come without it, with the place where it stood marked.
+        await send(page, "cs-turn:describe read the sampler");
+        await seeText(chat, "described the node");
+        await waitIdle(page);
+        const described = agentRequests(llm, "describe").at(-1)?.messages.at(-1)?.text ?? "";
+        expect(described).toContain("Sent with [redacted]");
+        seen.push(described);
+        await send(page, "cs-turn:files list the checkpoints");
+        await seeText(chat, "listed the files");
+        await waitIdle(page);
+        const filesListed = agentRequests(llm, "files").at(-1)?.messages.at(-1)?.text ?? "";
+        expect(filesListed).toContain("echo-[redacted].safetensors");
+        seen.push(filesListed);
 
         // A run the server remembers: the user runs a workflow on it.
         const fox = await importWorkflow(page, project.id, SAMPLER_GRAPH, "fox");
