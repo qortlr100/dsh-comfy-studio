@@ -5,7 +5,7 @@ import type { WorkflowItem } from "@cs/workflow/types";
 
 type Field = WorkflowItem["fields"][number];
 import { describe, expect, it } from "vitest";
-import { batchesOf, filterBatches, hasCutString, rerunBlockOf } from "./model.ts";
+import { batchesOf, filterBatches, hasCutString, progressLineOf, rerunBlockOf } from "./model.ts";
 
 // Brands are compile-time only; these guards let the fixtures carry them without a cast.
 function isRecordId(text: string): text is RecordId {
@@ -107,6 +107,7 @@ function stateOf(
       asset: { items, folders: {}, marks: {} },
       workflow: { items: Object.fromEntries(workflows.map((item) => [item.id, item])) },
     },
+    progress: {},
     assets: files,
   };
 }
@@ -395,5 +396,44 @@ describe("rerunBlockOf: defaults", () => {
   it("does not block when only a seed or a media field is missing", () => {
     const given = batchOf({ "1.text": "x" });
     expect(rerunBlockOf(given, { w1: edited(withSeedAndMedia, AFTER) }, null)).toBeNull();
+  });
+});
+
+describe("progressLineOf", () => {
+  it("shows nothing for a batch that reported nothing or only a single run's queueing", () => {
+    expect(progressLineOf(undefined)).toBeNull();
+    expect(progressLineOf({ label: null, step: null, part: { index: 1, count: 1 } })).toBeNull();
+  });
+
+  it("keeps the label, the step with its fraction, and the run number of a batch of several", () => {
+    expect(
+      progressLineOf({
+        label: "KSampler",
+        step: { value: 1, max: 4 },
+        part: { index: 2, count: 3 },
+      }),
+    ).toEqual({
+      label: "KSampler",
+      step: { value: 1, max: 4, fraction: 0.25 },
+      part: { index: 2, count: 3 },
+    });
+    expect(progressLineOf({ label: null, step: null, part: { index: 1, count: 2 } })).toEqual({
+      label: null,
+      step: null,
+      part: { index: 1, count: 2 },
+    });
+  });
+
+  it("has no fraction for a step without a size and clamps one that overshoots", () => {
+    expect(progressLineOf({ label: null, step: { value: 0, max: 0 }, part: null })?.step).toEqual({
+      value: 0,
+      max: 0,
+      fraction: null,
+    });
+    expect(progressLineOf({ label: null, step: { value: 9, max: 4 }, part: null })?.step).toEqual({
+      value: 9,
+      max: 4,
+      fraction: 1,
+    });
   });
 });

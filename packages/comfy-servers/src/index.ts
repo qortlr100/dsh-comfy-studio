@@ -10,7 +10,8 @@
  * Without `storageDomain` or `credentials` the plugin does not start.
  *
  * Other plugins (the generation provider of 4-2) use {@link CsComfyServers.list},
- * {@link CsComfyServers.get}, {@link CsComfyServers.backend} and {@link CsComfyServers.onChanged}.
+ * {@link CsComfyServers.get}, {@link CsComfyServers.open}, {@link CsComfyServers.backend} and
+ * {@link CsComfyServers.onChanged}.
  *
  * The design is `docs/archive/PLAN_4-1.md`.
  *
@@ -26,6 +27,7 @@ import { createBackend } from "./backend.ts";
 import { serverRoutes } from "./routes.ts";
 import { recordSchema, storedValueSchema } from "./schemas.ts";
 import { ServerRegistry } from "./registry.ts";
+import { scrubText, secretForms } from "./scrub.ts";
 import { SERVERS_DOMAIN, type ServerId, type ServerView } from "./types.ts";
 
 export * from "./types.ts";
@@ -59,6 +61,22 @@ export const serversDomain = defineDomain({
     servers: domainTable<string, unknown>(storedValueSchema),
   },
 });
+
+/**
+ * One stored server opened for a use (a run, a lookup): its view, its backend with the secrets
+ * resolved when it was opened, and the function that removes those secrets from a text.
+ */
+export interface OpenedServer {
+  server: ServerView;
+  backend: ComfyBackend;
+  /**
+   * Remove every form of the server's secrets (as resolved when it was opened) and any bearer
+   * credential from a text, on one line. It does not cut the text; an empty text stays empty.
+   * @param text - a text a client, a server or a library made.
+   * @returns the text fit to leave the host, as far as this server's secrets go.
+   */
+  scrub: (text: string) => string;
+}
 
 /** `csComfyServers` plugin configuration. */
 export interface Config {
@@ -163,6 +181,27 @@ export default class CsComfyServers extends Service {
    */
   async backend(id: ServerId): Promise<ComfyBackend> {
     return createBackend(await this.ready().connection(id));
+  }
+
+  /**
+   * Open a stored server for one use: its view, and its backend and scrubber with its secrets
+   * resolved once, now. The caller never sees a secret; it passes every text it reports about the
+   * server (a failure, a server's answer) through `scrub`. Open one per use, as with `backend`.
+   * @param id - the server.
+   * @returns the server, its backend and its scrubber.
+   * @throws ServerError `unknown_server`; `secret_missing` with `slot` naming the slot that has no
+   *   value; `storage_failed` when the credential store cannot be read.
+   */
+  async open(id: ServerId): Promise<OpenedServer> {
+    const registry = this.ready();
+    const server = await registry.view(registry.require(id));
+    const connection = await registry.connection(id);
+    const forms = secretForms(Object.values(connection.secrets));
+    return {
+      server,
+      backend: createBackend(connection),
+      scrub: (text) => scrubText(text, forms, Number.POSITIVE_INFINITY),
+    };
   }
 
   /**

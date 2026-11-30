@@ -8,7 +8,7 @@
 
 import type {} from "@deepseek-ai/cordis";
 import type { WireCatalogEntry, WireHistory, WireProposalDecision, WireState } from "@cs/api/wire";
-import type { ProjectRecord } from "@cs/project/types";
+import type { ProjectRecord, RecordProgress } from "@cs/project/types";
 
 /** A value with the two members the slot renderer turns into a `use<Name>(selector)` hook. */
 export interface Observable<T> {
@@ -36,6 +36,9 @@ export interface ProjectFeed {
   /** Grows with every state that lands. */
   readonly revision: number;
 }
+
+/** How far each unfinished record has got, by record; a record that has reported none is absent. */
+export type ProgressMap = Readonly<Record<string, RecordProgress>>;
 
 /** One operation call a view makes as the user, on the open project. */
 export interface RunCall {
@@ -154,6 +157,12 @@ export interface ShellService {
    * Empty before the first read; read and re-read together with `operationLabels`.
    */
   readonly operations: Observable<readonly OperationInfo[]>;
+  /**
+   * The progress of the open project's unfinished records (`WireState.progress`, then the stream's `progress` events).
+   * A change of it is not a change of `project`: a tick reaches only the views that read this one. Empty before the
+   * first read and on the home page; a record that ended is dropped by the next state read.
+   */
+  readonly progress: Observable<ProgressMap>;
   readonly api: ViewApi;
   /** The routes of no project; they work with no project open. */
   readonly globalApi: GlobalApi;

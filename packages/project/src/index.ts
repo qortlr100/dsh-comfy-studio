@@ -4,7 +4,9 @@
  * change subscriptions. Every change to a project's content goes through this service and is written as a record:
  * - operations of every component go through {@link CsProject.run}, the single change path;
  * - Project's own actions (`proj.*`) go through the methods named after them, which write `proj.*` records.
- * Reads (`getState`, `getRecord`, `listHistory`, `openProject`, `listProjects`) write no record.
+ * Reads (`getState`, `getRecord`, `listHistory`, `openProject`, `listProjects`, `progressOf`) write no record. The
+ * progress a running record's operation reports (`OperationContext.progress`) is the one thing outside the records: it
+ * lives in memory only (the `progress` module) and reaches subscribers as the `progress` event.
  *
  * History, as in the History panel of an image editor. Each record is a step of the project's history list; the
  * current position is one step of it, and the project state is the state at that step. `undo`, `redo` and `moveTo`
@@ -38,7 +40,7 @@
  * asset or imports an output fails.
  *
  * The internal modules (`folders`, `record-store`, `runner`, `scheduler`, `history`, `reducers`, `subscriptions`,
- * `proposals`, `sessions`, `agent-tools`, `proj-tools`, `agent-context`, `project-updates`) are private;
+ * `progress`, `proposals`, `sessions`, `agent-tools`, `proj-tools`, `agent-context`, `project-updates`) are private;
  * `CONTRACTS.md` in this package specifies each of them.
  *
  * @module @cs/project
@@ -61,6 +63,7 @@ import type { OperationSpec } from "./operation-types.ts";
 import { canonicalPath, ProjectFolders } from "./folders.ts";
 import { projTools, type ProjToolDeps } from "./proj-tools.ts";
 import { registerProjectUpdates } from "./project-updates.ts";
+import { RecordProgresses } from "./progress.ts";
 import { ProposalDecider, type ProposalDecision, type ProposalOutcome } from "./proposals.ts";
 import { RecordStore } from "./record-store.ts";
 import { Exporters } from "./exporters.ts";
@@ -88,6 +91,7 @@ import type {
   RecordId,
   RecordInputRef,
   RecordOrigin,
+  RecordProgress,
   Reducer,
   ExporterSpec,
   ExportPart,
@@ -102,6 +106,7 @@ import type {
 export * from "./types.ts";
 export * from "./operation-types.ts";
 export { agentCallOf, OperationFailure, ProjectError } from "./shared.ts";
+export { PROGRESS_INTERVAL_MS } from "./progress.ts";
 export {
   DECIDE_OPERATION,
   PROPOSE_OPERATION,
@@ -192,6 +197,7 @@ export default class CsProject extends Service {
   static inject = ["workspaceRegistry"];
 
   private readonly subscriptions = new Subscriptions();
+  private readonly progress: RecordProgresses;
   private projectsFolder = "";
   private readonly folders: ProjectFolders;
   private readonly store: RecordStore;
@@ -245,8 +251,14 @@ export default class CsProject extends Service {
           error instanceof Error ? error.message : String(error),
         );
     };
+    // The progress of running records goes to the same subscribers, outside the record store.
+    this.progress = new RecordProgresses((project, event) => {
+      this.subscriptions.emit(project, event);
+    });
     // Every change on disk reaches the subscribers; a finished record also lets the scheduler start its dependents.
+    // Record progress follows the event first, so no `progress` event reaches a subscriber after a record's final update.
     this.store = new RecordStore(this.folders, (project, event) => {
+      this.progress.observe(project, event);
       this.subscriptions.emit(project, event);
       if (event.kind === "update" && ["done", "failed", "cancelled"].includes(event.record.status))
         this.scheduler.recordFinished(project);
@@ -270,6 +282,7 @@ export default class CsProject extends Service {
       store: this.store,
       reducers: this.reducers,
       scheduler: this.scheduler,
+      progress: this.progress,
       assets: {
         has: (asset) => this.currentAssetStore().has(asset),
         importAsset: (project, source, meta, createdBy) =>
@@ -351,6 +364,7 @@ export default class CsProject extends Service {
     ctx.effect(
       () => () => {
         this.scheduler.dispose();
+        this.progress.dispose();
       },
       "csProject stop scheduling",
     );
@@ -513,6 +527,7 @@ export default class CsProject extends Service {
     // executing records are aborted.
     this.scheduler.forget(project);
     this.runner.forgetProject(project);
+    this.progress.forget(project);
     await this.store.lock(project, () => {
       this.store.forget(project);
     });
@@ -710,6 +725,18 @@ export default class CsProject extends Service {
    */
   subscribe(project: ProjectId, listener: (event: ProjectEvent) => void): () => void {
     return this.subscriptions.subscribe(project, listener);
+  }
+
+  /**
+   * The progress of a project's running records, as their operations last reported it (`OperationContext.progress`).
+   * It lives in memory only: no file holds it, and a record's value goes away when the record ends. A subscriber
+   * learns each change from the `progress` event. A read: it writes no record.
+   * @param project - the project.
+   * @returns the latest progress of each unfinished record that has reported one, by record. Throws `unknown_project`.
+   */
+  progressOf(project: ProjectId): Record<RecordId, RecordProgress> {
+    this.store.getProject(project);
+    return this.progress.of(project);
   }
 
   /**

@@ -1,6 +1,6 @@
 /**
  * The JSON the browser receives: the project's current state (`ProjectState` with its component slices sent verbatim)
- * with the assets the state mentions, and the history list. Records travel as `ProjectRecord`; the state reply cuts
+ * with the assets the state mentions and the progress of its unfinished records, and the history list. Records travel as `ProjectRecord`; the state reply cuts
  * the long strings of their params (see {@link WIRE_PARAM_CHARS}). The operation declarations are in
  * `wire-operation.ts`.
  *
@@ -26,6 +26,7 @@ import type {
   Proposal,
   RecordId,
   RecordInputRef,
+  RecordProgress,
 } from "@cs/project/types";
 
 /**
@@ -77,6 +78,11 @@ export interface WireState {
   components: ComponentStates;
   /** Every asset the current state mentions (see {@link mentionedAssets}) that the asset store holds. */
   assets: ProjectAsset[];
+  /**
+   * The progress each unfinished record last reported, by record (`csProject.progressOf`); a record that has reported
+   * none is absent. It lives in memory only; the event stream's `progress` events carry each change after this read.
+   */
+  progress: Record<RecordId, RecordProgress>;
 }
 
 /** The history list as the browser reads it (`POST /api/cs/history`). */
@@ -235,6 +241,7 @@ function wireComponents(components: ComponentStates): ComponentStates {
  * @param asset - looks an asset up; unknown IDs return null and are left out.
  * @param versionAssets - the assets of a version reference that a pending proposal's input names; none by default.
  * @param more - the assets the component slices name (`csProject.mentionedAssets`); none by default.
+ * @param progress - the progress of the unfinished records (`csProject.progressOf`); none by default.
  * @returns the wire state.
  */
 export function toWireState(
@@ -243,6 +250,7 @@ export function toWireState(
   asset: (id: AssetId) => WireAsset | null,
   versionAssets: VersionAssets = () => null,
   more: readonly AssetId[] = [],
+  progress: Record<RecordId, RecordProgress> = {},
 ): WireState {
   const { proj } = state.components;
   const byId = new Map(proj.records.map((record) => [record.id, record]));
@@ -259,6 +267,7 @@ export function toWireState(
     tip: line.tip,
     components: wireComponents(state.components),
     assets,
+    progress,
   };
 }
 

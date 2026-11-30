@@ -1,0 +1,259 @@
+/**
+ * The `graph` catalog entry of one registered ComfyUI server: its description and facts, the check of a draft against
+ * the node catalog the entry already holds, the server lookups its backend has, and the run (`run.ts`). Each call opens
+ * the server anew (`csComfyServers.open`), so that a changed key reaches the next call; the entry itself holds no
+ * secret. The design is `docs/PLAN_4-2.md` "만드는 것 1".
+ *
+ * @module @cs/comfy-provider/entry
+ */
+import type { CatalogEntry, GraphDraft, GraphFacts } from "@cs/catalog";
+import { HISTORY_SERVER_KINDS, MODEL_META_SERVER_KINDS } from "@cs/comfy/backend";
+import { formatProblems, validateGraph } from "@cs/comfy/graph-patch";
+import { CATALOG_TTL_MS, nodeCatalogFor } from "@cs/comfy/node-catalog";
+import type { ObjectInfo } from "@cs/comfy/workflow";
+import type { OpenedServer, ServerRecord } from "@cs/comfy-servers";
+import { DEFAULT_TIMINGS, runGraph, type RunTimings } from "./run.ts";
+import { cut, failure, stopReason } from "./text.ts";
+
+/** The provider name of every entry's key. */
+export const PROVIDER = "comfy";
+
+/** How long the facts of a server are kept, in milliseconds. */
+export const FACTS_TTL_MS = 15_000;
+
+/** One value of the facts' `system`. */
+type JsonValue = GraphFacts["system"][string];
+
+/** What an entry needs from its plugin. */
+export interface EntryDeps {
+  /** Opens the server: `csComfyServers.open`. */
+  open: (id: string) => Promise<OpenedServer>;
+  /** Reports what does not fail a call (a lost output, a failed background fetch); the text is already scrubbed. */
+  log: (message: string) => void;
+  /** How a run waits; {@link DEFAULT_TIMINGS} by default. */
+  timings?: RunTimings;
+  /** The clock; `Date.now` by default. */
+  now?: () => number;
+}
+
+/** A `graph` entry of one server, with what its plugin needs to keep it current. */
+// oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- "graph" is the only primitive today; it is not the default by design.
+export interface ComfyEntry extends CatalogEntry<"graph"> {
+  /** Forget the facts and the node catalog the entry holds, after the server's record or secrets changed. */
+  invalidate(): void;
+}
+
+/**
+ * @param server - the server's record.
+ * @returns the entry's description, one English sentence for the agent.
+ */
+export function describeServer(server: Pick<ServerRecord, "name" | "kind">): string {
+  return `The ${server.kind} ComfyUI server ${JSON.stringify(server.name)}: runs a ComfyUI graph in API format on it.`;
+}
+
+/**
+ * Make the entry of one server.
+ * @param server - the server's record as it was when the entry was made; a change of its name, kind or address
+ *   makes a new entry.
+ * @param deps - how the entry opens the server, logs and waits.
+ * @returns the entry.
+ */
+export function comfyEntry(server: ServerRecord, deps: EntryDeps): ComfyEntry {
+  const id = server.id;
+  const now = deps.now ?? Date.now;
+  const timings = deps.timings ?? DEFAULT_TIMINGS;
+  let facts: { at: number; value: Promise<GraphFacts> } | null = null;
+  /** The node catalog the entry holds, and when it was read. */
+  let held: { at: number; catalog: ObjectInfo } | null = null;
+  let fetching: Promise<ObjectInfo> | null = null;
+  /** Bumped by `invalidate`, so that a fetch that started before does not fill the entry. */
+  let generation = 0;
+
+  /**
+   * Read the server's node catalog through the shared cache and hold it.
+   * @returns the catalog. @throws Error, scrubbed, when the server cannot be reached.
+   */
+  const fetchCatalog = (): Promise<ObjectInfo> => {
+    if (fetching !== null) return fetching;
+    const started = generation;
+    const read = (async () => {
+      const opened = await deps.open(id);
+      try {
+        const catalog = await nodeCatalogFor(
+          { id, updatedAt: new Date(opened.server.updated_at) },
+          opened.backend,
+        );
+        if (started === generation) held = { at: now(), catalog };
+        return catalog;
+      } catch (error) {
+        throw failure(error, opened.scrub, "The node catalog could not be read:");
+      }
+    })();
+    fetching = read;
+    const clear = (): void => {
+      if (fetching === read) fetching = null;
+    };
+    read.then(clear, clear);
+    return read;
+  };
+
+  /** @returns the catalog the entry holds while it is fresh; null otherwise. */
+  const heldCatalog = (): ObjectInfo | null =>
+    held !== null && now() - held.at < CATALOG_TTL_MS ? held.catalog : null;
+
+  /**
+   * Run a lookup on the server's backend, with its failure scrubbed.
+   * @param lookup - what to ask the opened server.
+   * @returns the answer.
+   */
+  const ask = async <T>(lookup: (opened: OpenedServer) => Promise<T>): Promise<T> => {
+    const opened = await deps.open(id).catch((error: unknown) => {
+      throw failure(error, (text) => text, "The ComfyUI server could not be opened:");
+    });
+    try {
+      return await lookup(opened);
+    } catch (error) {
+      throw failure(error, opened.scrub);
+    }
+  };
+
+  const entry: ComfyEntry = {
+    primitive: "graph",
+    provider: PROVIDER,
+    target: id,
+    description: describeServer(server),
+    invalidate() {
+      generation += 1;
+      facts = null;
+      held = null;
+      fetching = null;
+    },
+    facts() {
+      if (facts !== null && now() - facts.at < FACTS_TTL_MS) return facts.value;
+      const value = ask(async ({ server: view, backend, scrub }) => {
+        const stats = await backend.systemStats();
+        const text = (answer: string | null): string | null =>
+          answer === null ? null : cut(scrub(answer), 200);
+        const system: Record<string, JsonValue> = {
+          version: text(stats.comfyuiVersion),
+          python: text(stats.pythonVersion),
+          os: text(stats.os),
+          devices: stats.devices.map((device) => ({
+            name: text(device.name),
+            type: text(device.type),
+            vram_total: device.vramTotal,
+            vram_free: device.vramFree,
+          })),
+        };
+        if (stats.note !== undefined) system["note"] = text(stats.note);
+        return { label: view.name, kind: view.kind, system };
+      });
+      const cached = { at: now(), value };
+      facts = cached;
+      // An unreachable server is asked again by the next call.
+      value.catch(() => {
+        if (facts === cached) facts = null;
+      });
+      return value;
+    },
+    validate(draft: GraphDraft, signal?: AbortSignal) {
+      if (signal?.aborted === true) return Promise.reject(stopReason(signal));
+      const problems = draft.media
+        .filter((place) => !Object.hasOwn(draft.graph, place.node))
+        .map((place) => `The graph has no node ${cut(place.node, 80)} for a media input.`);
+      const catalog = heldCatalog();
+      if (catalog === null) {
+        // Never wait on the server here: read the catalog for the next call, and leave the rest to `run`.
+        fetchCatalog().catch((error: unknown) => {
+          deps.log(error instanceof Error ? error.message : "The node catalog could not be read.");
+        });
+        return Promise.resolve(problems);
+      }
+      const placeholders = new Set(draft.media.map((place) => placeKey(place.node, place.input)));
+      for (const problem of validateGraph(draft.graph, catalog)) {
+        if (problem.severity !== "error") continue;
+        if (
+          problem.input !== undefined &&
+          placeholders.has(placeKey(problem.nodeId, problem.input))
+        )
+          continue;
+        problems.push(cut(formatProblems([problem])));
+      }
+      return Promise.resolve(problems);
+    },
+    run(request, options) {
+      return runGraph(
+        async () => {
+          const { backend, scrub } = await deps.open(id);
+          return { backend, scrub };
+        },
+        request,
+        options,
+        { timings, log: deps.log, now },
+      );
+    },
+    nodeCatalog: async () => jsonRecord(await fetchCatalog()),
+  };
+  if (MODEL_META_SERVER_KINDS.includes(server.kind)) {
+    entry.listModelFiles = (folder) =>
+      ask(async ({ backend }) => {
+        if (backend.listModels === undefined)
+          throw new Error("The server cannot list model files.");
+        return await backend.listModels(folder);
+      });
+    entry.modelFileMetadata = (folder, file) =>
+      ask(async ({ backend }) => {
+        if (backend.modelMetadata === undefined) {
+          throw new Error("The server cannot read model file metadata.");
+        }
+        return await backend.modelMetadata(folder, file);
+      });
+  }
+  if (HISTORY_SERVER_KINDS.includes(server.kind)) {
+    entry.listRuns = (limit) =>
+      ask(async ({ backend }) => {
+        if (backend.listHistory === undefined) throw new Error("The server keeps no run history.");
+        const runs = await backend.listHistory(limit);
+        return runs.map((run) => ({
+          run: run.promptId,
+          queuedAt: run.queuedAt?.toISOString() ?? null,
+          graph: run.graph,
+        }));
+      });
+  }
+  return entry;
+}
+
+/**
+ * @param node - a node ID.
+ * @param input - an input name.
+ * @returns a key that tells two places apart whatever characters they hold.
+ */
+function placeKey(node: string, input: string): string {
+  return JSON.stringify([node, input]);
+}
+
+/**
+ * A copy of a parsed JSON body with the type of one: values that JSON cannot hold become null.
+ * @param value - a value parsed from JSON.
+ * @returns the copy.
+ */
+function jsonOf(value: unknown): JsonValue {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (Array.isArray(value)) return value.map(jsonOf);
+  if (typeof value === "object") return jsonRecord(value);
+  return null;
+}
+
+/**
+ * @param value - an object parsed from JSON.
+ * @returns a copy with the type of a JSON object; keys whose value is undefined are left out.
+ */
+function jsonRecord(value: object): Record<string, JsonValue> {
+  const out: Record<string, JsonValue> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (item !== undefined) out[key] = jsonOf(item);
+  }
+  return out;
+}

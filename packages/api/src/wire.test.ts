@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { AssetId, OperationSpec, ProjectLine, ProjectState } from "@cs/project";
+import type {
+  AssetId,
+  OperationSpec,
+  ProjectLine,
+  ProjectState,
+  RecordId,
+  RecordProgress,
+} from "@cs/project";
 import { standIn } from "@cs/project/testing/support";
 import { toWireOperation } from "./wire-operation.ts";
 import {
@@ -116,6 +123,15 @@ describe("toWireState", () => {
   it("gives an asset the project only references made_by null", () => {
     const wire = toWireState(sampleState(), line, storeOf(["a2"]));
     expect(wire.assets).toEqual([expect.objectContaining({ id: "a2", made_by: null })]);
+  });
+
+  it("carries the progress it is given, and none by default", () => {
+    expect(toWireState(sampleState(), line, storeOf([])).progress).toEqual({});
+    const progress = standIn<Record<RecordId, RecordProgress>>({
+      r2: { label: "KSampler", step: { value: 3, max: 20 }, part: { index: 1, count: 2 } },
+    });
+    const wire = toWireState(sampleState(), line, storeOf([]), () => null, [], progress);
+    expect(wire.progress).toEqual(progress);
   });
 
   it("cuts the long strings of record and proposal params and leaves the state as it was", () => {
