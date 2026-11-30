@@ -816,6 +816,8 @@ span[class$="_brandMark"]:has(> [data-slot="sidebar.brand.mark"]:empty) { displa
 
 ## 띄워서 확인하는 법
 
+**내렸다 다시 띄우는 시험**(4-2b, **띄워 확인**, 2026-11-30: `tests/integration/resume.test.ts`): dsh의 정상 종료(틀의 `stop`)는 실행 중인 연산을 중지하지 않고 ComfyUI 서버에 아무것도 보내지 않는다. 같은 home과 같은 프로젝트 폴더로 다시 띄우면 기록이 이어진다. `--patch`로 준 임시 파일(`patchFile`)은 시험이 끝날 때 지워지므로 띄울 때마다 새로 만든다.
+
 **같은 home으로 다시 띄우기**(4-1에서 썼다, **띄워 확인**, 2026-11-30): `launchDsh({ home })`에 앞서 띄운 dsh의 `home`을 주면 그 home으로 다시 뜬다(저장소 도메인의 레코드와 자격 증명이 남아 있다). 그 home은 첫 실행 창을 닫은 것을 기억하므로 두 번째 `openPage`에는 `{ dismissFirstRun: false }`를 준다.
 
 화면이 걸린 변경은 dsh를 실제로 띄워 확인한다. 1-2에서 그 절차를 조합 시험으로 만들었다(**띄워 확인**, 2026-11-27. 명세와 확인 결과는 `docs/archive/PLAN_1-2.md`).

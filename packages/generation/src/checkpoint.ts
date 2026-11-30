@@ -1,6 +1,6 @@
 /**
  * The checkpoint of a `gen.run` batch: where the batch has got, saved through `OperationContext.saveCheckpoint` so
- * that after a restart of the host the same record goes on from there (stage 4-2b, `docs/PLAN_4-2b.md` "생성 기능
+ * that after a restart of the host the same record goes on from there (stage 4-2b, `docs/archive/PLAN_4-2b.md` "생성 기능
  * 컴포넌트"). Version 1:
  *
  * ```

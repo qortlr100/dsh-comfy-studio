@@ -1,4 +1,4 @@
-// A generation that dsh's restart interrupts goes on (stage 4-2b, docs/PLAN_4-2b.md): a run is
+// A generation that dsh's restart interrupts goes on (stage 4-2b, docs/archive/PLAN_4-2b.md): a run is
 // started on the fake ComfyUI server (comfy-fake.ts) with the run held, dsh is taken down and
 // launched again on the same home (and so the same projects folder), and the record that waited
 // over the restart follows the run the server still holds. Each case is one pair of launches:

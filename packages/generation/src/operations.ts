@@ -3,7 +3,7 @@
  * asset store (`OperationDeps`). `gen.run` runs a workflow on a catalog `graph` entry: the precondition refuses what
  * needs no server and asks the entry's `validate`; `execute` runs the batch (`count` runs, one after the other) and
  * imports each run's outputs after its `done`. It is resumable: after a restart of the host the same record goes on
- * from its checkpoint (`checkpoint.ts`, `docs/PLAN_4-2b.md`). The other four are a setting and three reads. The design is
+ * from its checkpoint (`checkpoint.ts`, `docs/archive/PLAN_4-2b.md`). The other four are a setting and three reads. The design is
  * `docs/archive/PLAN_2-3d.md`; the model for running on the catalog is `@cs/catalog`'s `contract.test.ts`.
  *
  * @module @cs/generation/operations
