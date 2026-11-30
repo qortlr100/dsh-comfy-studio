@@ -295,21 +295,29 @@ export function addPending(
 export interface KnownRecords {
   readonly head: string;
   readonly tip: string;
-  readonly components: { readonly proj: { readonly records: readonly { readonly id: string }[] } };
+  readonly components: {
+    readonly proj: {
+      readonly records: readonly { readonly id: string; readonly status: string }[];
+    };
+  };
 }
 
 /**
- * Whether the project state has caught up with a record: the record is one of its records, or
- * its current position or the end of its history line is that record. A state that knows the
- * record and shows something older has moved back (undo): it is not a state lagging behind.
+ * Whether the project state has caught up with a record: the record is one of its records and
+ * has finished, or it is no longer among them and the end of the history line is that record
+ * (it was undone). A state that knows the record and shows something older has moved back
+ * (undo): it is not a state lagging behind. A record still pending or running does not count:
+ * the project writes the record, moves to it, and only then runs it, so a state read in between
+ * names the record and does not hold its change yet.
  * @param state - the project state; null before the first read.
  * @param record - a record a call of ours wrote.
  * @returns whether the state knows the record.
  */
 export function stateKnows(state: KnownRecords | null, record: string): boolean {
   if (state === null) return false;
-  if (state.head === record || state.tip === record) return true;
-  return state.components.proj.records.some((each) => each.id === record);
+  const found = state.components.proj.records.find((each) => each.id === record);
+  if (found !== undefined) return found.status !== "pending" && found.status !== "running";
+  return state.head === record || state.tip === record;
 }
 
 /**

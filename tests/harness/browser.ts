@@ -70,6 +70,18 @@ async function closeDialog(page: Page, title: string, button: string): Promise<v
   await target.waitFor({ state: "hidden", timeout: DIALOG_TIMEOUT_MS });
 }
 
+/**
+ * @param address - an address a console message names.
+ * @returns its path alone, without the origin and the query; empty when it is not an address.
+ */
+function pathOf(address: string): string {
+  try {
+    return new URL(address).pathname;
+  } catch {
+    return "";
+  }
+}
+
 export async function openPage(url: string, options: OpenPageOptions = {}): Promise<PageSession> {
   const browser = await launchBrowser(options.mapHostsToLoopback ?? []);
   let closing: Promise<void> | undefined;
@@ -88,7 +100,14 @@ export async function openPage(url: string, options: OpenPageOptions = {}): Prom
       tab.on("console", (message) => {
         const type = message.type();
         if (type === "error" || type === "warning") {
-          issues.push(redactLoginUrls(`console.${type}: ${message.text()}`));
+          // A failed resource load says no address in its text: the location names it, without
+          // which a 404 that shows up once in many runs cannot be traced. Only the path is kept
+          // (the query can carry the login token), and it is added after the redaction, which
+          // would take a whole address out.
+          const from = message.text().startsWith("Failed to load resource")
+            ? ` (${pathOf(message.location().url)})`
+            : "";
+          issues.push(redactLoginUrls(`console.${type}: ${message.text()}`) + from);
         }
       });
       tab.on("pageerror", (error) => {

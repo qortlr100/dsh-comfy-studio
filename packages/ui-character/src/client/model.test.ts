@@ -285,7 +285,11 @@ describe("own saves and changes from outside", () => {
 
 /** A state whose history line is `records`, standing at `head`, ending at `tip`. */
 function lineState(records: string[], head: string, tip: string): KnownRecords {
-  return { head, tip, components: { proj: { records: records.map((id) => ({ id })) } } };
+  return {
+    head,
+    tip,
+    components: { proj: { records: records.map((id) => ({ id, status: "done" })) } },
+  };
 }
 
 describe("pendingShown and stateKnows", () => {
@@ -318,6 +322,15 @@ describe("pendingShown and stateKnows", () => {
     expect(stateKnows(lineState(["r1", "r5"], "r5", "r5"), "r5")).toBe(true);
     // Undone: the position is before the record, the line still ends at it.
     expect(stateKnows(lineState(["r1"], "r1", "r5"), "r5")).toBe(true);
+    // Written and not finished: the state names the record before it holds its change.
+    for (const status of ["pending", "running"]) {
+      const early = {
+        head: "r5",
+        tip: "r5",
+        components: { proj: { records: [{ id: "r5", status }] } },
+      };
+      expect(stateKnows(early, "r5")).toBe(false);
+    }
   });
 });
 
