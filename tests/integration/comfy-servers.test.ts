@@ -17,6 +17,7 @@ import { createTestHome, launchDsh } from "../harness/dsh.ts";
 
 const KEY = "cs-test-comfy-key-0123456789";
 const BROKEN_KEY = "cs-test-comfy-broken-key-9876543210";
+const ENV_KEY = "cs-test-comfy-env-key-5555555555";
 const VERSION = "0.3.99-cs-test";
 const DEVICE = "cuda:0 CS Test GPU";
 const LORAS = ["style/cs-test-a.safetensors", "cs-test-b.safetensors"];
@@ -337,7 +338,12 @@ test("servers are saved, tested, listed and deleted through the routes; a key st
     // The same home again: the remaining server is still listed, the broken one is left out but
     // stays on disk where it was, and a delete removes it with its key. The home remembers that
     // the first-run dialogs were closed, so they do not open again.
-    const second = await launchDsh({ home });
+    // The environment now also gives a value for the keyless server's key reference; the
+    // registry uses only what it stored itself, so that value is never stored nor sent.
+    const second = await launchDsh({
+      home,
+      env: { [`CS_COMFY_${keptId.toUpperCase()}_KEY`]: ENV_KEY },
+    });
     try {
       const session = await openPage(second.url, { dismissFirstRun: false });
       try {
@@ -345,8 +351,22 @@ test("servers are saved, tested, listed and deleted through the routes; a key st
         expect(await routes.list()).toEqual([
           expect.objectContaining({ id: keptId, name: "Spare", secrets: { key: false } }),
         ]);
-        // It still reaches the fake server, which now refuses it for want of the key.
+        // It still reaches the fake server, which refuses it for want of the key: no
+        // Authorization header went with it, neither for the stored server nor for a draft of it.
+        const seenBefore = comfy.seen.length;
         expect((await routes.test({ id: keptId })).body).toMatchObject({ ok: false });
+        expect(
+          (
+            await routes.test({
+              id: keptId,
+              draft: { name: "Spare", kind: "local", base_url: comfy.url },
+            })
+          ).body,
+        ).toMatchObject({ ok: false });
+        const reached = comfy.seen.slice(seenBefore);
+        expect(reached).toHaveLength(2);
+        expect(reached.map((headers) => headers.authorization)).toEqual([undefined, undefined]);
+        expect(answers.join("\n")).not.toContain(ENV_KEY);
 
         const serversDir = dirname(recordPath);
         expect(readdirSync(serversDir).filter((name) => name.startsWith(brokenId))).toEqual([

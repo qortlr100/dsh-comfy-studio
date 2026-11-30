@@ -563,7 +563,7 @@ DreamVerse의 서버 쪽 패키지가 dsh에서 가져다 쓰는 것이다. 전�
 - `set(ref, value)`: 값을 저장한다. 저장된 값이 환경 변수와 `.env`보다 앞선다(**소스 확인**). 빈 값은 오류로 거절한다(지우려면 `unset`).
 - `describe(ref)`: `{ configured, source?, writable, masked? }`. 값을 읽지 않고 설정됐는지를 안다. 쓰기 전에는 `configured: false, writable: true`, 쓴 뒤에는 `configured: true, source: "file"`이고 답에 값이 없다. `masked`에 무엇이 드는지는 보지 않았다.
 - `resolve(ref)`: `{ value, source }`. 없는 이름은 던지지 않고 `undefined`다.
-- `unset(ref)`: 저장된 값을 지운다. 없는 이름을 지워도 오류가 아니다. 환경 변수로 준 값이 있으면 지운 뒤에 그것이 다시 보인다고 소스에 있다(**소스 확인**. 해 보지 않았다).
+- `unset(ref)`: 저장된 값을 지운다. 없는 이름을 지워도 오류가 아니다. **환경 변수로 준 값이 있으면 지운 뒤에 그것이 다시 풀린다**(**띄워 확인**, 조합 시험 `comfy-servers`, 2026-11-30): 파일 프로바이더는 자기 파일(`source: "file"`) → 물려받은 환경(`"env"`) → `.env` 파일(`"project-env"`, `"user-env"`) 순서로 찾고, `unset`은 파일의 값만 지운다. 지운 것이 정말 없어야 하는 자리에서는 `source`를 보고 파일의 값만 쓴다(`@cs/comfy-servers`의 `OWN_SOURCE`. `source`의 낱말은 0.2.2-rc.5의 `dsh-credentials-local`의 것이라 버전을 올릴 때 다시 본다).
 - **값은 `$DSH_HOME/.credentials.yaml` 한 파일에만 남는다.** 시험이 임시 home 전체에서 값을 찾아 그 파일 하나만 나오는 것, 지운 뒤에는 어디에도 없는 것을 본다.
 - 쓰고 지울 때 `credentials/reference-updated` 이벤트가 난다(**소스 확인**). 이름 하나가 아니라 레코드로 두는 절반(`readRecord`, `modifyRecord`, `deleteRecord`, `listRecords`, `credentialKey(scope, id)`)도 있다(**소스 확인**. 쓰지 않았다).
 - 우리 플러그인이 실제로 쓴다: `@cs/comfy-servers`가 서버의 키를 여기에 쓰고 지운다(**띄워 확인**, 조합 시험 `comfy-servers`, 2026-11-30).

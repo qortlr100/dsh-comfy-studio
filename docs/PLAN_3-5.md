@@ -59,4 +59,4 @@ ComfyUI 서버 등록, 연결 테스트, 서버의 모델 파일 목록을 dsh �
 - **플러그인이 자격 증명 저장소에 쓰고 지울 수 있다**(**띄워 확인**, 조합 시험 `credentials`). `ctx.credentials`의 `set(ref, value)`, `describe(ref)`(값 없이 설정됐는지), `resolve(ref)`(없는 이름은 `undefined`), `unset(ref)`. 값은 `$DSH_HOME/.credentials.yaml` 한 파일에만 남고 지우면 사라진다. 빈 값은 거절한다.
 - **우리 플러그인이 설정 화면에 절을 더할 수 있다**(**띄워 확인**, 조합 시험 `settings-section`. 견본 플러그인의 "부품 견본" 절). `settings.section`에 `id`·`order`·`label`로 등록한 React 컴포넌트가 절의 본문 전체다. dsh의 설정 부품(`SettingsForm`, `SettingsValueField`, `SettingsSecretField`)으로 그릴 수 있다.
 
-**미확인**: 절의 아이콘(`settings.section.icon`), General 절에 행 더하기(`settings.general.item`), 좁은 창(768 px 아래에서 절 목록이 가로 줄이 된다고 소스에 있다), 플러그인 설정을 우리 화면에서 쓰는 길(안의 나), 환경 변수로 준 키와 저장된 키가 같이 있을 때 지운 뒤의 동작.
+**미확인**: 절의 아이콘(`settings.section.icon`), General 절에 행 더하기(`settings.general.item`), 좁은 창(768 px 아래에서 절 목록이 가로 줄이 된다고 소스에 있다), 플러그인 설정을 우리 화면에서 쓰는 길(안의 나), 환경 변수로 준 키와 저장된 키가 같이 있을 때 지운 뒤의 동작(4-1에서 확인했다: 환경의 값이 다시 풀린다. 등록부는 저장된 값만 쓴다).

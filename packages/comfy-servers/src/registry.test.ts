@@ -100,11 +100,54 @@ describe("ServerRegistry reads", () => {
     credentials.values.clear();
     const missing = await refusal(registry.connection(cloud.id));
     expect(missing).toMatchObject({ code: "secret_missing", slot: "key" });
-    // A value the environment gives counts as stored, as dsh resolves it.
-    credentials.environment.set(`CS_COMFY_${cloud.id.toUpperCase()}_KEY`, "cs-test-env");
-    expect((await registry.connection(cloud.id)).secrets).toEqual({ key: "cs-test-env" });
-    expect((await registry.get(cloud.id))?.secrets).toEqual({ key: true });
     expect((await refusal(registry.connection("nosuchserv"))).code).toBe("unknown_server");
+  });
+
+  it("ignores a value the environment gives for a server's reference", async () => {
+    const { registry, credentials } = setup({ ids: ["cloud00001", "desk000001"] });
+    await registry.save(undefined, CLOUD);
+    await registry.save(undefined, LOCAL);
+    credentials.values.clear();
+    credentials.environment.set("CS_COMFY_CLOUD00001_KEY", "cs-test-env-cloud");
+    credentials.environment.set("CS_COMFY_DESK000001_KEY", "cs-test-env-desk");
+    // Not stored in a view, refused for a kind that requires it, absent for a local server.
+    expect((await registry.get("cloud00001"))?.secrets).toEqual({ key: false });
+    expect((await registry.get("desk000001"))?.secrets).toEqual({ key: false });
+    expect(await refusal(registry.connection("cloud00001"))).toMatchObject({
+      code: "secret_missing",
+      slot: "key",
+    });
+    expect((await registry.connection("desk000001")).secrets).toEqual({});
+    // Nor is it kept by a save that leaves the slot out, or used by a draft test.
+    expect((await refusal(registry.save("cloud00001", { ...CLOUD, secrets: {} }))).code).toBe(
+      "secret_missing",
+    );
+    expect(
+      (await refusal(registry.draftConnection({ ...CLOUD, secrets: {} }, "cloud00001"))).code,
+    ).toBe("secret_missing");
+    expect(
+      (await registry.draftConnection({ ...LOCAL, secrets: {} }, "desk000001")).secrets,
+    ).toEqual({});
+  });
+
+  it("uses no environment value once a stored key is dropped or removed", async () => {
+    const { registry, credentials } = setup({ ids: ["desk000001"] });
+    await registry.save(undefined, { ...LOCAL, secrets: { key: "cs-test-stored" } });
+    credentials.environment.set("CS_COMFY_DESK000001_KEY", "cs-test-env-desk");
+    // Moved to another origin without a new key: the stored key goes, the environment's is ignored.
+    const moved = await registry.save("desk000001", { ...LOCAL, base_url: "http://other:8188" });
+    expect(moved.secrets).toEqual({ key: false });
+    expect((await registry.connection("desk000001")).secrets).toEqual({});
+    expect(
+      (await registry.draftConnection({ ...LOCAL, base_url: "http://other:8188" }, "desk000001"))
+        .secrets,
+    ).toEqual({});
+    // Stored again, then removed with null: no key either.
+    await registry.save("desk000001", { ...LOCAL, secrets: { key: "cs-test-stored" } });
+    expect((await registry.connection("desk000001")).secrets).toEqual({ key: "cs-test-stored" });
+    const cleared = await registry.save("desk000001", { ...LOCAL, secrets: { key: null } });
+    expect(cleared.secrets).toEqual({ key: false });
+    expect((await registry.connection("desk000001")).secrets).toEqual({});
   });
 
   it("tests a draft with a stored secret only for the same kind and origin", async () => {

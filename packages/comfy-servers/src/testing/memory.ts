@@ -64,7 +64,10 @@ export function memoryTable(): MemoryTable {
 export interface MemoryCredentials extends ServerCredentials {
   /** The stored values by reference name. */
   readonly values: Map<string, string>;
-  /** Values the environment gives, read after the stored ones (as dsh's local provider does). */
+  /**
+   * Values the environment gives, read after the stored ones with source `env` (as dsh's local
+   * provider does), so that tests can show the registry ignores them.
+   */
   readonly environment: Map<string, string>;
   /** Every write, in order: `set <name>` or `unset <name>`. */
   readonly log: string[];

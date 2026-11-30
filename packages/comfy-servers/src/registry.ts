@@ -4,6 +4,11 @@
  * credential store ({@link ServerCredentials}), one reference per server and slot
  * (`CS_COMFY_<ID>_<SLOT>`, `validate.ts` `credentialName`). Nothing here imports a dsh service.
  *
+ * The registry uses only what it stored itself: a secret counts (in a view, a connection, a save
+ * that keeps it) only when the provider reports it from its own writable store (`OWN_SOURCE`). A
+ * value of the same reference from the environment or a `.env` file is ignored everywhere, since
+ * no removal here could take it away.
+ *
  * - Reads parse every record with `recordSchema`; one that does not parse is skipped and reported
  *   by its key only (once per key), never by its content. It stays in the table, so a delete still
  *   removes it with its secrets.
@@ -125,6 +130,19 @@ export class Serial {
     return result;
   }
 }
+
+/**
+ * The source the credential provider reports for a value it holds in its own writable store; the
+ * registry counts and uses only such values. dsh 0.2.2-rc.5's local provider
+ * (`@deepseek-ai/dsh-credentials-local`) resolves a reference from its file (`"file"`), then the
+ * inherited environment (`"env"`), then `.env` files (`"project-env"`, `"user-env"`), and `unset`
+ * removes only the file value. A fallback would outlive every removal the registry makes (a `null`
+ * slot, a moved origin, a kind change) and reach a server it was not given for, so it is ignored.
+ * Fail-closed: a provider that reports another source for its stored values resolves nothing here,
+ * and its servers show their keys as missing. A detail of dsh-credentials-local: re-check on a dsh
+ * upgrade.
+ */
+const OWN_SOURCE = "file";
 
 /**
  * @param id - a server.
@@ -468,24 +486,32 @@ export class ServerRegistry {
     }
   }
 
-  /** @returns whether a value is stored (or given by the environment) for the slot. */
+  /**
+   * @returns whether the store holds a value for the slot in its own file ({@link OWN_SOURCE}); a
+   *   value from the environment or a `.env` file does not count.
+   */
   private async isStored(id: ServerId, slot: SecretSlot): Promise<boolean> {
     try {
-      return (await this.credentials.describe(refOf(id, slot))).configured;
+      const info = await this.credentials.describe(refOf(id, slot));
+      return info.configured && info.source === OWN_SOURCE;
     } catch (error) {
       throw this.storeFailure(error, [], "DSH's credential store could not be read.");
     }
   }
 
-  /** @returns the value of the slot, or undefined. */
+  /**
+   * @returns the value the store holds for the slot in its own file ({@link OWN_SOURCE}), or
+   *   undefined; a value from the environment or a `.env` file is never used.
+   */
   private async resolve(id: ServerId, slot: SecretSlot): Promise<string | undefined> {
-    let value: string | undefined;
+    let found: { value: string; source: string } | undefined;
     try {
-      value = (await this.credentials.resolve(refOf(id, slot)))?.value;
+      found = await this.credentials.resolve(refOf(id, slot));
     } catch (error) {
       throw this.storeFailure(error, [], "DSH's credential store could not be read.");
     }
-    return value === undefined || value === "" ? undefined : value;
+    if (found === undefined || found.source !== OWN_SOURCE || found.value === "") return undefined;
+    return found.value;
   }
 
   private async set(
