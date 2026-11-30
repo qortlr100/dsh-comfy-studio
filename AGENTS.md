@@ -82,6 +82,7 @@ Node.js 24.9.0 이상과 pnpm 10.34.8이 필요하다. 체크아웃(본 체크�
 | `pnpm dsh:profile`         | 개발용 home에 프로필 `comfy-studio`가 없으면 만들고, 번들 링크를 지금 체크아웃으로 맞춘다. 여러 번 돌려도 된다.      |
 | `pnpm build`               | 브라우저 절반이 있는 패키지마다 브라우저 번들(`lib/client.js`)을 만든다. dsh를 띄워 둔 채 돌리면 새로고침 없이 화면이 바뀐다. |
 | `pnpm dsh:start [옵션]`    | 프로필을 맞추고 브라우저 번들을 빌드한 뒤 dsh 웹을 띄운다. 옵션은 dsh에 그대로 넘어간다(예: `--no-open --port 8092`). |
+| `pnpm dsh:serve [옵션]`    | 서비스로 띄운다: 프로필을 맞추고 dsh 웹을 띄우되 빌드하지 않고 브라우저를 열지 않는다. `pnpm build`를 미리 해 둔다. 컨테이너 이미지(`Dockerfile`)가 이 명령으로 뜬다. |
 | `pnpm -s dsh:config`       | 프로필을 맞춘 뒤 합성된 구성을 찍는다(`--dump-config`). 마지막에 `# == @cs/bundle` 계층이 보여야 한다.               |
 | `pnpm typecheck`           | `tsc`로 타입을 검사한다: 루트 프로그램(`scripts/`, `tests/`, `vitest.config.ts`), 그리고 패키지마다 호스트 프로그램과 브라우저 프로그램. |
 | `pnpm lint`                | oxlint. 타입 기반 규칙이 켜져 있다(기다리지 않은 Promise, 좁히는 타입 단언 등).                                      |
@@ -99,6 +100,7 @@ Node.js 24.9.0 이상과 pnpm 10.34.8이 필요하다. 체크아웃(본 체크�
 - S3 복제(`@cs/storage`)는 `CS_S3_ENDPOINT`와 `CS_S3_BUCKET`을 준 때만 켜진다. 그 밖에 `CS_S3_REGION`, `CS_S3_PREFIX`, `CS_S3_PATH_STYLE=1`(path-style 주소), 두 열쇠의 자격 증명 참조 이름 `CS_S3_ACCESS_KEY_REF`·`CS_S3_SECRET_KEY_REF`. 끝점·버킷 이름·열쇠는 저장소에 적지 않는다.
 - Blender 도구(`cs_blender_render`, `cs_blender_status`)는 작업 서버를 준 때만 생긴다: `CS_BLENDER_URL`(작업 서버의 주소). 작업 서버는 이 저장소에 없고 인증이 없으므로 믿는 내부 네트워크에만 둔다. 실제 작업 서버로 도는 조합 시험은 `CS_TEST_BLENDER_URL`을 준 때만 돈다. 주소는 저장소에 적지 않는다.
 - 웹 검색 도구(`web_search`)는 SearXNG 서버를 준 때만 생긴다: `CS_SEARXNG_URL`(JSON 출력 형식이 켜진 서버의 주소), 언어를 정하려면 `CS_SEARXNG_LANGUAGE`(`ko`, `en-US` 같은 값). 서버의 주소는 저장소에 적지 않는다.
+- 서비스로 띄울 때 dsh가 들을 주소는 `CS_SERVE_HOST`로 준다: 주소 하나, `auto`(루프백이 아닌 주소가 하나일 때), `toward:<프록시의 호스트 이름>`. 주지 않으면 루프백이다. dsh는 `0.0.0.0`을 거절한다(`docs/ARCHITECTURE.md` "컨테이너로 돌리기"). 실제 서버의 호스트 이름과 주소는 저장소에 적지 않는다.
 - 조합 시험은 한 체크아웃에서 한 번에 하나만 돌린다. 띄울 때마다 브라우저 번들을 다시 빌드해서, 같이 돌던 다른 시험의 페이지가 깨진다.
 - 조합 시험에는 헤드리스 Chromium이 필요하다. 장비마다 한 번 `pnpm exec playwright-core install chromium-headless-shell`로 받거나 `CHROME`에 Chrome·Chromium 실행 파일 경로를 준다. 시험은 띄울 때마다 새 임시 home을 쓰므로 개발용 home과 모델 키를 건드리지 않는다.
 - 단위 시험은 대상 옆에 `x.test.ts`로 두고, 조합 시험은 `tests/integration/`에 둔다. 조합 시험의 틀(`tests/harness/`)과 쓰는 법은 `docs/DSH.md` "띄워서 확인하는 법"에 있다.
