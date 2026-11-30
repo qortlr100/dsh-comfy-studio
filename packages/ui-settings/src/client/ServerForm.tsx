@@ -316,7 +316,7 @@ export function ServerForm({ server, servers, busy, control, onClose }: ServerFo
           <Select
             id={fieldId("kind")}
             value={form.kind}
-            options={strings.kindOptions}
+            options={strings.kindOptions(server?.kind ?? null)}
             fullWidth
             disabled={locked}
             onChange={(kind) => {

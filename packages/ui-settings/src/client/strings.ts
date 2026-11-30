@@ -1,6 +1,6 @@
 // Every user-facing string of the settings section. Korean, like every screen of ours.
 
-import { COMFY_SERVER_KINDS } from "@cs/comfy-servers/types";
+import { RUNNABLE_SERVER_KINDS } from "@cs/comfy-servers/types";
 import type { ComfyServerKind, SecretSlot } from "@cs/comfy-servers/types";
 import type { AddressProblem, NameProblem, SecretProblem, VolumeFieldProblem } from "./model.ts";
 
@@ -95,7 +95,15 @@ export const strings = {
   lead: "이미지와 영상을 만들 ComfyUI 서버를 등록합니다. 서버는 프로젝트에 속하지 않고 모든 프로젝트가 같이 씁니다. 키는 한 번 저장하면 다시 보이지 않습니다.",
 
   kinds,
-  kindOptions: COMFY_SERVER_KINDS.map((value) => ({ value, label: kinds[value] })),
+  /**
+   * The kinds the form offers: those a graph runs on, and the kind the edited server already has
+   * when it is another (a RunPod server registered before 4-3), so that its value can be shown.
+   */
+  kindOptions: (stored: ComfyServerKind | null): { value: ComfyServerKind; label: string }[] =>
+    [
+      ...RUNNABLE_SERVER_KINDS,
+      ...(stored === null || RUNNABLE_SERVER_KINDS.includes(stored) ? [] : [stored]),
+    ].map((value) => ({ value, label: kinds[value] })),
   errors,
   unknownError: "요청을 마치지 못했습니다.",
 
@@ -106,7 +114,7 @@ export const strings = {
     retry: "다시 읽기",
     emptyTitle: "등록한 서버가 없습니다",
     emptyDescription:
-      "서버는 워크플로가 실행되는 곳입니다. 내 장비의 ComfyUI나 Comfy Cloud, RunPod, Modal의 서버를 등록하면 이미지와 영상을 만들 수 있습니다.",
+      "서버는 워크플로가 실행되는 곳입니다. 내 장비의 ComfyUI나 Comfy Cloud, Modal의 서버를 등록하면 이미지와 영상을 만들 수 있습니다.",
     test: "연결 테스트",
     testing: "확인 중",
     models: "모델",
@@ -114,6 +122,9 @@ export const strings = {
     remove: "지우기",
     listLabel: "등록한 서버",
     keyStored: "키 설정됨",
+    /** A server of a kind no graph runs on (RunPod): it stays listed. */
+    notRunnable: "실행 자리 아님",
+    notRunnableHint: "이 종류의 서버에서는 워크플로를 실행하지 않습니다. 등록은 그대로 남습니다.",
     keyMissing: "키 없음",
     /** A kind with several secrets names each one. */
     slotState: (slot: SecretSlot, stored: boolean): string =>

@@ -7,7 +7,7 @@
 // `data-cs-servers-add`, `data-cs-servers-empty`, `data-cs-servers-failed`, `data-cs-servers-retry`.
 
 import { Button, Tag } from "@deepseek-ai/dsh-client-ui-primitives";
-import type { ServerView } from "@cs/comfy-servers/types";
+import { RUNNABLE_SERVER_KINDS, type ServerView } from "@cs/comfy-servers/types";
 import { ConfirmDialog, EmptyState, Spinner } from "@cs/ui-kit";
 import { useState } from "react";
 import type { ActionBusy, Failure, ServersControl, ServersState, TestEntry } from "./contract.ts";
@@ -174,6 +174,7 @@ export function ServerList({ state, busy, control, onAdd, onEdit, onModels }: Se
           {state.servers.map((server) => {
             const entry = state.tests[server.id];
             const testing = entry?.phase === "running";
+            const runnable = RUNNABLE_SERVER_KINDS.includes(server.kind);
             return (
               <li
                 key={server.id}
@@ -181,11 +182,18 @@ export function ServerList({ state, busy, control, onAdd, onEdit, onModels }: Se
                 data-cs-server={server.id}
                 data-cs-server-name={server.name}
                 data-cs-server-kind={server.kind}
+                data-cs-server-runnable={runnable ? "yes" : "no"}
               >
                 <div className={styles.head}>
                   <span className={styles.name}>{server.name}</span>
                   <Tag tone="neutral">{strings.kinds[server.kind]}</Tag>
+                  {!runnable && <Tag tone="warning">{strings.list.notRunnable}</Tag>}
                 </div>
+                {!runnable && (
+                  <div className={styles.notRunnable} data-cs-server-not-runnable="">
+                    {strings.list.notRunnableHint}
+                  </div>
+                )}
                 <div className={styles.url} title={server.base_url} data-cs-server-url="">
                   {server.base_url}
                 </div>

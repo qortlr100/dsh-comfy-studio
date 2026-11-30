@@ -225,10 +225,7 @@ export class ComfyClient implements ComfyBackend {
         try {
           return mergeModelFiles(out, await this.modelLibrary());
         } catch (err) {
-          console.warn(
-            "[comfy] model library unavailable:",
-            err instanceof Error ? err.message : err,
-          );
+          warnLibraryUnavailable(err);
         }
       }
       return out;
@@ -263,7 +260,7 @@ export class ComfyClient implements ComfyBackend {
     try {
       return mergeModelFiles(all, await this.modelLibrary());
     } catch (err) {
-      console.warn("[comfy] model library unavailable:", err instanceof Error ? err.message : err);
+      warnLibraryUnavailable(err);
       return all;
     }
   }
@@ -523,6 +520,8 @@ export class ComfyClient implements ComfyBackend {
       if (!location) break;
       const next = new URL(location, res.url || this.root);
       const sameOrigin = next.origin === new URL(this.root).origin;
+      // The redirect's own body is not read: release its connection before the next hop.
+      await res.body?.cancel().catch(() => undefined);
       try {
         res = await (this.fetchImpl ?? fetch)(next, {
           headers: sameOrigin ? this.headers() : {},
@@ -559,6 +558,17 @@ export class ComfyClient implements ComfyBackend {
 }
 
 const MODEL_META_MAX_BYTES = 1024 * 1024;
+
+/**
+ * Logs that the Comfy Cloud model library could not be read. Only the status goes to the console:
+ * the error's text may be the server's own words, which this library cannot scrub of secrets.
+ */
+function warnLibraryUnavailable(err: unknown): void {
+  const status = err instanceof ComfyError && err.status !== undefined ? ` (${err.status})` : "";
+  console.warn(
+    `[comfy] the model library could not be read${status}; loader choices are the server's own`,
+  );
+}
 
 /** The body as text, or null when it is longer than `max` bytes. */
 async function readCapped(res: Response, max: number): Promise<string | null> {

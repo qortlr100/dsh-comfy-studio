@@ -206,8 +206,18 @@ export class ModalClient implements ComfyBackend {
           };
         const parsed = parseJobOutput(state.output, LABEL);
         if (parsed.kind === "failed") return { state: "failed", error: parsed.error };
-        for (const w of parsed.warnings) console.warn(`[modal] ${callId}: ${w}`);
-        return { state: "succeeded", files: parsed.files };
+        // The worker's notes go to the caller, which scrubs them; nothing is logged here.
+        const warnings = [...parsed.warnings];
+        const files = parsed.files.filter((file) => {
+          if (file.volumePath !== undefined && safeVolumePath(file.volumePath)) return true;
+          warnings.push(`${file.filename}: 볼륨 경로가 올바르지 않아 받을 수 없습니다`);
+          return false;
+        });
+        return {
+          state: "succeeded",
+          files,
+          ...(warnings.length > 0 ? { warnings } : {}),
+        };
       }
     }
   }
@@ -314,6 +324,8 @@ export class ModalClient implements ComfyBackend {
       path = `/files/input/${encodeURIComponent(file.filename)}`;
     } else {
       if (!file.volumePath) throw new ComfyError("볼륨 경로가 없는 출력은 받을 수 없습니다", 404);
+      if (!safeVolumePath(file.volumePath))
+        throw new ComfyError("볼륨 경로가 올바르지 않은 출력은 받을 수 없습니다", 404);
       path = `/files/output/${encodePath(file.volumePath)}`;
     }
     const res = await this.request(path, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
@@ -335,7 +347,7 @@ export class ModalClient implements ComfyBackend {
   /** Outputs are stored in the app now; the volume copies, the job record and progress can go. */
   async releaseOutputs(callId: string, files: OutputFile[]): Promise<void> {
     for (const f of files)
-      if (f.volumePath)
+      if (f.volumePath && safeVolumePath(f.volumePath))
         await this.request(`/files/output/${encodePath(f.volumePath)}`, { method: "DELETE" });
     await this.request(`/jobs/${encodeURIComponent(callId)}`, { method: "DELETE" });
   }
@@ -344,6 +356,17 @@ export class ModalClient implements ComfyBackend {
 /** A volume path with each segment encoded and the separators kept. */
 function encodePath(path: string): string {
   return path.split("/").map(encodeURIComponent).join("/");
+}
+
+/**
+ * Whether a volume path the worker reported may become part of a gateway address: no empty, `.`
+ * or `..` segment (a URL resolves those, encoded or not, so `a/../../x` would read or delete
+ * another gateway path) and no control character.
+ */
+export function safeVolumePath(path: string): boolean {
+  // oxlint-disable-next-line eslint/no-control-regex -- refuses control characters in a path
+  if (path === "" || /[\x00-\x1f\x7f]/.test(path)) return false;
+  return path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
 /** One snapshot per gateway for the process; validated against the gateway's ETag on each use. */

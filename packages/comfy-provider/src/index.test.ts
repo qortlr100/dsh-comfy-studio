@@ -4,6 +4,7 @@
  */
 import CsCatalog from "@cs/catalog";
 import type { OpenedServer, ServerView } from "@cs/comfy-servers";
+import { RUNNABLE_SERVER_KINDS } from "@cs/comfy-servers/types";
 import { Context } from "@deepseek-ai/cordis";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as provider from "./index.ts";
@@ -95,11 +96,14 @@ describe("the Comfy provider plugin", () => {
     const f = await mount([
       serverOf("aaaaaaaaaa"),
       serverOf("bbbbbbbbbb", { kind: "cloud" }),
-      serverOf("cccccccccc"),
+      serverOf("cccccccccc", { kind: "runpod" }),
+      serverOf("dddddddddd", { kind: "modal" }),
     ]);
-    expect(provider.RUNNABLE_KINDS).toEqual(["local"]);
+    // RunPod is no place to run (the user chose so, 2026-11-30); the settings screen reads the same list.
+    expect(provider.RUNNABLE_KINDS).toEqual(["local", "cloud", "modal"]);
+    expect(provider.RUNNABLE_KINDS).toBe(RUNNABLE_SERVER_KINDS);
     await vi.waitFor(() => {
-      expect(f.targets()).toEqual(["aaaaaaaaaa", "cccccccccc"]);
+      expect(f.targets()).toEqual(["aaaaaaaaaa", "bbbbbbbbbb", "dddddddddd"]);
     });
     const entry = defined(
       f.context.csCatalog.get({ primitive: "graph", provider: "comfy", target: "aaaaaaaaaa" }),

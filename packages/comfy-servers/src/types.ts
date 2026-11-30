@@ -14,6 +14,14 @@ import { COMFY_SERVER_KINDS, type ComfyServerKind } from "@cs/comfy/types";
 export { COMFY_SERVER_KINDS };
 export type { ComfyServerKind };
 
+/**
+ * The server kinds a graph runs on: the generation provider (`@cs/comfy-provider`, its
+ * `RUNNABLE_KINDS`) makes a place to run of every registered server of these kinds, and the
+ * settings screen offers only these for a new server. A server of another kind (`runpod`: the
+ * user chose not to run on it, 2026-11-30) stays registered and listed, as no place to run.
+ */
+export const RUNNABLE_SERVER_KINDS: readonly ComfyServerKind[] = ["local", "cloud", "modal"];
+
 /** The storage domain of the registry in the dsh home (`$DSH_HOME/storages/<domain>/`). */
 export const SERVERS_DOMAIN = "cs_comfy_servers";
 

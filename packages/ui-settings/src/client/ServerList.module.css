@@ -89,6 +89,12 @@
   white-space: nowrap;
 }
 
+.notRunnable {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .secrets {
   display: flex;
   flex-wrap: wrap;

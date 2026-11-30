@@ -74,7 +74,9 @@ function comboOptions(spec: InputSpec): string[] | null {
 
 function withOptions(spec: InputSpec, options: string[]): InputSpec {
   const [kind, opts] = spec;
-  if (Array.isArray(kind)) return [options, opts];
+  // A legacy combo written without options (`[["a.safetensors"]]`) stays one element long: a
+  // second element of `undefined` would reach JSON as `null`.
+  if (Array.isArray(kind)) return opts === undefined ? [options] : [options, opts];
   return [kind, { ...opts, options }];
 }
 

@@ -112,7 +112,15 @@ export interface PolledProgress {
 
 export type HistoryResult =
   | { state: "pending"; progress?: PolledProgress | null }
-  | { state: "succeeded"; files: OutputFile[] }
+  | {
+      state: "succeeded";
+      files: OutputFile[];
+      /**
+       * What the server noted about a run that succeeded (an output it could not keep), in its
+       * own words: a caller scrubs them before they are logged or shown. Absent when none.
+       */
+      warnings?: string[];
+    }
   | { state: "failed"; error: string }
   | { state: "interrupted" };
 
