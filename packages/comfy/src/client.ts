@@ -105,6 +105,8 @@ export class ComfyClient implements ComfyBackend {
   /** Present only for the kinds in `MODEL_META_SERVER_KINDS`. */
   readonly listModels?: (folder: string) => Promise<string[]>;
   readonly modelMetadata?: (folder: string, file: string) => Promise<Record<string, string> | null>;
+  /** Present only for `local`: Comfy Cloud's job status of a run it does not know is not established. */
+  readonly knows?: (promptId: string) => Promise<boolean>;
   private readonly cfg: ComfyConfig;
   /** The `fetch` of every HTTP call; the global one, read at call time, when none was given. */
   private readonly fetchImpl: typeof fetch | undefined;
@@ -126,6 +128,7 @@ export class ComfyClient implements ComfyBackend {
       this.listModels = (folder) => this.modelFiles(folder);
       this.modelMetadata = (folder, file) => this.safetensorsMetadata(folder, file);
     }
+    if (cfg.kind === "local") this.knows = (promptId) => this.hasTrace(promptId);
   }
 
   private headers(): Record<string, string> {
@@ -461,11 +464,21 @@ export class ComfyClient implements ComfyBackend {
 
   /** Whether the prompt is executing right now, per `GET /queue` (`queue_running`). */
   async isRunning(promptId: string): Promise<boolean> {
-    const body = await this.json("/queue");
-    const running: unknown[] =
-      isRecord(body) && Array.isArray(body.queue_running) ? body.queue_running : [];
-    // Entries are [number, prompt_id, prompt, extra_data, outputs].
-    return running.some((entry) => Array.isArray(entry) && entry[1] === promptId);
+    return queueHolds(await this.json("/queue"), promptId, ["queue_running"]);
+  }
+
+  /**
+   * Whether the server still has the prompt: in `GET /queue` (running or pending), else in
+   * `GET /history/{id}`. The queue is read first: ComfyUI moves a finished prompt from the queue
+   * into the history under one lock (`PromptQueue.task_done`), so a prompt that left the queue
+   * before the first read is in the history by the second. A history entry counts whatever its
+   * shape.
+   */
+  private async hasTrace(promptId: string): Promise<boolean> {
+    const queue = await this.json("/queue");
+    if (queueHolds(queue, promptId, ["queue_running", "queue_pending"])) return true;
+    const history = await this.history(promptId);
+    return isRecord(history) && history[promptId] !== undefined;
   }
 
   /** Stops the running prompt. Newer servers only interrupt when `prompt_id` matches. */
@@ -564,6 +577,21 @@ async function readCapped(res: Response, max: number): Promise<string | null> {
     chunks.push(value);
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+/**
+ * Whether a `GET /queue` body lists the prompt in one of the given lists. Entries are
+ * `[number, prompt_id, prompt, extra_data, outputs]`.
+ */
+function queueHolds(body: unknown, promptId: string, lists: string[]): boolean {
+  if (!isRecord(body)) return false;
+  return lists.some((list) => {
+    const entries = body[list];
+    return (
+      Array.isArray(entries) &&
+      entries.some((entry) => Array.isArray(entry) && entry[1] === promptId)
+    );
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,8 +1,8 @@
 /**
  * The `graph` catalog entry of one registered ComfyUI server: its description and facts, the check of a draft against
- * the node catalog the entry already holds, the server lookups its backend has, and the run (`run.ts`). Each call opens
- * the server anew (`csComfyServers.open`), so that a changed key reaches the next call; the entry itself holds no
- * secret. The design is `docs/PLAN_4-2.md` "만드는 것 1".
+ * the node catalog the entry already holds, the server lookups its backend has, and the run and its resumption after a
+ * restart (`run.ts`). Each call opens the server anew (`csComfyServers.open`), so that a changed key reaches the next
+ * call; the entry itself holds no secret. The design is `docs/PLAN_4-2.md` "만드는 것 1".
  *
  * @module @cs/comfy-provider/entry
  */
@@ -12,7 +12,7 @@ import { formatProblems, validateGraph } from "@cs/comfy/graph-patch";
 import { CATALOG_TTL_MS, nodeCatalogFor } from "@cs/comfy/node-catalog";
 import type { ObjectInfo } from "@cs/comfy/workflow";
 import type { OpenedServer, ServerRecord } from "@cs/comfy-servers";
-import { DEFAULT_TIMINGS, runGraph, type RunTimings } from "./run.ts";
+import { DEFAULT_TIMINGS, resumeGraph, runGraph, type RunServer, type RunTimings } from "./run.ts";
 import { cut, failure, stopReason } from "./text.ts";
 
 /** The provider name of every entry's key. */
@@ -101,6 +101,12 @@ export function comfyEntry(server: ServerRecord, deps: EntryDeps): ComfyEntry {
   const heldCatalog = (): ObjectInfo | null =>
     held !== null && now() - held.at < CATALOG_TTL_MS ? held.catalog : null;
 
+  /** @returns the server's backend and scrubber for one run; the key stays in the registry. */
+  const openRun = async (): Promise<RunServer> => {
+    const { backend, scrub } = await deps.open(id);
+    return { backend, scrub };
+  };
+
   /**
    * Run a lookup on the server's backend, with its failure scrubbed.
    * @param lookup - what to ask the opened server.
@@ -182,15 +188,11 @@ export function comfyEntry(server: ServerRecord, deps: EntryDeps): ComfyEntry {
       return Promise.resolve(problems);
     },
     run(request, options) {
-      return runGraph(
-        async () => {
-          const { backend, scrub } = await deps.open(id);
-          return { backend, scrub };
-        },
-        request,
-        options,
-        { timings, log: deps.log, now },
-      );
+      return runGraph(openRun, request, options, { timings, log: deps.log, now });
+    },
+    // A resumed run has no progress socket: ComfyUI sends a run's progress only to the client that queued it.
+    resume(run, options) {
+      return resumeGraph(openRun, run, options, { timings, log: deps.log, now });
     },
     nodeCatalog: async () => jsonRecord(await fetchCatalog()),
   };

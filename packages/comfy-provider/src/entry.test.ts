@@ -75,6 +75,7 @@ function setup(kind: ServerView["kind"] = "local") {
       pollRetryMs: 5,
       unreachableMs: 50,
       cancelWaitMs: 50,
+      lostCheckEvery: 3,
     },
     now: () => Date.now() + offset,
   });
@@ -287,6 +288,28 @@ describe("run", () => {
     const seen: GraphRunEvent[] = [];
     for await (const event of events) seen.push(event);
     expect(seen.map((event) => event.kind)).toEqual(["queued", "done"]);
+    expect(f.opened()).toBe(1);
+  });
+});
+
+describe("resume", () => {
+  it("follows a run queued earlier on the server the entry names, opening it once the iteration starts", async () => {
+    const f = setup();
+    f.backend.serve("out.png", Uint8Array.from([1]));
+    f.backend.settle("earlier", {
+      state: "succeeded",
+      files: [{ nodeId: "2", filename: "out.png", subfolder: "", type: "output" }],
+    });
+    const dir = mkdtempSync(join(tmpdir(), "cs-dsh-test-entry-"));
+    dirs.push(dir);
+    const events = f.entry.resume?.("earlier", {
+      dir,
+      assets: { get: () => ({ mime: "", name: "" }), read: () => new Uint8Array() },
+    });
+    expect(f.opened()).toBe(0);
+    const seen: GraphRunEvent[] = [];
+    for await (const event of events ?? []) seen.push(event);
+    expect(seen.map((event) => event.kind)).toEqual(["output", "done"]);
     expect(f.opened()).toBe(1);
   });
 });

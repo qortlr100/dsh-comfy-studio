@@ -29,6 +29,14 @@ export interface ComfyBackend {
    * its results stand. Throws when the state cannot be told (the caller then keeps tracking).
    */
   cancel(promptId: string): Promise<CancelOutcome>;
+  /**
+   * Whether the server still has a trace of a run: true when the run is in its history or in its
+   * queue (running or pending); false when it has none (it restarted, or its history was
+   * cleared). A self-hosted server answers `result()` for a run it never heard of as still
+   * pending, so this is how a caller tells a lost run from a slow one. Throws when the server
+   * cannot be asked. Only backends that can tell have it: a self-hosted ComfyUI (`local`).
+   */
+  knows?(promptId: string): Promise<boolean>;
   /** Puts a file where LoadImage-style nodes read it; returns the value for the field. */
   uploadImage(file: Blob, filename: string): Promise<string>;
   /** Streams an output (or, with `type: "input"`, an input) file. */
