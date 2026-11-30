@@ -100,7 +100,7 @@ export function apply(ctx: Context): void {
   ctx.provide("csShell", service);
 
   // Before any registration: dsh must not reach its first-use start with its own behaviour.
-  applyChrome(ctx);
+  applyChrome(ctx, store);
 
   // The navigator's conversation search over dsh's content search; it ends with the plugin.
   const host = hostOf(ctx);

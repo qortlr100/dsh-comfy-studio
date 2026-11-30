@@ -22,6 +22,5 @@
 .markLetter {
   fill: none;
   stroke: var(--dsw-alias-bg-base);
-  stroke-width: 2.4;
   stroke-linecap: round;
 }

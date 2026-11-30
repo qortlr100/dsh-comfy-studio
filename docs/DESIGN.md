@@ -182,4 +182,4 @@ pnpm dsh:start --patch packages/ui-kit-showcase/showcase.patch.yml
 
 ## 마크와 이름
 
-제품 이름은 ComfyStudio, 마크는 둥근 사각형 안의 글자 C다(사용자가 정함, 2026-11-28. `packages/ui-shell/src/client/Brand.tsx`). 3-1에서 다시 봤고 그대로 둔다. 브라우저 탭 제목과 파비콘은 dsh의 것이다.
+제품 이름은 ComfyStudio, 마크는 둥근 사각형 안의 글자 C다(사용자가 정함, 2026-11-28. `packages/ui-shell/src/client/Brand.tsx`). 3-1에서 다시 봤고 그대로 둔다. 브라우저 탭 제목과 파비콘도 우리 것이다(2026-11-30. 탭 제목은 `ComfyStudio` 또는 `<프로젝트 이름> — ComfyStudio`, 파비콘은 같은 마크를 색을 박은 SVG로 그린 것이다. `packages/ui-shell/src/client/mark.ts`, 장치는 `docs/DSH.md` "dsh 내부에 기대는 장치").
