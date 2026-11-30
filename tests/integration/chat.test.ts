@@ -1,8 +1,9 @@
 // The chat of a project against a model: a real dsh with our bundle, a browser, and the fake
 // model of the harness in place of a real one. What a turn sends to the model (our tools, the
 // project rules, the project state and updates), what the right-panel chat draws (reasoning,
-// tool calls, the reply), stopping, a turn that outlives its tab, and several chats of one
-// project. Spec: docs/archive/PLAN_1-3.md "`tests/integration/chat.test.ts`".
+// tool calls, the reply), an agent's undo refused at a step the user made in a view, stopping, a
+// turn that outlives its tab, and several chats of one project. Spec: docs/archive/PLAN_1-3.md
+// "`tests/integration/chat.test.ts`".
 //
 // The same was seen once with a real model (2026-11-28, docs/DSH.md "실제 모델로 확인한 것").
 // The shell turn of 1-3 is gone since 1-4: our agent preset has no shell tool, and what the
@@ -10,6 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Page } from "playwright-core";
 import { afterEach, expect, test } from "vitest";
 import type { FakeReply, FakeScript } from "../harness/llm.ts";
 import {
@@ -45,7 +47,10 @@ function recordLines(project: ListedProject): unknown[] {
     .map((line): unknown => JSON.parse(line));
 }
 
-/** The memo turn calls the fixture's tool, any other gets a plain reply. */
+/**
+ * The memo turn calls the fixture's tool, the undo turn calls cs_proj_undo, any other gets a
+ * plain reply.
+ */
 const turnScript: FakeScript = (request): FakeReply => {
   if (isTitleRequest(request)) return { text: "Memo chat" };
   if (turnOf(request) === "memo") {
@@ -56,8 +61,25 @@ const turnScript: FakeScript = (request): FakeReply => {
           toolCalls: [{ name: MEMO_TOOL, arguments: { text: "alpha", reason: "asked for" } }],
         };
   }
+  if (turnOf(request) === "undo") {
+    return afterTool(request)
+      ? { text: "undo answered" }
+      : { toolCalls: [{ name: "cs_proj_undo", arguments: {} }] };
+  }
   return { text: "plain reply" };
 };
+
+interface MemoState {
+  head: string;
+  components: { probe_memo?: { texts: string[] } };
+}
+
+/** The project state as the page reads it. */
+function memoState(page: Page, project: ListedProject): Promise<MemoState> {
+  return page.evaluate<MemoState>(
+    `fetch("/api/cs/state?project=${project.id}").then((response) => response.json())`,
+  );
+}
 
 test("a turn gives the agent the project's tools and state, and the chat draws its steps", async () => {
   await withChat(turnScript, async ({ llm, session, page }) => {
@@ -143,6 +165,23 @@ test("a turn gives the agent the project's tools and state, and the chat draws i
       message.text.startsWith("Project updates since your last step"),
     );
     expect(updates?.text).toContain("added the memo beta");
+
+    // The agent's undo does not cross the step the user made in the view: the tool refuses
+    // with a sentence the model can act on, and the project stays where it was.
+    const before = await memoState(page, project);
+    expect(before.components.probe_memo?.texts).toEqual(["alpha", "beta"]);
+    await send(page, "cs-turn:undo undo that");
+    await seeText(chat, "undo answered");
+    await waitIdle(page);
+    const [, undoResult] = agentRequests(llm, "undo");
+    expect(undoResult?.messages.at(-1)?.role).toBe("tool");
+    expect(undoResult?.messages.at(-1)?.text).toContain(
+      `This move would undo step ${before.head} (${OPERATION}), which the user made.`,
+    );
+    expect(undoResult?.messages.at(-1)?.text).toContain(
+      "the user can undo or redo that step in the app",
+    );
+    expect(await memoState(page, project)).toEqual(before);
 
     expect(llm.requests.map((request) => request.state)).not.toContain("failed");
     expect(session.issues).toEqual([]);
