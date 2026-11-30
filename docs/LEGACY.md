@@ -81,7 +81,7 @@
 결과 ◀── ComfyBackend.view ─▶ 스토리지 + 에셋
 ```
 
-- **서버 종류 넷**: `local`(ComfyUI), `cloud`(Comfy Cloud, `/api` 접두사 + `X-API-Key`), `runpod`(RunPod 작업 API + 네트워크 볼륨의 S3 호환 API), `modal`(GPU 없는 HTTP 게이트웨이를 거친다).
+- **서버 종류 넷**(새 앱은 `runpod`를 실행 자리로 잇지 않는다. 사용자가 정함, 2026-11-30. 연동 라이브러리의 구현은 남는다): `local`(ComfyUI), `cloud`(Comfy Cloud, `/api` 접두사 + `X-API-Key`), `runpod`(RunPod 작업 API + 네트워크 볼륨의 S3 호환 API), `modal`(GPU 없는 HTTP 게이트웨이를 거친다).
 - **`ComfyBackend` 인터페이스**(`backend.ts`)가 넷을 가린다: `systemStats`, `objectInfo`, `listNodeClasses`, `queuePrompt`, `result`, `cancel`, `uploadImage`, `view`, 그리고 선택 메서드 `openSocket`, `releaseOutputs`, `listHistory`, `listModels`, `modelMetadata`.
 - **워크플로**는 API 형식 그래프(`{ 노드 id: { class_type, inputs } }`)만 받는다. 리터럴 입력만 폼 필드가 된다.
 - **그래프 패치**(`graph-patch.ts`): 연산은 `set`, `link`, `add`, `remove`다. `applyGraphPatch`가 복사본에 적용하고 `validateGraph`가 검사한다. `newProblems(template, patched)`로 패치가 새로 만든 문제만 본다.
@@ -160,9 +160,9 @@ project_files project_file_versions tags asset_tags presets preset_versions agen
 
 주요 값: 서버 종류 `local`·`cloud`·`runpod`·`modal`, 생성 상태 `queued`·`running`·`succeeded`·`failed`·`canceled`, 배치 상태 `pending`·`reviewed`, 에셋 종류 `image`·`video`·`audio`·`file`, 에셋 출처 `generation`·`upload`·`render`, 검토 상태 `pending`·`adopted`·`held`.
 
-쌓인 양(DB와 저장 파일의 크기, 테이블별 행 수)은 운영 데이터라 이 문서에 적지 않는다. 옮기기로 하면 그때 로컬에서 읽기 전용으로 센다. `data/` 폴더에는 사용자 데이터가 아닌 것(설치된 도구)도 들어 있으므로 폴더 전체 크기로 어림하지 않는다.
+쌓인 양(DB와 저장 파일의 크기, 테이블별 행 수)은 운영 데이터라 이 문서에 적지 않는다.
 
-옮길지와 범위는 정해지지 않았다(`docs/DECISIONS.md` "미정").
+기존 데이터는 새 앱으로 옮기지 않는다(사용자가 정함, 2026-11-30. `docs/DECISIONS.md` "확정").
 
 ## 대응표
 
@@ -187,7 +187,7 @@ project_files project_file_versions tags asset_tags presets preset_versions agen
 | 스킬 가져오기                               | `presets/skill-source.ts`                   | dsh 스킬 폴더(프로젝트의 `.dsh/skills`, home의 `skills`)      | dsh. 가져오는 화면은 만들지 않는다. 폴더에 넣으면 실린다 |
 | 역할 에이전트, 위임                         | `agents`, `delegate`                        | dsh 서브에이전트(`subagent`). 역할은 에이전트 프리셋, 검수와 재시도의 순서는 작업 절차의 스킬(`@cs/procedures`. 검수를 맡기는 절차는 2-6 뒤에 쓴다) | dsh(띄워 확인, 1-4). 검수 판정과 위임 카드는 dsh에 없다 |
 | 기억                                        | 프리셋                                      | 프리셋 기능 컴포넌트                                          | 따로 만들지 않는다                                |
-| 대화 검색                                   | `messages_fts`, `search_conversations`      | dsh 세션 검색. 입력은 우리 내비게이터                         | dsh. 내비게이터에 검색 입력이 있다(3-6): 제목은 바로 찾는다. 본문 검색은 dsh의 색인이 기본 구성에서 꺼져 있어 지금은 되지 않고, 켤지는 사용자가 정한다(`docs/ROADMAP.md` 3-6). 에이전트가 쓰는 검색 도구는 dsh에 없다 |
+| 대화 검색                                   | `messages_fts`, `search_conversations`      | dsh 세션 검색. 입력은 우리 내비게이터                         | dsh. 내비게이터에 검색 입력이 있다(3-6): 제목은 바로 찾는다. 본문 검색은 dsh의 색인이 기본 구성에서 꺼져 있어 지금은 되지 않고, 켜기로 정했고 구성은 아직 넣지 않았다(2026-11-30. `docs/ROADMAP.md` "결정으로 생긴 작업"). 에이전트가 쓰는 검색 도구는 dsh에 없다 |
 | 첨부(이미지·오디오·영상)                    | `attachments`                               | dsh 첨부                                                      | dsh. 이미지는 모델에게 이미지로 간다(띄워 확인, 1-4). 오디오·영상은 파일로 받기만 하고, 에이전트에게 보이는 변환은 미디어 검수(2-6)가, 첨부한 이미지·영상·오디오는 프로젝트의 에셋이 된다(2-5, `@cs/asset`) |
 | 프로젝트 문서와 버전                        | `project_files`, `project_file_versions`    | 프로젝트 문서 기능 컴포넌트 `@cs/document`(2-3g)              | 새로 썼다(2-3g). 도구는 `cs_doc_list`, `cs_doc_read`, `cs_doc_create`, `cs_doc_update`, `cs_doc_add_link`, `cs_doc_delete`(제안)다. PDF·이미지 문서와 캐릭터의 문서는 만들지 않았다. 에이전트에게 파일 도구를 주지 않기로 했다(1-4) |
 | 로그인                                      | 비밀번호 + iron-session                     | dsh의 토큰 주소 + 세션 쿠키, 그 앞에 리버스 프록시 쪽 인증    | dsh. 비밀번호 로그인은 만들지 않는다(1-5에서 정했다. `docs/ARCHITECTURE.md` "접속과 배포") |
