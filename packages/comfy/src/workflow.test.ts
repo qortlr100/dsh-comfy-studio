@@ -140,6 +140,16 @@ describe("listInputCandidates / inferParam", () => {
     expect(byId.get("3.denoise")?.type).toBe("integer");
     expect(byId.get("3.sampler_name")?.type).toBe("text");
   });
+  it("reads a spec whose options a JSON body gave as null", () => {
+    const node = { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: "a.safetensors" } };
+    const info = JSON.parse(
+      '{"input":{"required":{"ckpt_name":[["a.safetensors","b.safetensors"],null]}}}',
+    );
+    expect(inferParam("4", node, "ckpt_name", "a.safetensors", info)).toMatchObject({
+      type: "select",
+      options: ["a.safetensors", "b.safetensors"],
+    });
+  });
   it("marks LoadImage's upload combo as an image field", () => {
     const node = { class_type: "LoadImage", inputs: { image: "a.png" } };
     expect(inferParam("10", node, "image", "a.png", INFO.LoadImage)).toMatchObject({

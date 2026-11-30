@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComfyError } from "../backend.ts";
 import { standIn } from "../testing/support.ts";
-import { ModalClient, parseProxyToken } from "./client.ts";
+import { ModalClient, parseProxyToken, safeVolumePath } from "./client.ts";
 
 type Call = {
   url: string;
@@ -181,6 +181,42 @@ describe("ModalClient jobs", () => {
     });
   });
 
+  it("hands the worker's notes back with the result and logs none of them", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { client } = harness(() =>
+      Response.json({
+        status: "COMPLETED",
+        output: {
+          images: [
+            { node_id: "9", filename: "a.png", type: "volume", data: "out/a.png" },
+            { node_id: "9", filename: "b.png", type: "base64", data: "AAAA" },
+            { node_id: "9", filename: "c.png", type: "volume", data: "out/../../meta/c.png" },
+          ],
+          errors: ["node 7: preview skipped"],
+        },
+      }),
+    );
+    const result = await client.result("fc-w");
+    expect(result).toEqual({
+      state: "succeeded",
+      files: [
+        {
+          nodeId: "9",
+          filename: "a.png",
+          subfolder: "",
+          type: "output",
+          volumePath: "out/a.png",
+        },
+      ],
+      warnings: [
+        expect.stringContaining("b.png"),
+        "node 7: preview skipped",
+        expect.stringContaining("c.png"),
+      ],
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("throws on a gateway hiccup, so the runner keeps tracking the run", async () => {
     const { client } = harness(() => new Response("upstream", { status: 502 }));
     await expect(client.result("fc-1")).rejects.toThrow(ComfyError);
@@ -306,5 +342,20 @@ describe("ModalClient files", () => {
       `DELETE ${BASE}/gpu-a/files/output/a.png`,
       `DELETE ${BASE}/gpu-a/jobs/fc-9`,
     ]);
+  });
+
+  it("never reads or deletes a volume path that would leave the output folder", async () => {
+    const { client, calls } = harness(() => new Response(null, { status: 204 }));
+    for (const volumePath of ["../input/x.png", "out/./a.png", "out//a.png", "a\u0000.png"]) {
+      expect(safeVolumePath(volumePath)).toBe(false);
+      await expect(
+        client.view({ filename: "x.png", subfolder: "", type: "output", volumePath }),
+      ).rejects.toThrow(ComfyError);
+    }
+    await client.releaseOutputs("fc-9", [
+      { nodeId: "9", filename: "x.png", subfolder: "", type: "output", volumePath: "a/../../b" },
+    ]);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([`DELETE ${BASE}/gpu-a/jobs/fc-9`]);
+    expect(safeVolumePath("out/run 1/a.png")).toBe(true);
   });
 });

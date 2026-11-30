@@ -205,6 +205,30 @@ describe("ComfyClient", () => {
     expect(calls.filter((c) => c.url.includes("/api/assets"))).toHaveLength(1);
   });
 
+  it("logs a model library failure by its status only, never in the server's words", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      mockFetch((url) =>
+        url.endsWith("/api/object_info")
+          ? Response.json({ LoraLoader: { input: { required: { lora_name: [[], {}] } } } })
+          : Response.json({ error: "bad key cloud-key-echoed" }, { status: 500 }),
+      );
+      const cloud = new ComfyClient({
+        kind: "cloud",
+        baseUrl: "https://cloud.comfy.org",
+        apiKey: "cloud-key-echoed",
+      });
+      await cloud.objectInfo(["LoraLoader"]);
+      await cloud.listNodeClasses();
+      expect(warn).toHaveBeenCalledTimes(2);
+      const logged = warn.mock.calls.flat().map(String).join("\n");
+      expect(logged).toContain("(500)");
+      expect(logged).not.toContain("cloud-key-echoed");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("lists every node class from the bulk /object_info, with the Cloud model library merged", async () => {
     const calls = mockFetch(() =>
       Response.json({
@@ -308,6 +332,37 @@ describe("ComfyClient", () => {
     expect(calls[0]!.url).toContain("/api/view?filename=a.png");
     expect(calls[1]!.url).toBe("https://storage.example/x");
     expect(calls[1]!.headers["X-API-Key"]).toBeUndefined();
+  });
+
+  it("releases each redirect's body before following it", async () => {
+    let cancelled = 0;
+    const redirectBody = () =>
+      new ReadableStream<Uint8Array>({
+        pull(c) {
+          c.enqueue(new TextEncoder().encode("moved"));
+        },
+        cancel() {
+          cancelled += 1;
+        },
+      });
+    const calls = mockFetch((url) =>
+      url.startsWith("https://cloud.comfy.org/api/view")
+        ? new Response(redirectBody(), {
+            status: 302,
+            headers: { location: "https://cloud.comfy.org/signed/a" },
+          })
+        : url.startsWith("https://cloud.comfy.org/signed")
+          ? new Response(redirectBody(), {
+              status: 307,
+              headers: { location: "https://storage.example/a" },
+            })
+          : new Response(new Uint8Array([7]), { headers: { "content-type": "image/png" } }),
+    );
+    const out = await cloudClient().view({ filename: "a.png", subfolder: "", type: "output" });
+    expect(Array.from(new Uint8Array(await new Response(out.body).arrayBuffer()))).toEqual([7]);
+    expect(cancelled).toBe(2);
+    // The same-origin hop carries the key; the one to storage does not.
+    expect(calls.map((c) => c.headers["X-API-Key"])).toEqual(["k", "k", undefined]);
   });
 
   it("sends every call through the fetch it was given", async () => {

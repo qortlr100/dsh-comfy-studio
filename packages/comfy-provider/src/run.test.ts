@@ -9,7 +9,7 @@ import { RequestRejected, type Graph, type GraphRequest, type GraphRunEvent } fr
 import type { RunOptions } from "@cs/catalog/types";
 import { ComfyError, ComfyValidationError } from "@cs/comfy/backend";
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeBackend, outputFile } from "./testing/fake-backend.ts";
+import { backendLike, FakeBackend, outputFile } from "./testing/fake-backend.ts";
 import { asError, defined, standIn } from "./testing/support.ts";
 import {
   follow,
@@ -970,6 +970,136 @@ describe("a run the server loses", () => {
     expect(asError(error, Error).message).toBe("stopped by the user");
     expect(backend.asked).toEqual(["run-1", "run-1"]);
     expect(backend.cancelled).toEqual(["run-1"]);
+  });
+});
+
+describe("each kind's backend (docs/archive/PLAN_4-3.md)", () => {
+  const PNG = Uint8Array.from([137, 80, 78, 71]);
+
+  it("cloud: progress from the socket, outputs collected, nothing to release, never asked whether it knows", async () => {
+    const backend = backendLike("cloud");
+    backend.serve("a.png", PNG);
+    const run = start({ backend, timings: { pollFirstMs: 10_000, pollMaxMs: 10_000 } });
+    const { events, error } = await drain(run.events, (event) => {
+      if (event.kind !== "queued") return;
+      const socket = defined(backend.lastSocket());
+      socket.send({
+        type: "progress",
+        data: { value: 1, max: 2, node: "3", prompt_id: event.run },
+      });
+      backend.settle(event.run, { state: "succeeded", files: [outputFile("9", "a.png")] });
+      socket.send({ type: "execution_success", data: { prompt_id: event.run } });
+    });
+    expect(error).toBeNull();
+    expect(kinds(events)).toEqual(["queued", "progress", "output", "done"]);
+    expect(backend.releaseOutputs).toBeUndefined();
+    expect(backend.knows).toBeUndefined();
+  });
+
+  it("cloud: a run whose status the server keeps pending is never ended as lost", async () => {
+    const backend = backendLike("cloud");
+    const controller = new AbortController();
+    let polls = 0;
+    backend.onPoll = () => {
+      polls += 1;
+      if (polls === 12) controller.abort(new Error("stopped by the user"));
+    };
+    const run = start({ backend, signal: controller.signal });
+    const { error } = await drain(run.events);
+    // Only the user's stop ended it: without `knows` a pending run is a slow one.
+    expect(asError(error, Error).message).toBe("stopped by the user");
+    expect(backend.cancelled).toEqual(["run-1"]);
+  });
+
+  it("modal: progress from the polls, outputs released once all are stored, the worker's notes scrubbed", async () => {
+    const backend = backendLike("modal");
+    backend.serve("a.png", PNG);
+    let polls = 0;
+    backend.onPoll = (id) => {
+      polls += 1;
+      if (polls === 1) backend.settle(id, { state: "pending", progress: null });
+      else if (polls === 2) {
+        backend.settle(id, { state: "pending", progress: { node: null, value: null, max: null } });
+      } else if (polls === 3) {
+        backend.settle(id, { state: "pending", progress: { node: "3", value: 4, max: 8 } });
+      } else {
+        backend.settle(id, {
+          state: "succeeded",
+          files: [{ ...outputFile("9", "a.png"), volumePath: "out/a.png" }],
+          warnings: [`b.png: not kept (${SECRET})`],
+        });
+      }
+    };
+    const run = start({ backend });
+    const { events, error } = await drain(run.events);
+    expect(error).toBeNull();
+    expect(events.filter((event) => event.kind === "progress")).toEqual([
+      { kind: "progress", node: null, value: null, max: null },
+      { kind: "progress", node: "3", value: 4, max: 8 },
+    ]);
+    expect(kinds(events).slice(-2)).toEqual(["output", "done"]);
+    expect(backend.released).toEqual([
+      { run: "run-1", files: [{ ...outputFile("9", "a.png"), volumePath: "out/a.png" }] },
+    ]);
+    expect(backend.sockets.size).toBe(0);
+    expect(run.logs).toEqual([
+      "The ComfyUI server noted about run run-1: b.png: not kept ([redacted])",
+    ]);
+  });
+
+  it("modal: a stop the gateway answers as still running ends when the polls see the cancel", async () => {
+    const backend = backendLike("modal");
+    backend.cancelAnswer = "running";
+    const controller = new AbortController();
+    backend.onQueued = (id) => {
+      backend.settle(id, { state: "pending", progress: { node: "3", value: 1, max: 8 } });
+      setTimeout(() => {
+        controller.abort(new Error("stopped by the user"));
+        // The gateway cancels the container; the next status says so.
+        setTimeout(() => {
+          backend.settle(id, { state: "interrupted" });
+        }, 15);
+      }, 15);
+    };
+    const run = start({ backend, signal: controller.signal, timings: { cancelWaitMs: 10_000 } });
+    const { error } = await drain(run.events);
+    expect(asError(error, Error).message).toBe("stopped by the user");
+    expect(backend.cancelled).toEqual(["run-1"]);
+    expect(backend.released).toEqual([]);
+  });
+
+  it("modal: a resumed run shows its polled progress and collects and releases its outputs", async () => {
+    const backend = backendLike("modal");
+    backend.serve("a.png", PNG);
+    backend.hold("fc-7");
+    let polls = 0;
+    backend.onPoll = (id) => {
+      polls += 1;
+      backend.settle(
+        id,
+        polls < 3
+          ? { state: "pending", progress: { node: "3", value: polls, max: 2 } }
+          : {
+              state: "succeeded",
+              files: [{ ...outputFile("9", "a.png"), volumePath: "out/a.png" }],
+            },
+      );
+    };
+    const resumed = resume("fc-7", { backend });
+    const { events, error } = await drain(resumed.events);
+    expect(error).toBeNull();
+    expect(kinds(events)).toEqual(["progress", "progress", "output", "done"]);
+    expect(backend.released.map((entry) => entry.run)).toEqual(["fc-7"]);
+  });
+
+  it("modal: a run the gateway does not know fails at the first poll, without a cancel", async () => {
+    const backend = backendLike("modal");
+    const resumed = resume("fc-gone", { backend });
+    const { events, error } = await drain(resumed.events);
+    expect(events).toEqual([]);
+    expect(asError(error, Error).message).toBe("Modal이 이 작업을 찾지 못했습니다");
+    expect(backend.polls).toBe(1);
+    expect(backend.cancelled).toEqual([]);
   });
 });
 

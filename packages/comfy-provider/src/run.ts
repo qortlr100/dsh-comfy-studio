@@ -153,8 +153,9 @@ export async function* runGraph(
 /**
  * Follow a run that the server accepted earlier, before a restart: `CatalogEntry.resume`. The events are those of
  * {@link follow}, under the same rules of a stop, an early end and a failure. No progress socket is opened: ComfyUI
- * sends a run's progress frames only to the client that queued it, so a resumed run only learns its end state and
- * collects its outputs. A signal that is already aborted when the iteration starts is a stop like any other: the run
+ * sends a run's progress frames only to the client that queued it, so a resumed run on a server with a socket (`local`,
+ * `cloud`) only learns its end state and collects its outputs; a backend that reports progress in its polls (`modal`)
+ * still shows it. A signal that is already aborted when the iteration starts is a stop like any other: the run
  * exists on the server, so it is asked once to cancel and the run ends by the server's answer.
  * @param open - opens the server for this run (`csComfyServers.open`); called only once the iteration starts.
  * @param run - the run ID the server gave when the run was queued.
@@ -422,6 +423,10 @@ export async function* follow(
         if (result !== null) {
           if (result.state === "succeeded") {
             ended = true;
+            // What the server noted about the run (an output it could not keep) is its own words: scrubbed first.
+            for (const warning of result.warnings ?? []) {
+              log(clean(`The ComfyUI server noted about run ${run}: ${warning}`, scrub));
+            }
             yield* collect(server, run, result.files, options.dir, log);
             yield { kind: "done" };
             return;

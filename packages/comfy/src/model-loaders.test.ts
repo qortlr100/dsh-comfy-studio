@@ -75,6 +75,17 @@ describe("mergeModelFiles", () => {
     expect(info.CheckpointLoaderSimple!.input!.required!.ckpt_name![0]).toHaveLength(2);
   });
 
+  it("keeps a legacy combo without options one element long, so JSON never makes its options null", () => {
+    const bare: ObjectInfo = {
+      CheckpointLoaderSimple: { input: { required: { ckpt_name: [["base.safetensors"]] } } },
+    };
+    const merged = mergeModelFiles(bare, new Map([["checkpoints", ["mine.safetensors"]]]));
+    const spec = merged.CheckpointLoaderSimple!.input!.required!.ckpt_name!;
+    expect(spec).toEqual([["mine.safetensors", "base.safetensors"]]);
+    expect(spec).toHaveLength(1);
+    expect(JSON.parse(JSON.stringify(spec))).toEqual([["mine.safetensors", "base.safetensors"]]);
+  });
+
   it("leaves folders without a list and non-choice inputs alone", () => {
     const custom: ObjectInfo = {
       ...info,

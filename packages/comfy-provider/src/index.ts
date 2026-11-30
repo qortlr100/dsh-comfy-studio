@@ -10,7 +10,7 @@
  */
 import type {} from "@cs/catalog";
 import type { ComfyServerKind } from "@cs/comfy/types";
-import type { ServerView } from "@cs/comfy-servers";
+import { RUNNABLE_SERVER_KINDS, type ServerView } from "@cs/comfy-servers/types";
 import type { Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { comfyEntry, type ComfyEntry } from "./entry.ts";
@@ -34,8 +34,14 @@ export const name = "cs-comfy-provider";
 /** The services the plugin needs. */
 export const inject = ["csCatalog", "csComfyServers"];
 
-/** The server kinds a run can go to. RunPod, Modal and Comfy Cloud come in later stages. */
-export const RUNNABLE_KINDS: readonly ComfyServerKind[] = ["local"];
+/**
+ * The server kinds a run can go to: a self-hosted ComfyUI (`local`), Comfy Cloud (`cloud`) and a Modal gateway
+ * (`modal`). RunPod Serverless is not one (the user chose so, 2026-11-30). The list lives with the registry's types
+ * (`RUNNABLE_SERVER_KINDS`), where the settings screen reads it too. What differs between the kinds is in their
+ * backends (a socket or polled progress, a release of the outputs, whether `knows` exists), not here; the design is
+ * `docs/archive/PLAN_4-3.md`.
+ */
+export const RUNNABLE_KINDS: readonly ComfyServerKind[] = RUNNABLE_SERVER_KINDS;
 
 /** Plugin configuration: how a run waits, in milliseconds, and how often it asks whether the server lost it. */
 export type Config = Partial<RunTimings>;

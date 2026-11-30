@@ -200,7 +200,9 @@ export function inferParam(
   const title = node._meta?.title || info?.display_name || node.class_type;
   const base = { id: `${nodeId}.${input}`, nodeId, input, label: `${title} · ${humanize(input)}` };
   const spec = specFor(info, input);
-  const [kind, opts = {}] = spec ?? [];
+  const kind = spec?.[0];
+  // The options may be absent or, from a JSON body, null.
+  const opts = spec?.[1] ?? {};
 
   const comboOptions = Array.isArray(kind)
     ? strings(kind)

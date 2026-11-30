@@ -153,8 +153,11 @@ function nodeInfo(
   };
 }
 
-/** The node classes the fake knows, in `/object_info` shape; `LoadImage` lists the uploads. */
-function objectInfoCatalog(uploaded: readonly string[]): Record<string, NodeInfo> {
+/**
+ * The node classes the fake knows, in `/object_info` shape; `LoadImage` lists the uploads. The
+ * Modal fake (`modal-fake.ts`) serves the same classes as its snapshot.
+ */
+export function objectInfoCatalog(uploaded: readonly string[]): Record<string, NodeInfo> {
   return {
     EmptyImage: nodeInfo(
       "EmptyImage",

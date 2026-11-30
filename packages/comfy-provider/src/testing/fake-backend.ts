@@ -49,6 +49,31 @@ export interface FakeBackendOptions {
   extras?: boolean;
   /** Whether the backend has `knows`. */
   knows?: boolean;
+  /** Whether the backend has `releaseOutputs` (also given by `extras`). */
+  release?: boolean;
+  /**
+   * When set, `result()` answers a run the server does not know (never queued nor settled, or forgotten) as failed
+   * with this message, as a Modal gateway answers an unknown call (404). Otherwise such a run is pending, as a
+   * self-hosted ComfyUI answers it.
+   */
+  unknownFails?: string;
+}
+
+/** The server kinds a run goes to, as {@link backendLike} shapes them. */
+export type RunnableKind = "local" | "cloud" | "modal";
+
+/**
+ * A fake backend with the capabilities of one kind's real backend (`@cs/comfy`): `local` has a socket and `knows`;
+ * `cloud` has a socket only (its job status of an unknown run is not established); `modal` has no socket (progress
+ * rides on the polls: settle a run `pending` with a `progress`), releases its outputs, and answers an unknown run
+ * as failed.
+ * @param kind - the kind.
+ * @returns the backend.
+ */
+export function backendLike(kind: RunnableKind): FakeBackend {
+  if (kind === "local") return new FakeBackend({ socket: true, knows: true });
+  if (kind === "cloud") return new FakeBackend({ socket: true });
+  return new FakeBackend({ release: true, unknownFails: "Modal이 이 작업을 찾지 못했습니다" });
 }
 
 /** The fake backend and its records. */
@@ -106,6 +131,8 @@ export class FakeBackend implements ComfyBackend {
   onPoll: ((run: string) => void) | null = null;
 
   private counter = 0;
+  /** Every run the server took or was told of; see {@link FakeBackendOptions.unknownFails}. */
+  private readonly taken = new Set<string>();
   private readonly options: FakeBackendOptions;
 
   /** @param options - what the fake has. */
@@ -119,11 +146,13 @@ export class FakeBackend implements ComfyBackend {
         return standIn<WebSocket>(socket);
       };
     }
-    if (options.extras === true) {
+    if (options.extras === true || options.release === true) {
       this.releaseOutputs = (promptId, files) => {
         this.released.push({ run: promptId, files });
         return Promise.resolve();
       };
+    }
+    if (options.extras === true) {
       this.listHistory = (limit) =>
         Promise.resolve(
           this.queued
@@ -165,7 +194,16 @@ export class FakeBackend implements ComfyBackend {
    * @param result - what the server says about it.
    */
   settle(run: string, result: HistoryResult): void {
+    this.taken.add(run);
     this.results.set(run, result);
+  }
+
+  /**
+   * Make a run known to the server without settling it, as one queued before a restart is.
+   * @param run - the run ID.
+   */
+  hold(run: string): void {
+    this.taken.add(run);
   }
 
   /**
@@ -205,6 +243,7 @@ export class FakeBackend implements ComfyBackend {
     if (this.refuse !== null) return Promise.reject(this.refuse);
     this.counter += 1;
     const run = `run-${String(this.counter)}`;
+    this.taken.add(run);
     this.queued.push({ graph, clientId });
     this.onQueued?.(run);
     return Promise.resolve(run);
@@ -214,7 +253,13 @@ export class FakeBackend implements ComfyBackend {
     this.polls += 1;
     this.onPoll?.(promptId);
     if (this.pollError !== null) return Promise.reject(this.pollError);
-    return Promise.resolve(this.results.get(promptId) ?? { state: "pending" });
+    const known = this.results.get(promptId);
+    if (known !== undefined) return Promise.resolve(known);
+    const unknownFails = this.options.unknownFails;
+    if (unknownFails !== undefined && (!this.taken.has(promptId) || this.forgotten.has(promptId))) {
+      return Promise.resolve({ state: "failed", error: unknownFails });
+    }
+    return Promise.resolve({ state: "pending" });
   }
 
   cancel(promptId: string): Promise<CancelOutcome> {

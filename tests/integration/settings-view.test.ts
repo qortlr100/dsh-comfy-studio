@@ -2,7 +2,8 @@
 // dsh: opened the way a user opens dsh's settings, against a fake ComfyUI server. The list, the
 // form (draft test, save, the origin rule for a stored key, the name clash), the connection test
 // of a stored server, the model files and the delete confirm; a typed key appears nowhere in the
-// page or in what the list route answers.
+// page or in what the list route answers. In both color schemes: the form offers only the kinds a
+// graph runs on (stage 4-3), and a RunPod server stays listed, marked as no place to run.
 
 import { afterEach, expect, test } from "vitest";
 import type { Locator, Page } from "playwright-core";
@@ -261,8 +262,68 @@ for (const colorScheme of ["light", "dark"] as const) {
     try {
       const session = await openPage(dsh.url, { colorScheme });
       try {
-        const section = await openSection(session.page, colorScheme === "dark");
+        const { page } = session;
+        // A RunPod server registered before 4-3, next to a local one: RunPod is no place to run.
+        for (const draft of [
+          { name: "Desk GPU", kind: "local", base_url: "http://127.0.0.1:9" },
+          {
+            name: "Old RunPod",
+            kind: "runpod",
+            base_url: "https://api.runpod.ai/v2/cs-test-endpoint",
+            volume: {
+              endpoint: "https://s3api-eu-ro-1.runpod.io",
+              region: "EU-RO-1",
+              bucket: "cs-test-volume",
+            },
+            secrets: {
+              key: "cs-test-runpod-key",
+              volume_access_key: "cs-test-access",
+              volume_secret_key: "cs-test-secret",
+            },
+          },
+        ]) {
+          const status = await page.evaluate<number>(
+            `fetch(${JSON.stringify(SERVER_ROUTES.save)}, { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify({ draft }))} }).then((r) => r.status)`,
+          );
+          expect(status).toBe(200);
+        }
+        const section = await openSection(page, colorScheme === "dark");
         await expectScreen(section, "list");
+
+        const desk = rowOf(section, "Desk GPU");
+        const runpod = rowOf(section, "Old RunPod");
+        await runpod.waitFor({ timeout: STEP_TIMEOUT_MS });
+        expect(await desk.getAttribute("data-cs-server-runnable")).toBe("yes");
+        expect(await desk.locator("[data-cs-server-not-runnable]").count()).toBe(0);
+        expect(await runpod.getAttribute("data-cs-server-runnable")).toBe("no");
+        expect(await runpod.innerText()).toContain("실행 자리 아님");
+        expect(await runpod.locator("[data-cs-server-not-runnable]").innerText()).toContain(
+          "워크플로를 실행하지 않습니다",
+        );
+
+        // A new server can only be of a kind a graph runs on.
+        const kindOptions = async (): Promise<string[]> => {
+          await section.locator("#cs-server-kind").click();
+          const menu = page.locator('[role="menu"]');
+          await menu.waitFor({ timeout: STEP_TIMEOUT_MS });
+          const texts = await menu.locator('[role="menuitem"]').allInnerTexts();
+          await page.keyboard.press("Escape");
+          await menu.waitFor({ state: "detached", timeout: STEP_TIMEOUT_MS });
+          return texts.map((text) => text.trim());
+        };
+        await section.locator("[data-cs-servers-add]").click();
+        await expectScreen(section, "form");
+        expect(await kindOptions()).toEqual(["로컬", "Comfy Cloud", "Modal"]);
+        await section.locator('[data-cs-server-form-action="cancel"]').click();
+        await expectScreen(section, "list");
+        // The RunPod server's own form still shows its kind.
+        await runpod.locator('[data-cs-server-action="edit"]').click();
+        await expectScreen(section, "form");
+        expect(await section.locator("#cs-server-kind").innerText()).toContain("RunPod");
+        expect(await kindOptions()).toEqual(["로컬", "Comfy Cloud", "Modal", "RunPod"]);
+        await section.locator('[data-cs-server-form-action="cancel"]').click();
+        await expectScreen(section, "list");
+
         const title = section.locator("h3");
         expect(await title.innerText()).toBe("ComfyUI 서버");
         // The heading takes dsh's text colour: opaque, and not the page's own background.
@@ -271,8 +332,8 @@ for (const colorScheme of ["light", "dark"] as const) {
             "(element) => getComputedStyle(element).color + '|' + getComputedStyle(document.body).backgroundColor",
           ),
         );
-        const [text, page] = colors.split("|");
-        expect(text).not.toBe(page);
+        const [text, background] = colors.split("|");
+        expect(text).not.toBe(background);
         expect(text).not.toMatch(/rgba\(.*, 0\)$/);
         expect(session.issues).toEqual([]);
       } finally {
