@@ -1,10 +1,49 @@
 import { describe, expect, it } from "vitest";
-import { onlyAddress, probeUrls, serveHostArgs, type LocalAddress } from "./serve-host.ts";
+import {
+  launcherFirst,
+  onlyAddress,
+  probeUrls,
+  serveHostArgs,
+  type LocalAddress,
+} from "./serve-host.ts";
 
 const loopback: LocalAddress = { address: "127.0.0.1", family: "IPv4", internal: true };
 const bridge: LocalAddress = { address: "172.18.0.5", family: "IPv4", internal: false };
 const second: LocalAddress = { address: "172.19.0.7", family: "IPv4", internal: false };
 const linkLocal: LocalAddress = { address: "fe80::1", family: "IPv6", internal: false };
+
+describe("launcherFirst", () => {
+  it("moves every patch file and --dump-config before the web app's options, keeping each order", () => {
+    expect(
+      launcherFirst([
+        "--no-open",
+        "--port",
+        "3080",
+        "--trusted-host",
+        "studio.example.com",
+        "--patch",
+        "/config/a.yml",
+        "--patch=/config/b.yml",
+        "--dump-config",
+      ]),
+    ).toEqual([
+      "--patch",
+      "/config/a.yml",
+      "--patch=/config/b.yml",
+      "--dump-config",
+      "--no-open",
+      "--port",
+      "3080",
+      "--trusted-host",
+      "studio.example.com",
+    ]);
+  });
+
+  it("leaves arguments without launcher options as they are, and a --patch without a file where it is", () => {
+    expect(launcherFirst(["--no-open", "--port", "0"])).toEqual(["--no-open", "--port", "0"]);
+    expect(launcherFirst(["--port", "0", "--patch"])).toEqual(["--port", "0", "--patch"]);
+  });
+});
 
 describe("onlyAddress", () => {
   it("picks the one address that is not loopback", () => {

@@ -34,7 +34,7 @@ dsh plugin --profile <name> <pnpm-args>   프로필 디렉터리에서 pnpm을 �
             --public-url <url> --trusted-host <authority> --tls-cert <파일> --tls-key <파일>
 ```
 
-런처의 옵션(`--patch`, `--dump-config` 등)은 웹 앱 옵션보다 **앞에** 적는다. 뒤에 두면 웹 앱이 `error: unknown option '--patch'`로 끝난다(**띄워 확인**, 2026-11-27). 웹 앱은 준비되면 stdout에 `dsh web: <토큰이 든 주소>` 한 줄을 찍는다. 주소를 기계가 읽을 다른 길(파일, `--json`)은 없다(**소스 확인**).
+런처의 옵션(`--patch`, `--dump-config` 등)은 웹 앱 옵션보다 **앞에** 적는다. 뒤에 두면 웹 앱이 `error: unknown option '--patch'`로 끝난다(**띄워 확인**, 2026-11-27). `pnpm dsh:start`·`dsh:serve`·`dsh:config`는 받은 인자에서 `--patch`와 `--dump-config`를 앞으로 옮겨 넘기므로(`scripts/serve-host.ts`의 `launcherFirst`, 2026-11-30) 이 스크립트를 거칠 때는 순서를 신경 쓰지 않아도 된다. dsh를 직접 부를 때는 그대로다. 웹 앱은 준비되면 stdout에 `dsh web: <토큰이 든 주소>` 한 줄을 찍는다. 주소를 기계가 읽을 다른 길(파일, `--json`)은 없다(**소스 확인**).
 
 ## 얹는 방법: 프로필과 번들
 

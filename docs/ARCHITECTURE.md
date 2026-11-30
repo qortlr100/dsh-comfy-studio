@@ -802,7 +802,7 @@ docker run -d --name comfy-studio -v comfy-studio-data:/data --network <프록�
   comfy-studio --trusted-host studio.example.com --public-url https://studio.example.com/
 ```
 
-- 이미지 이름 뒤의 인자는 dsh로 간다. 프록시는 컨테이너의 3080 포트로 넘긴다. 호스트에 포트를 게시하지 않아도 된다.
+- 이미지 이름 뒤의 인자는 dsh로 간다. 프록시는 컨테이너의 3080 포트로 넘긴다. 호스트에 포트를 게시하지 않아도 된다. `--patch <파일>`도 여기에 준다(프로필 위에 덧씌울 구성. LLM 프로바이더처럼 배포마다 다른 것). dsh는 런처 옵션(`--patch`)이 웹 앱 옵션보다 앞에 와야 받는데, 실행 스크립트가 순서를 맞추므로 어디에 적어도 된다(**띄워 확인(실험)**, 2026-11-30).
 - **dsh는 모든 주소(`0.0.0.0`)로 듣기를 거절한다.** 컨테이너에서는 프록시가 컨테이너 네트워크로 들어오므로, 시작 스크립트(`scripts/serve-host.ts`)가 컨테이너의 주소 하나를 찾아 `--host`로 넘긴다. 찾는 법은 `CS_SERVE_HOST`가 정한다.
 
   | 값 | 듣는 주소 |

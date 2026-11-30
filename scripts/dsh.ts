@@ -18,7 +18,7 @@ import {
   resolveDshHome,
   type ProfileState,
 } from "./dsh-env.ts";
-import { serveHostArgs } from "./serve-host.ts";
+import { launcherFirst, serveHostArgs } from "./serve-host.ts";
 
 const USAGE = "Usage: node scripts/dsh.ts <profile|start|config|serve> [dsh args]";
 
@@ -61,7 +61,7 @@ async function main(): Promise<void> {
       report(ensureProfile(home));
       // dsh serves lib/client.js as built; without this a stale bundle would go out.
       await buildClientBundles(checkoutRoot);
-      handOverToDsh(home, ["--profile", PROFILE, ...rest]);
+      handOverToDsh(home, ["--profile", PROFILE, ...launcherFirst(rest)]);
       return;
     case "serve": {
       // A service starts often and may have no write access to the checkout, so nothing is built
@@ -76,12 +76,16 @@ async function main(): Promise<void> {
       // dsh listens on loopback unless told one concrete address; `CS_SERVE_HOST` finds it.
       const host = await serveHostArgs(process.env.CS_SERVE_HOST);
       if (host.length > 0) console.error(`listen on: ${host[1] ?? ""}`);
-      handOverToDsh(home, ["--profile", PROFILE, "--no-open", ...host, ...rest]);
+      handOverToDsh(home, [
+        "--profile",
+        PROFILE,
+        ...launcherFirst(["--no-open", ...host, ...rest]),
+      ]);
       return;
     }
     case "config":
       ensureProfile(home);
-      handOverToDsh(home, ["--profile", PROFILE, "--dump-config", ...rest]);
+      handOverToDsh(home, ["--profile", PROFILE, ...launcherFirst(["--dump-config", ...rest])]);
       return;
     default:
       console.error(USAGE);

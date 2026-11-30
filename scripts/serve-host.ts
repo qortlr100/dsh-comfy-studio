@@ -1,4 +1,5 @@
-// Which address `node scripts/dsh.ts serve` tells dsh to listen on.
+// What `node scripts/dsh.ts` works out before it hands over to dsh: the order of the arguments, and which
+// address `serve` tells dsh to listen on.
 //
 // dsh listens on loopback unless `--host` names one concrete address, and it refuses a wildcard
 // (0.0.0.0, ::): every address of the machine would then reach an agent that can run tools. In a
@@ -18,6 +19,29 @@ import { createSocket } from "node:dgram";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
+
+/**
+ * Put dsh's launcher options before the web app's. dsh reads `--patch` (and `--dump-config`) itself and hands the rest
+ * to the web app, which ends with "unknown option '--patch'" when one comes after its own options (`--port`,
+ * `--trusted-host` ...). A service's fixed arguments name the port first and the deployment adds its patch files
+ * after them, so the order is put right here instead of being a rule each caller must know.
+ * @param args - the arguments for dsh, in any order.
+ * @returns the same arguments with every `--patch <file>`, `--patch=<file>` and `--dump-config` first, each group in
+ *   its own order.
+ */
+export function launcherFirst(args: readonly string[]): string[] {
+  const launcher: string[] = [];
+  const rest: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? "";
+    if (arg === "--patch" && index + 1 < args.length) {
+      launcher.push(arg, args[index + 1] ?? "");
+      index += 1;
+    } else if (arg.startsWith("--patch=") || arg === "--dump-config") launcher.push(arg);
+    else rest.push(arg);
+  }
+  return [...launcher, ...rest];
+}
 
 /** One address of a network interface, as far as the choice needs it. */
 export interface LocalAddress {
