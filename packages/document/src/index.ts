@@ -7,9 +7,8 @@
  */
 // Types only: the `csAsset` service on the context, whose `stage` the chat intake uses when it is mounted.
 import type {} from "@cs/asset";
-import type { AssetId, ProjectId, ProjectState } from "@cs/project/types";
+import type { ProjectState } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
-import { brandString } from "@deepseek-ai/dsh-brand";
 import z from "@deepseek-ai/schemastery";
 import { registerChatDocuments } from "./chat-attachments.ts";
 import { documentExporter } from "./export.ts";
