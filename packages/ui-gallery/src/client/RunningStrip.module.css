@@ -29,3 +29,16 @@
   font-size: 12px;
   line-height: 18px;
 }
+
+.progress {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.bar {
+  width: 96px;
+  flex: none;
+}

@@ -13,7 +13,7 @@ import {
   serveEventStream,
   type EventStreamSources,
 } from "./events.ts";
-import { asRecord, mountApi, probeCatalogEntry } from "./testing/support.ts";
+import { asRecord, BUSY_PROGRESS, mountApi, probeCatalogEntry } from "./testing/support.ts";
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => void;
 
@@ -113,6 +113,12 @@ describe("frameOf", () => {
     const record = standIn<ProjectEvent>({ kind: "update", record: { id: "r1", status: "done" } });
     expect(frameOf(record).startsWith("event: update\ndata: {")).toBe(true);
     expect(frameOf(record).endsWith("\n\n")).toBe(true);
+    const progress = standIn<ProjectEvent>({
+      kind: "progress",
+      record: "r1",
+      progress: { label: "KSampler", step: { value: 3, max: 20 }, part: null },
+    });
+    expect(frameOf(progress)).toBe(`event: progress\ndata: ${JSON.stringify(progress)}\n\n`);
   });
 });
 
@@ -200,6 +206,34 @@ describe("serveEventStream", () => {
       at: record.id,
       tip: record.id,
     });
+  });
+
+  it("streams a running record's progress frames, the last value included", async () => {
+    const f = await mountApi();
+    const project = await f.newProject();
+    const url = await serve((request, response) => {
+      serveEventStream(project, request, response, {
+        subscribe: (id, listener) => f.project.subscribe(id, listener),
+        keepaliveMs: 60_000,
+      });
+    });
+    const stream = await open(url);
+    await stream.until("event: ready");
+    const release = f.holdSlow();
+    const running = f.api.runOperation({ project, operation: "probe_note.busy" });
+    // The second report waits out the throttle interval, then goes out.
+    const text = await stream.until(JSON.stringify(BUSY_PROGRESS));
+    const frames = [...text.matchAll(/event: progress\ndata: (.*)\n/g)].map((match) =>
+      asRecord(JSON.parse(defined(match[1]))),
+    );
+    expect(frames).toHaveLength(2);
+    expect(frames[1]).toEqual({
+      kind: "progress",
+      record: frames[0]?.["record"],
+      progress: BUSY_PROGRESS,
+    });
+    release();
+    expect((await running).status).toBe("done");
   });
 });
 

@@ -6,6 +6,7 @@ import { agentOrigin, asError, defined, standIn } from "@cs/project/testing/supp
 import { answer, ApiRequestError } from "./api.ts";
 import {
   asRecord,
+  BUSY_PROGRESS,
   mountApi,
   probeCatalogEntry,
   ROUTES,
@@ -146,6 +147,29 @@ describe("project list and state", () => {
     expect(Object.keys(state.components)).toEqual(expect.arrayContaining(["proj", "probe_note"]));
     expect(notesOf(f, project)).toEqual([]);
     expect(state.assets).toEqual([]);
+    expect(state.progress).toEqual({});
+  });
+
+  it("carries the progress of a running record, and none once the record has ended", async () => {
+    const f = await mountApi();
+    const project = await f.newProject();
+    const release = f.holdSlow();
+    const events: ProjectEvent[] = [];
+    f.project.subscribe(project, (event) => events.push(event));
+    const running = f.api.runOperation({ project, operation: "probe_note.busy" });
+    await vi.waitFor(() => {
+      expect(events.some((event) => event.kind === "progress")).toBe(true);
+    });
+    const id = defined(
+      events.flatMap((event) => (event.kind === "progress" ? [event.record] : []))[0],
+    );
+    // The state holds the newest value, even before its throttled event has gone out.
+    expect(f.api.getState(project).progress).toEqual({ [id]: BUSY_PROGRESS });
+    const routed = await f.call(ROUTES.state, { query: { project } });
+    expect(asRecord(routed.json)["progress"]).toEqual({ [id]: BUSY_PROGRESS });
+    release();
+    expect((await running).status).toBe("done");
+    expect(f.api.getState(project).progress).toEqual({});
   });
 
   it("lists the assets the state mentions with made_by and the store's url", async () => {

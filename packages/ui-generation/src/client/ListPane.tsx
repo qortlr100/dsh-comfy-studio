@@ -6,9 +6,11 @@
 import { Button, Tag } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { TagTone } from "@deepseek-ai/dsh-client-ui-primitives";
 import { EmptyState, MediaThumb, Spinner, cx, formatRelativeTime } from "@cs/ui-kit";
+import type { ProgressMap } from "@cs/ui-shell/service";
 import type { Batch, BatchFilter, BatchStatus, GenerationActions } from "./contract.ts";
 import styles from "./ListPane.module.css";
-import { isUnfinished, waitingOutputs } from "./model.ts";
+import { isUnfinished, progressLineOf, waitingOutputs } from "./model.ts";
+import { ProgressText } from "./ProgressText.tsx";
 import { StopButton } from "./StopButton.tsx";
 import { strings } from "./strings.ts";
 
@@ -17,6 +19,8 @@ export interface ListPaneProps {
   total: number;
   /** The batches the filter keeps. */
   batches: readonly Batch[];
+  /** What each unfinished batch last reported, by record. */
+  progress: ProgressMap;
   filter: BatchFilter;
   onFilter: (filter: BatchFilter) => void;
   selectedId: string | null;
@@ -55,12 +59,13 @@ export function targetText(batch: Batch): string {
 
 /**
  * Draw the list column.
- * @param props - the batches, the filter and the callbacks.
+ * @param props - the batches, their progress, the filter and the callbacks.
  * @returns the column.
  */
 export function ListPane({
   total,
   batches,
+  progress,
   filter,
   onFilter,
   selectedId,
@@ -99,6 +104,7 @@ export function ListPane({
         <ul className={styles.list} aria-label={strings.list.label} data-cs-gen-list="">
           {batches.map((batch) => {
             const waiting = waitingOutputs(batch).length;
+            const line = isUnfinished(batch) ? progressLineOf(progress[batch.id]) : null;
             const meta = [
               batch.label === null ? null : batch.workflowName,
               targetText(batch),
@@ -130,6 +136,9 @@ export function ListPane({
                       {strings.list.outputs(batch.outputs.length)}
                       {waiting > 0 && ` · ${strings.list.pendingCount(waiting)}`}
                     </span>
+                    {line !== null && (
+                      <ProgressText line={line} bar={false} handle="data-cs-gen-item-progress" />
+                    )}
                     {batch.outputs.length > 0 && (
                       <span className={styles.thumbs}>
                         {batch.outputs.slice(0, ROW_THUMBS).map((output) => (

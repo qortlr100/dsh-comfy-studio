@@ -1,4 +1,5 @@
 import type { WireCatalogEntry, WireProject, WireState } from "@cs/api/wire";
+import type { RecordProgress } from "@cs/project/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenEvents, StreamEvent } from "./event-stream.ts";
 import type { HostSource } from "./host.ts";
@@ -36,7 +37,8 @@ function fakeReads() {
 
 /** A stream face that records every open and close and can send events. */
 function fakeStreams() {
-  const streams: { url: string; closed: boolean; send(event: StreamEvent): void }[] = [];
+  const streams: { url: string; closed: boolean; send(event: StreamEvent, data?: string): void }[] =
+    [];
   const open: OpenEvents = (url, onEvent) => {
     const stream = { url, closed: false, send: onEvent };
     streams.push(stream);
@@ -73,8 +75,14 @@ function isWireState(value: unknown): value is WireState {
   return typeof value === "object" && value !== null && "head" in value;
 }
 
-function state(head: string, records = 1, tip = head): WireState {
+function state(
+  head: string,
+  records = 1,
+  tip = head,
+  progress: Record<string, RecordProgress> = {},
+): WireState {
   const value: unknown = {
+    progress,
     project: { id: "A" },
     head,
     tip,
@@ -273,6 +281,75 @@ describe("createProjectFeed", () => {
     expect(states).toHaveLength(2);
     vi.advanceTimersByTime(FEED_DEBOUNCE_MS * 4);
     expect(states).toHaveLength(2);
+  });
+
+  it("fills the progress from the state, updates it from an event without a read, and drops ended records", async () => {
+    const { feed, store, states, streams } = setup();
+    expect(feed.progress.getSnapshot()).toEqual({});
+    store.set({ projectId: "A" });
+    const one = { label: "KSampler", step: { value: 1, max: 4 }, part: null };
+    states[0]?.answer.resolve(state("r1", 1, "r1", { r1: one, r2: one }));
+    await settle();
+    expect(feed.progress.getSnapshot()).toEqual({ r1: one, r2: one });
+
+    // A tick changes the progress alone: no read, and the feed snapshot stays the same object.
+    const held = feed.project.getSnapshot();
+    const tick = { label: "KSampler", step: { value: 3, max: 4 }, part: { index: 1, count: 2 } };
+    streams[0]?.send(
+      "progress",
+      JSON.stringify({ kind: "progress", record: "r1", progress: tick }),
+    );
+    vi.advanceTimersByTime(FEED_DEBOUNCE_MS * 4);
+    expect(states).toHaveLength(1);
+    expect(feed.project.getSnapshot()).toBe(held);
+    expect(feed.progress.getSnapshot()).toEqual({ r1: tick, r2: one });
+
+    // Malformed data changes nothing.
+    const before = feed.progress.getSnapshot();
+    streams[0]?.send("progress", "not json");
+    streams[0]?.send("progress");
+    expect(feed.progress.getSnapshot()).toBe(before);
+
+    // The next state read holds the unfinished records only.
+    streams[0]?.send("update");
+    vi.advanceTimersByTime(FEED_DEBOUNCE_MS);
+    states[1]?.answer.resolve(state("r2", 1, "r2", { r2: one }));
+    await settle();
+    expect(feed.progress.getSnapshot()).toEqual({ r2: one });
+  });
+
+  it("notifies the progress subscribers on a tick and not the project's", async () => {
+    const { feed, store, states, streams } = setup();
+    store.set({ projectId: "A" });
+    states[0]?.answer.resolve(state("r1"));
+    await settle();
+    const onProject = vi.fn();
+    const onProgress = vi.fn();
+    feed.project.subscribe(onProject);
+    feed.progress.subscribe(onProgress);
+    const progress = { label: null, step: null, part: null };
+    streams[0]?.send("progress", JSON.stringify({ kind: "progress", record: "r1", progress }));
+    expect(onProgress).toHaveBeenCalledTimes(1);
+    expect(onProject).not.toHaveBeenCalled();
+  });
+
+  it("clears the progress when another project opens or the home page does", async () => {
+    const { feed, store, states, streams } = setup();
+    store.set({ projectId: "A" });
+    const one = { label: null, step: null, part: null };
+    states[0]?.answer.resolve(state("r1", 1, "r1", { r1: one }));
+    await settle();
+    expect(feed.progress.getSnapshot()).toEqual({ r1: one });
+    store.set({ projectId: "B" });
+    expect(feed.progress.getSnapshot()).toEqual({});
+    // A tick of the old stream is dropped.
+    streams[0]?.send("progress", JSON.stringify({ kind: "progress", record: "r1", progress: one }));
+    expect(feed.progress.getSnapshot()).toEqual({});
+    states[1]?.answer.resolve(state("r9", 1, "r9", { r9: one }));
+    await settle();
+    expect(feed.progress.getSnapshot()).toEqual({ r9: one });
+    store.set({ projectId: null });
+    expect(feed.progress.getSnapshot()).toEqual({});
   });
 
   it("reads again on ready, which every (re)connection sends", () => {

@@ -5,8 +5,22 @@
 import type { WireCatalogEntry } from "@cs/api/wire";
 import type { AssetKind, AssetReview } from "@cs/asset/types";
 import type { FieldValue } from "@cs/generation/types";
-import type { Observable, ProjectFeed } from "@cs/ui-shell/service";
+import type { Observable, ProgressMap, ProjectFeed } from "@cs/ui-shell/service";
 import type { WorkflowTarget } from "@cs/workflow/types";
+
+/** How far an unfinished batch has got, ready to draw: what is known of its progress, and nothing else. */
+export interface ProgressLine {
+  /** What the batch is working on now (a node's title); null when it does not say. */
+  readonly label: string | null;
+  /** The step the work is at; null when none is reported. `fraction` is null when `max` is not above zero. */
+  readonly step: {
+    readonly value: number;
+    readonly max: number;
+    readonly fraction: number | null;
+  } | null;
+  /** Which run of a batch of several this is; null for a single run. */
+  readonly part: { readonly index: number; readonly count: number } | null;
+}
 
 /** What a batch's state is called on screen: a finished record that was stopped reads `stopped`. */
 export type BatchStatus = "pending" | "running" | "done" | "failed" | "stopped";
@@ -107,9 +121,10 @@ export interface GenerationActions {
 /** What the registration hands the React components. Built once in `apply`. */
 export interface GenerationInjected {
   actions: GenerationActions;
-  /** Reach a component as `useProject` and `useCatalog`, each taking a selector. */
+  /** Reach a component as `useProject`, `useProgress` and `useCatalog`, each taking a selector. */
   hooks: {
     project: Observable<ProjectFeed>;
+    progress: Observable<ProgressMap>;
     catalog: Observable<readonly WireCatalogEntry[] | null>;
   };
 }

@@ -123,6 +123,7 @@ function stateOf(
     head: brand("r0"),
     tip: brand("r0"),
     components: slice === null ? base : Object.assign(base, { char: slice }),
+    progress: {},
     assets: options.assets ?? [],
   };
 }

@@ -155,6 +155,7 @@ function stateOf(options: FeedOptions): WireState {
         proposals,
       },
     },
+    progress: {},
     assets: options.assets ?? [],
   };
 }

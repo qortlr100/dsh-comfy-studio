@@ -3,7 +3,7 @@
 // the shapes and call the actions. Spec: docs/archive/PLAN_3-2.md "계약 ②".
 
 import type { AssetKind, AssetReview } from "@cs/asset/types";
-import type { Observable, ProjectFeed } from "@cs/ui-shell/service";
+import type { Observable, ProgressMap, ProjectFeed } from "@cs/ui-shell/service";
 
 /** One asset of the library, as the gallery draws it: the library entry joined with the file's facts. */
 export interface GalleryItem {
@@ -84,6 +84,20 @@ export interface RunningRecord {
   readonly startedAt: string | null;
 }
 
+/** How far a running record has got, ready to draw: what is known of its progress, and nothing else. */
+export interface ProgressLine {
+  /** What the record is working on now (a node's title); null when it does not say. */
+  readonly label: string | null;
+  /** The step the work is at; null when the record reports none. `fraction` is null when `max` is not above zero. */
+  readonly step: {
+    readonly value: number;
+    readonly max: number;
+    readonly fraction: number | null;
+  } | null;
+  /** Which run of a batch of several this is; null for a single run. */
+  readonly part: { readonly index: number; readonly count: number } | null;
+}
+
 /** What the uploads started from this view are doing. One object per change. */
 export interface UploadProgress {
   /** Files being sent now. */
@@ -129,9 +143,10 @@ export interface GalleryActions {
 /** What the gallery's registration hands its React components. Built once in `apply`. */
 export interface GalleryInjected {
   actions: GalleryActions;
-  /** Reach a component as `useProject`, `useLabels` and `useUploads`, each taking a selector. */
+  /** Reach a component as `useProject`, `useLabels`, `useProgress` and `useUploads`, each taking a selector. */
   hooks: {
     project: Observable<ProjectFeed>;
+    progress: Observable<ProgressMap>;
     labels: Observable<Readonly<Record<string, string>>>;
     uploads: Observable<UploadProgress>;
   };

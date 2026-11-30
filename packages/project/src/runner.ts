@@ -8,8 +8,8 @@
  * edits, and an operation's `execute` may itself call `csProject.run`.
  *
  * Calls: the record store (lock, head, append, update, records), the reducer
- * registry (state at a record's parent, the reference assets of a version), the scheduler (`enqueue`), and the
- * asset store. Called by the service and by the scheduler (`execute`).
+ * registry (state at a record's parent, the reference assets of a version), the scheduler (`enqueue`), the
+ * asset store, and record progress (`report` from an operation's `context.progress`, `drop`). Called by the service and by the scheduler (`execute`).
  *
  * @module @cs/project/runner
  */
@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { validateArgs } from "@deepseek-ai/dsh-tools";
 import { discardedSteps } from "./history.ts";
 import type { OperationSpec } from "./operation-types.ts";
+import type { RecordProgresses } from "./progress.ts";
 import type { ReducerRegistry } from "./reducers.ts";
 import type { RecordLineInput, RecordStore } from "./record-store.ts";
 import { isProposalRecord, PROPOSE_OPERATION } from "./proposals.ts";
@@ -76,6 +77,8 @@ export interface RunnerDeps {
   reducers: ReducerRegistry;
   assets: RunnerAssets;
   scheduler: Scheduler;
+  /** Where an executing operation's `context.progress` goes. */
+  progress: Pick<RecordProgresses, "report" | "drop">;
 }
 
 /**
@@ -615,6 +618,14 @@ export class Runner {
         scratchDir,
         signal: controller.signal,
         importAsset: (source, meta) => assets.importAsset(project, source, meta, record),
+        progress: (value) => {
+          // A progress report never fails the operation that makes it.
+          try {
+            this.deps.progress.report(project, record, value);
+          } catch {
+            // The value was malformed or a subscriber failed; the operation goes on.
+          }
+        },
       });
       const wallSeconds = Math.round(performance.now() - started) / 1000;
       return await this.update(project, {
@@ -643,6 +654,8 @@ export class Runner {
     } finally {
       this.executing.delete(record);
       this.executingIn.delete(record);
+      // The final update dropped the progress already; this ends it too when that update could not be written.
+      this.deps.progress.drop(project, record);
       signal?.removeEventListener("abort", stop);
       if (scratchDir !== null) await rm(scratchDir, { recursive: true, force: true });
     }
@@ -936,6 +949,8 @@ export class Runner {
         scratchDir,
         signal: request.signal ?? new AbortController().signal,
         importAsset: (source, meta) => assets.importAsset(request.project, source, meta, null),
+        // A read writes no record, so it has no progress to report.
+        progress: () => undefined,
       });
       return {
         record: null,

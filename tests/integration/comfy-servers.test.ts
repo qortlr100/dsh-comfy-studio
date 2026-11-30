@@ -327,7 +327,8 @@ test("servers are saved, tested, listed and deleted through the routes; a key st
     home.remove();
     await comfy.close();
   }
-}, 90_000);
+  // About 45 s alone. With the whole suite running beside it the same steps have taken over 90 s.
+}, 180_000);
 
 test.skipIf(REAL_SERVER === "")(
   "a real ComfyUI server is registered, tested and its folders listed",
