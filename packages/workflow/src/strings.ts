@@ -17,3 +17,14 @@ export const OPERATION_LABELS = {
   graph: "그래프 보기",
   checkPatch: "패치 검사",
 } as const;
+
+/** The label of each lookup operation, by the key of `LOOKUP_OPERATIONS`. */
+export const LOOKUP_LABELS = {
+  nodeSearch: "노드 검색",
+  node: "노드 설명",
+  readiness: "준비 점검",
+  modelFiles: "모델 파일 목록",
+  modelFamily: "모델 계열 안내",
+  serverRuns: "서버의 실행 기록",
+  importRun: "서버의 실행에서 가져오기",
+} as const;

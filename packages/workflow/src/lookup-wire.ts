@@ -24,7 +24,8 @@ export const LOOKUP_OPERATIONS = {
 
 /**
  * The read-only routes a view calls (GET, the signed-in owner only). A bad query answers 400 and an unknown project
- * or workflow 404, both with `{ error: { code, message } }`.
+ * or workflow 404, both with the body every `/api/cs` route answers (`{ error, code }`). A place that cannot be chosen
+ * or read is an answer (200), not a refusal.
  */
 export const LOOKUP_ROUTES = {
   /** `?project=<id>&workflow=<id>` → {@link CandidatesAnswer}. */

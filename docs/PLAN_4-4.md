@@ -104,7 +104,7 @@ type ReadinessAnswer =
 
 **기준은 `packages/workflow/src/lookup-wire.ts`다**(지휘 세션이 먼저 써 둔 계약: 연산 이름 `LOOKUP_OPERATIONS`, 라우트 `LOOKUP_ROUTES`, 한도 `LOOKUP_LIMITS`, 답의 타입). 위 코드 블록과 그 파일이 다르면 그 파일을 따른다(예: `ServerRunsAnswer`의 `supported: false`에는 `message`가 있고, 계열 항목에는 `family_name`이 있다).
 
-잘못된 질의는 400과 `{ error: { code, message } }`(다른 라우트의 틀을 따른다), 모르는 프로젝트·워크플로는 404다.
+잘못된 질의는 400, 모르는 프로젝트·워크플로는 404이고, 본문은 다른 `/api/cs` 라우트와 같은 `{ error, code }`다. 자리를 고를 수 없거나 읽지 못한 것은 거절이 아니라 답(200)이다.
 
 ### 화면 (`@cs/ui-workflow`, `@cs/ui-generation`)
 

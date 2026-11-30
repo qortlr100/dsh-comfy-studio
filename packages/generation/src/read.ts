@@ -61,6 +61,7 @@ const reportSchema = zod.object({
   target: zod.object({ provider: zod.string(), target: zod.string() }).optional(),
   values: zod.record(zod.string(), fieldValue).optional(),
   runs: zod.array(runSchema).optional(),
+  warnings: zod.array(zod.string()).optional(),
 });
 
 /**
@@ -233,6 +234,9 @@ export function getReport(
     runs: (report.success ? (report.data.runs ?? []) : []).map((run) =>
       readRun(run, state, assets),
     ),
+    ...(report.success && report.data.warnings !== undefined && report.data.warnings.length > 0
+      ? { warnings: report.data.warnings }
+      : {}),
     ...(record.error === undefined ? {} : { error: record.error }),
   };
 }

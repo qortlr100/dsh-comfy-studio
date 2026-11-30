@@ -33,6 +33,7 @@ import {
   type ObjectInfo,
   type WorkflowParam,
 } from "@cs/comfy/workflow";
+import type { FamilyResolver } from "@cs/comfy/model-families";
 import { ProjectError } from "@cs/project";
 import { WORKFLOW_LIMITS } from "./types.ts";
 
@@ -271,6 +272,17 @@ export function trimField(field: WorkflowParam): WorkflowParam {
 }
 
 /**
+ * @param field - a field, trimmed.
+ * @returns whether `workflow.update` takes the field as it is: it parses and its default is not over the limit.
+ */
+export function storableField(field: WorkflowParam): boolean {
+  return (
+    fitsSchema(field) &&
+    !(typeof field.default === "string" && field.default.length > WORKFLOW_LIMITS.fieldDefaultChars)
+  );
+}
+
+/**
  * @param graph - a graph.
  * @param objectInfo - a server's node catalog, when one answered.
  * @returns the default fields of a new workflow, trimmed, at most `WORKFLOW_LIMITS.fields`; a field that cannot be
@@ -467,6 +479,8 @@ export interface PatchOutcome {
  * @param template - the graph to patch; it is not changed.
  * @param ops - the patch.
  * @param objectInfo - a server's node catalog, when one answered; without it only the structure is checked.
+ * @param familyOf - the family rules of the model files of both graphs; with it the problems also hold the family
+ *   warnings the patch newly makes (warnings only: they never stop a patch).
  * @returns the patched graph and the problems the patch made.
  * @throws ProjectError `invalid_params` as `op <n>: <reason>` (n counts from 1) when an operation does not apply.
  */
@@ -474,6 +488,7 @@ export function applyPatch(
   template: ApiGraph,
   ops: GraphPatch,
   objectInfo?: ObjectInfo,
+  familyOf?: FamilyResolver,
 ): PatchOutcome {
   requireOwnNodes(template, ops);
   let result: GraphPatchResult;
@@ -493,7 +508,10 @@ export function applyPatch(
   if (Object.keys(result.graph).length === 0) {
     throw new ProjectError("invalid_params", "The patch leaves no node in the graph.");
   }
-  const problems = newProblems(template, result.graph, objectInfo, { strictNodes: result.added });
+  const problems = newProblems(template, result.graph, objectInfo, {
+    strictNodes: result.added,
+    ...(familyOf === undefined ? {} : { familyOf }),
+  });
   return { result, problems };
 }
 

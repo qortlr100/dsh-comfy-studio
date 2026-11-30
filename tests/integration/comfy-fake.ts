@@ -31,6 +31,20 @@ export const FAKE_MODELS: Readonly<Record<string, readonly string[]>> = {
   loras: ["style/cs-test-a.safetensors", "cs-test-b.safetensors"],
   checkpoints: ["cs-test-base.safetensors"],
 };
+/**
+ * The safetensors metadata `/view_metadata/<folder>?filename=` answers, by folder and file (made-up values). Any other
+ * file answers 404, as ComfyUI does for a file without metadata.
+ */
+export const FAKE_METADATA: Readonly<
+  Record<string, Readonly<Record<string, Record<string, string>>>>
+> = {
+  loras: {
+    "cs-test-b.safetensors": {
+      ss_base_model_version: "sdxl_base_v1-0",
+      ss_tag_frequency: '{"set":{"cstestword":2}}',
+    },
+  },
+};
 
 /** How the fake's runs behave. Every field has a default; change them with `FakeComfy.script`. */
 export interface FakeScript {
@@ -501,6 +515,17 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
     const files = folder === undefined ? undefined : FAKE_MODELS[folder];
     if (files !== undefined) {
       send(200, files);
+      return;
+    }
+    const metaFolder = /^\/view_metadata\/([a-z_]+)$/.exec(path)?.[1];
+    if (metaFolder !== undefined && method === "GET") {
+      const byFile = Object.hasOwn(FAKE_METADATA, metaFolder)
+        ? FAKE_METADATA[metaFolder]
+        : undefined;
+      const file = url.searchParams.get("filename") ?? "";
+      const meta = byFile !== undefined && Object.hasOwn(byFile, file) ? byFile[file] : undefined;
+      if (meta === undefined) send(404, { error: "no metadata" });
+      else send(200, meta);
       return;
     }
 

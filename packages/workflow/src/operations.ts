@@ -9,6 +9,7 @@
  */
 import type { ApiGraph, ObjectInfo, WorkflowParam } from "@cs/comfy/workflow";
 import { hasErrors } from "@cs/comfy/graph-patch";
+import type { FamilyResolver } from "@cs/comfy/model-families";
 import { OperationFailure, ProjectError } from "@cs/project";
 import type { OperationSpec } from "@cs/project";
 import type {
@@ -63,11 +64,20 @@ export interface OperationDeps {
   stateOf(project: ProjectId): ProjectState;
   /** The node catalog of the place a workflow would run, or undefined when there is none or it did not answer in time. */
   objectInfo(target: WorkflowTarget | null, signal?: AbortSignal): Promise<ObjectInfo | undefined>;
+  /**
+   * The family rules of the model files the graphs load, told with the metadata of the place when it gives it (null:
+   * the only place, if there is one) and else by file name. Never rejects; gives up on metadata after a few seconds.
+   */
+  familyOf(
+    graphs: readonly ApiGraph[],
+    target: WorkflowTarget | null,
+    signal?: AbortSignal,
+  ): Promise<FamilyResolver>;
 }
 
-const recordId = zod.string().transform((value) => brandString<RecordId>(value));
+export const recordId = zod.string().transform((value) => brandString<RecordId>(value));
 const projectId = zod.string().transform((value) => brandString<ProjectId>(value));
-const targetSchema = zod.object({
+export const targetSchema = zod.object({
   provider: zod.string().min(1).max(200),
   target: zod.string().min(1).max(200),
 });
@@ -106,7 +116,7 @@ const checkParams = zod.object({
  * @returns the parsed params.
  * @throws ProjectError `invalid_params` when they do not parse; the message names the first problem.
  */
-function parseParams<T>(schema: zod.ZodType<T>, params: Record<string, unknown>): T {
+export function parseParams<T>(schema: zod.ZodType<T>, params: Record<string, unknown>): T {
   const parsed = schema.safeParse(params);
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0];
@@ -118,7 +128,7 @@ function parseParams<T>(schema: zod.ZodType<T>, params: Record<string, unknown>)
  * @param state - the project state.
  * @returns the workflow slice, empty while it is absent.
  */
-function sliceOf(state: ProjectState): WorkflowSlice {
+export function sliceOf(state: ProjectState): WorkflowSlice {
   return state.components.workflow ?? emptySlice();
 }
 
@@ -128,7 +138,7 @@ function sliceOf(state: ProjectState): WorkflowSlice {
  * @returns the workflow.
  * @throws ProjectError `invalid_params` when there is no such workflow.
  */
-function requireItem(slice: WorkflowSlice, id: RecordId): WorkflowItem {
+export function requireItem(slice: WorkflowSlice, id: RecordId): WorkflowItem {
   const item = Object.hasOwn(slice.items, id) ? slice.items[id] : undefined;
   if (item === undefined) {
     throw new ProjectError("invalid_params", `Unknown workflow '${String(id)}'.`);
@@ -205,7 +215,7 @@ function quotedName(record: ProjectRecord, fallback: string): string {
 }
 
 /** The fields every operation of the component shares. */
-const BASE = {
+export const BASE = {
   component: WORKFLOW_COMPONENT,
   version: "1",
   resource: "none",
@@ -213,14 +223,14 @@ const BASE = {
 } as const;
 
 /** The `workflow` param that names a workflow. */
-const WORKFLOW_PARAM = {
+export const WORKFLOW_PARAM = {
   type: "string",
   required: true,
   description: "The workflow's ID, from the project summary (`workflows`) or cs_workflow_list.",
 } as const;
 
 /** The shape of a catalog `graph` entry's key. */
-const TARGET_SPEC = {
+export const TARGET_SPEC = {
   type: "object",
   properties: {
     provider: { type: "string", required: true, description: "The catalog entry's provider." },
@@ -379,7 +389,7 @@ export function workflowOperations(deps: OperationDeps): OperationSpec[] {
       "edited in place and the original stays as it is. To change one, read it with cs_workflow_graph, test the " +
       "patch with cs_workflow_check_patch, then save it here. " +
       PATCH_SHAPES +
-      " At most 100 ops. A patch that makes a broken graph is refused.",
+      " At most 100 ops. A patch that makes a broken graph is refused; family warnings do not stop it.",
     params: {
       workflow: WORKFLOW_PARAM,
       ops: OPS_SPEC,
@@ -410,9 +420,16 @@ export function workflowOperations(deps: OperationDeps): OperationSpec[] {
     async execute(context) {
       const params = parseParams(variantParams, context.params);
       const item = requireItem(sliceOf(context.state), params.workflow);
-      const info = await deps.objectInfo(item.target, context.signal);
+      const template = graphOf(item, deps);
+      const ops = parsePatch(params.ops);
+      // The family warnings need the files of the patched graph too; the patch applied in the precondition.
+      const draft = applyPatch(template, ops).result.graph;
+      const [info, familyOf] = await Promise.all([
+        deps.objectInfo(item.target, context.signal),
+        deps.familyOf([template, draft], item.target, context.signal),
+      ]);
       context.signal.throwIfAborted();
-      const { result, problems } = applyPatch(graphOf(item, deps), parsePatch(params.ops), info);
+      const { result, problems } = applyPatch(template, ops, info, familyOf);
       if (hasErrors(problems)) {
         throw new OperationFailure("invalid_graph", joined(problemLines(problems)));
       }
@@ -613,7 +630,8 @@ export function workflowOperations(deps: OperationDeps): OperationSpec[] {
       "Try a graph patch on a workflow without saving anything. It answers whether the patch applies, the problems " +
       "the patch would newly make, the nodes it adds and removes, and the changed nodes as text. " +
       PATCH_SHAPES +
-      " Optional `target` names the place whose node catalog checks classes and links.",
+      " Optional `target` names the place whose node catalog checks classes and links. Values that do not suit the " +
+      "base model's family come back as warnings, never as errors.",
     params: {
       workflow: WORKFLOW_PARAM,
       ops: OPS_SPEC,
@@ -631,10 +649,22 @@ export function workflowOperations(deps: OperationDeps): OperationSpec[] {
     async execute(context: OperationContext) {
       const params = parseParams(checkParams, context.params);
       const item = requireItem(sliceOf(context.state), params.workflow);
-      const info = await deps.objectInfo(params.target ?? item.target, context.signal);
+      const template = graphOf(item, deps);
+      const target = params.target ?? item.target;
+      // The family warnings need the files of the patched graph too; a patch that does not apply is the report's.
+      const graphs = [template];
+      try {
+        graphs.push(applyPatch(template, parsePatch(params.ops)).result.graph);
+      } catch (error) {
+        if (!(error instanceof ProjectError)) throw error;
+      }
+      const [info, familyOf] = await Promise.all([
+        deps.objectInfo(target, context.signal),
+        deps.familyOf(graphs, target, context.signal),
+      ]);
       return {
         outputs: [],
-        report: { ...patchReport(item.id, graphOf(item, deps), params.ops, info) },
+        report: { ...patchReport(item.id, template, params.ops, info, familyOf) },
       };
     },
   };
