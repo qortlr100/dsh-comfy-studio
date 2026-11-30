@@ -26,7 +26,7 @@ pnpm dsh:start
 - 새 프로젝트의 폴더는 `<사용자 홈>/comfy-studio-projects/`에 생긴다. 다른 곳에 두려면 `CS_PROJECTS_FOLDER=<절대 경로>`를 앞에 붙인다.
 - ComfyUI 서버는 설정 화면의 "ComfyUI 서버" 절에서 등록한다. 키는 dsh의 자격 증명 저장소에만 남는다.
 - 웹 검색(`CS_SEARXNG_URL`), Blender 렌더(`CS_BLENDER_URL`), 받아쓰기, S3 호환 스토리지는 해당 서버를 준 때만 켜진다.
-- 다른 기기에서 접속하는 구성은 `docs/ARCHITECTURE.md` "접속과 배포"에 있다.
+- 다른 기기에서 접속하는 구성은 `docs/ARCHITECTURE.md` "접속과 배포"에 있다. 서비스로 돌릴 때는 `pnpm dsh:serve`(빌드 없이 띄운다)나 컨테이너 이미지(`Dockerfile`)를 쓴다.
 
 ## 구조
 
