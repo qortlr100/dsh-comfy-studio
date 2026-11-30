@@ -4,7 +4,7 @@
 
 ## 지금 상태
 
-개발 중이다. 프로젝트와 기록, 에셋·워크플로·캐릭터·문서·프리셋, 화면(갤러리, 워크플로와 생성, 채팅 안의 카드, 설정), ComfyUI 서버 등록까지 있다. **등록한 ComfyUI 서버에서 실제로 생성을 돌리는 부분(생성 프로바이더)은 아직 없다.** 남은 단계는 `docs/ROADMAP.md` 맨 위에 있다.
+개발 중이다. 프로젝트와 기록, 에셋·워크플로·캐릭터·문서·프리셋, 화면(갤러리, 워크플로와 생성, 채팅 안의 카드, 설정), ComfyUI 서버 등록, 그리고 등록한 local ComfyUI 서버에서 워크플로를 실행해 결과를 갤러리로 받는 것까지 된다. Comfy Cloud와 Modal은 아직 실행 자리가 되지 않는다. 남은 단계는 `docs/ROADMAP.md` 맨 위에 있다.
 
 ## 필요한 것
 
@@ -44,7 +44,7 @@ pnpm dsh:start
 | 기능 컴포넌트 | `asset`, `workflow`, `generation`, `character`, `document`, `preset`, `schedule`, `media`, `blender` | 능력 하나씩: 상태 조각, 리듀서, 연산(= 에이전트 도구) |
 | 에이전트 보조 | `procedures`, `chat-references`, `web-search` | 도구를 쓰는 순서를 적은 스킬, 채팅의 언급과 첨부 풀기, 웹 검색 백엔드 |
 | 밖으로 꺼내기 | `export`, `storage` | 내보내기와 백업 ZIP, S3 호환 버킷으로의 복제 |
-| Comfy 연결 | `comfy`, `comfy-servers` | ComfyUI 연동 라이브러리(그래프, 그래프 패치, 프로토콜, 모델 계열), 서버 등록과 자격 증명 |
+| Comfy 연결 | `comfy`, `comfy-servers`, `comfy-provider` | ComfyUI 연동 라이브러리(그래프, 그래프 패치, 프로토콜, 모델 계열), 서버 등록과 자격 증명, 생성 프로바이더(제출·진행·출력 수집·취소) |
 | 화면 | `ui-shell`, `ui-kit`, `ui-gallery`, `ui-workflow`, `ui-generation`, `ui-chat-cards`, `ui-character`, `ui-document`, `ui-preset`, `ui-history`, `ui-manage`, `ui-settings` | 기본 dsh 화면을 교체하는 셸, 자체 부품, 프로젝트 틀에 꽂히는 화면들 |
 | 그 밖 | `bundle`, `ffmpeg`, `ui-kit-showcase` | 플러그인 행과 에이전트 프리셋, ffmpeg 실행 서비스, 부품 견본(번들 밖) |
 

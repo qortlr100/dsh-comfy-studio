@@ -4,12 +4,13 @@
 import type { WireState } from "@cs/api/wire";
 import { folderPath, kindOfMime } from "@cs/asset/types";
 import type { AssetFolder, AssetSlice } from "@cs/asset/types";
-import type { ProjectRecord } from "@cs/project/types";
+import type { ProjectRecord, RecordProgress } from "@cs/project/types";
 import type { TreeNode } from "@cs/ui-kit";
 import type {
   GalleryFilter,
   GalleryItem,
   PendingGroup,
+  ProgressLine,
   ReviewCounts,
   RunningRecord,
 } from "./contract.ts";
@@ -311,6 +312,29 @@ export function runningRecords(state: WireState | null): RunningRecord[] {
     });
   }
   return running.toSorted((a, b) => compareText(a.createdAt, b.createdAt));
+}
+
+/**
+ * @param progress - what a running record last reported; undefined when it has reported none.
+ * @returns what to draw of it; null when there is nothing to show beyond the status (no label, no step, and no run
+ *   number of a batch of several).
+ */
+export function progressLineOf(progress: RecordProgress | undefined): ProgressLine | null {
+  if (progress === undefined) return null;
+  const step =
+    progress.step === null
+      ? null
+      : {
+          value: progress.step.value,
+          max: progress.step.max,
+          fraction:
+            progress.step.max > 0
+              ? Math.min(1, Math.max(0, progress.step.value / progress.step.max))
+              : null,
+        };
+  const part = progress.part !== null && progress.part.count > 1 ? progress.part : null;
+  if (progress.label === null && step === null && part === null) return null;
+  return { label: progress.label, step, part: part === null ? null : { ...part } };
 }
 
 /**

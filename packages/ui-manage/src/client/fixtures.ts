@@ -35,6 +35,7 @@ export function stateWith(slices: { gen?: boolean; blender?: boolean } = {}): Wi
         ? {}
         : { blender: { settings: { agent_run: slices.blender } } }),
     },
+    progress: {},
     assets: [],
   };
 }

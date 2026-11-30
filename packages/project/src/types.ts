@@ -355,6 +355,29 @@ export interface OperationContext {
     source: Uint8Array | { path: string },
     meta: { mime: string; name: string; durationSec?: number; width?: number; height?: number },
   ): AssetId;
+  /**
+   * Report how far the running record has got. The value lives in memory only: it is written to no file, and views
+   * read it through `csProject.progressOf` and the `progress` event. Does nothing for a read-only operation
+   * (`record` is null) and once the record has ended; never throws.
+   * @param progress - the record's progress now; it replaces the value reported before.
+   */
+  progress(progress: RecordProgress): void;
+}
+
+/**
+ * How far a running record has got, as its operation last reported it ({@link OperationContext.progress}). It lives in
+ * memory only and ends with the record.
+ */
+export interface RecordProgress {
+  /** The short name of what runs now (for a generation, the node's title or class); null when unknown. */
+  label: string | null;
+  /** The step within the current part; null when the operation does not say. */
+  step: { value: number; max: number } | null;
+  /**
+   * Which part of the call runs now, counted from 1 (for a generation, which run of the batch); null when the
+   * operation does not say.
+   */
+  part: { index: number; count: number } | null;
 }
 
 /**
@@ -625,7 +648,13 @@ export type ProjectEvent =
   | { kind: "record"; record: ProjectRecord }
   | { kind: "update"; record: ProjectRecord }
   /** The current position or the last step changed (an append, undo, redo, or a move to a step). */
-  | ({ kind: "line" } & ProjectLine);
+  | ({ kind: "line" } & ProjectLine)
+  /**
+   * A running record's operation reported its progress ({@link OperationContext.progress}). At most one per record
+   * every `PROGRESS_INTERVAL_MS` (200 ms), the last value always delivered, late if need be; none follows the `update`
+   * event that ends the record. Written to no file.
+   */
+  | { kind: "progress"; record: RecordId; progress: RecordProgress };
 
 /**
  * The asset store as Project sees it: Project checks that input assets exist, imports the files operations produce,
