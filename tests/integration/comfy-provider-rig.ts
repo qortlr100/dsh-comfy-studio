@@ -218,7 +218,7 @@ export interface WireState {
   components: {
     proj: { records: WireRecord[]; proposals: Record<string, { id: string; status: string }> };
     asset: { items: Record<string, { origin: string; review: string }> };
-    workflow: { items: Record<string, { id: string; graph: string }> };
+    workflow: { items: Record<string, { id: string; graph: string; name: string }> };
     gen: { settings: { agent_run: boolean } };
   };
   /** The facts of every asset the state mentions; the media type lives here, not on the library item. */

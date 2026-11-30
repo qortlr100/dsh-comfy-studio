@@ -9,6 +9,8 @@ import {
   parseHistoryList,
   parseInputImageRef,
   parseModelMetadata,
+  parseSavedWorkflowList,
+  isSavedWorkflowPath,
   parseWsMessage,
 } from "./protocol.ts";
 
@@ -364,5 +366,60 @@ describe("parseModelMetadata", () => {
     const { triggerWords } = parseModelMetadata({ ss_tag_frequency: JSON.stringify({ d: tags }) });
     expect(triggerWords).toHaveLength(30);
     expect(triggerWords[0]).toBe("t0");
+  });
+});
+
+describe("isSavedWorkflowPath", () => {
+  it("accepts plain relative .json paths", () => {
+    expect(isSavedWorkflowPath("a.json")).toBe(true);
+    expect(isSavedWorkflowPath("video/first one.JSON")).toBe(true);
+  });
+  it("refuses paths that leave the library or are malformed", () => {
+    for (const bad of [
+      "",
+      "a.txt",
+      "/a.json",
+      "../a.json",
+      "a/../b.json",
+      "a/./b.json",
+      "a//b.json",
+      "a\\b.json",
+      "a\u0000.json",
+      "a\n.json",
+      "a\u007f.json",
+      `${"x".repeat(496)}.json`,
+    ])
+      expect(isSavedWorkflowPath(bad)).toBe(false);
+  });
+});
+
+describe("parseSavedWorkflowList", () => {
+  it("keeps json files, reads seconds and milliseconds, and sorts latest first", () => {
+    const list = parseSavedWorkflowList([
+      { path: "old.json", size: 5, modified: 1_700_000_000.5, created: 1 },
+      { path: "new.json", size: 7, modified: 1_800_000_000_000, created: 1 },
+      { path: "none.json" },
+      { path: "a/none.json", size: -1 },
+      { path: "readme.txt", modified: 1_900_000_000 },
+      { path: "../bad.json", modified: 1_900_000_000 },
+      { path: 5 },
+      null,
+    ]);
+    expect(list.map((w) => w.path)).toEqual(["new.json", "old.json", "a/none.json", "none.json"]);
+    expect(list[0]!.modifiedAt?.getTime()).toBe(1_800_000_000_000);
+    expect(list[1]!.modifiedAt?.getTime()).toBe(1_700_000_000_500);
+    expect(list[1]!.bytes).toBe(5);
+    expect(list[2]!.bytes).toBeUndefined();
+  });
+  it("answers an empty list for a body that is not an array", () => {
+    expect(parseSavedWorkflowList({ a: 1 })).toEqual([]);
+  });
+});
+
+describe("isSavedWorkflowPath and encoded separators", () => {
+  it("refuses a percent sign, which ComfyUI would decode a second time", () => {
+    expect(isSavedWorkflowPath("x%2F..%2F..%2Fcomfy.settings.json")).toBe(false);
+    expect(isSavedWorkflowPath("100%.json")).toBe(false);
+    expect(isSavedWorkflowPath("video/first.json")).toBe(true);
   });
 });

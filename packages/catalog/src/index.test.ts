@@ -186,8 +186,10 @@ describe("summary", () => {
     expect(defined(rich, "second item").abilities).toEqual([
       "listModelFiles",
       "listRuns",
+      "listSavedWorkflows",
       "modelFileMetadata",
       "nodeCatalog",
+      "readSavedWorkflow",
       "resume",
     ]);
   });

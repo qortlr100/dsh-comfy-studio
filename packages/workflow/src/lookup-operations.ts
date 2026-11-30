@@ -1,9 +1,11 @@
 /**
- * The lookup operations of the workflow component (stage 4-4): six reads of a place to run (node search, a node's
- * definition, a workflow's readiness, model files, model families, the server's runs) and `workflow.import_run`, which
- * makes a template from a run the server remembers. The host registers them only while the catalog holds a `graph`
- * entry. The reads write no record; their answers are cut to fixed sizes. The design is `docs/archive/PLAN_4-4.md`; the names,
- * the limits and the readiness answer are `lookup-wire.ts`.
+ * The lookup operations of the workflow component (stages 4-4 and 4-5): seven reads of a place to run (node search, a
+ * node's definition, a workflow's readiness, model files, model families, the server's runs, the workflows saved on
+ * it), `workflow.import_run`, which makes a template from a run the server remembers, and `workflow.import_saved`,
+ * which makes one from a saved workflow by converting its UI-format document. The host registers them only while the
+ * catalog holds a `graph` entry. The reads write no record; their answers are cut to fixed sizes. The design is
+ * `docs/archive/PLAN_4-4.md` and `docs/archive/PLAN_4-5.md`; the names, the limits and the readiness answer are
+ * `lookup-wire.ts`.
  *
  * A call names its place with `target`; without it the place is the workflow's default place (for a call about a
  * workflow), else the only place. Several places and none named is a refusal that points at `cs_gen_targets`.
@@ -13,6 +15,8 @@
 import { describeNodeClass, searchNodeClasses } from "@cs/comfy/node-catalog";
 import { familyContextLines } from "@cs/comfy/family-text";
 import { detectFamily, familyById, isFamilyModelFolder } from "@cs/comfy/model-families";
+import { isSavedWorkflowPath } from "@cs/comfy/protocol";
+import { UiWorkflowError, convertUiWorkflow, isUiWorkflow } from "@cs/comfy/ui-to-api";
 import { parseApiGraph, type ApiGraph, type ObjectInfo } from "@cs/comfy/workflow";
 import { OperationFailure, ProjectError } from "@cs/project";
 import type { OperationSpec } from "@cs/project";
@@ -30,11 +34,13 @@ import {
   LOOKUP_OPERATIONS,
   type LookupTarget,
   type ReadinessReport,
+  type SavedWorkflowItem,
   type ServerRunItem,
 } from "./lookup-wire.ts";
 import {
   LookupFailure,
   MODEL_FOLDERS,
+  savedWorkflowItems,
   serverRunItems,
   unsupportedText,
   type GraphEntry,
@@ -138,6 +144,23 @@ export interface ImportRunReport extends WorkflowMadeReport {
   run: string;
 }
 
+/** What `workflow.server_saved` answers. */
+export interface ServerSavedReport {
+  target: LookupTarget;
+  /** How many saved workflows matched the query; `workflows` holds the latest changed of them. */
+  total: number;
+  workflows: SavedWorkflowItem[];
+}
+
+/** What `workflow.import_saved` leaves in its report: a made workflow, the place it came from and the file. */
+export interface ImportSavedReport extends WorkflowMadeReport {
+  target: WorkflowTarget;
+  /** The saved workflow's path, as listed. */
+  path: string;
+  /** What the conversion left out or filled in, one sentence each; empty for a file that was a graph already. */
+  notes: string[];
+}
+
 /** The most characters of a node class's description in an answer. */
 const DESCRIPTION_CHARS = 500;
 /** The most choices of an input in an answer. */
@@ -146,6 +169,13 @@ const NODE_OPTIONS = 40;
 const QUERY_CHARS = 200;
 /** The longest class name a call may give. */
 const CLASS_CHARS = 200;
+/** The longest note or conversion refusal put into a report. */
+const NOTE_CHARS = 300;
+const CONVERT_ERROR_CHARS = 600;
+/** The longest saved workflow path a call may give. */
+const SAVED_PATH_MAX = 500;
+/** The name a saved workflow gets when its file name makes none. */
+const SAVED_FALLBACK_NAME = "Saved workflow";
 
 const searchParams = zod.object({
   query: zod.string().min(1).max(QUERY_CHARS),
@@ -174,8 +204,21 @@ const importParams = zod.object({
   description: zod.string().optional(),
 });
 
+const savedParams = zod.object({
+  target: targetSchema.nullish(),
+  query: zod.string().max(QUERY_CHARS).optional(),
+  limit: zod.number().int().min(1).max(LOOKUP_LIMITS.savedWorkflowsMax).optional(),
+});
+const importSavedParams = zod.object({
+  target: targetSchema.nullish(),
+  path: zod.string().min(1).max(SAVED_PATH_MAX),
+  name: zod.string().optional(),
+  description: zod.string().optional(),
+});
+
 /** The lookups a place may lack. */
-type LookupName = "nodeCatalog" | "listModelFiles" | "listRuns";
+type LookupName =
+  "nodeCatalog" | "listModelFiles" | "listRuns" | "listSavedWorkflows" | "readSavedWorkflow";
 
 /**
  * Choose the place of a call.
@@ -658,11 +701,216 @@ export function lookupOperations(deps: LookupOperationDeps): OperationSpec[] {
     },
   };
 
-  return [nodeSearch, node, readiness, modelFiles, modelFamily, serverRuns, importRun];
+  const serverSaved: OperationSpec = {
+    ...BASE,
+    name: LOOKUP_OPERATIONS.serverSaved,
+    label: LOOKUP_LABELS.serverSaved,
+    description:
+      "List the workflows the user saved in the ComfyUI frontend on a place to run (its own library, latest change " +
+      "first): path, when it changed, size. These are the editor's UI documents, not runs, and a workflow saved " +
+      "there may never have been run. Use it to find one the user means, then propose cs_workflow_import_saved. " +
+      READS_ONLY,
+    params: {
+      target: LOOKUP_TARGET,
+      query: { type: "string", description: "Text the path must contain (any case)." },
+      limit: {
+        type: "integer",
+        description: `How many workflows, 1 to ${String(LOOKUP_LIMITS.savedWorkflowsMax)}; default ${String(LOOKUP_LIMITS.savedWorkflows)}.`,
+      },
+    },
+    inputs: {},
+    outputs: [],
+    readOnly: true,
+    summarize: () => "listed saved server workflows",
+    precondition(request) {
+      const params = parseParams(savedParams, request.params);
+      placeOf(lookups, params.target, null, "listSavedWorkflows");
+      return Promise.resolve();
+    },
+    async execute(context) {
+      const params = parseParams(savedParams, context.params);
+      const place = placeOf(lookups, params.target, null, "listSavedWorkflows");
+      const all = savedWorkflowItems(await lookups.savedWorkflows(place.entry, context.signal));
+      const query = (params.query ?? "").trim().toLowerCase();
+      const matching =
+        query === "" ? all : all.filter((file) => file.path.toLowerCase().includes(query));
+      const report: ServerSavedReport = {
+        target: place.target,
+        total: matching.length,
+        workflows: matching.slice(0, params.limit ?? LOOKUP_LIMITS.savedWorkflows),
+      };
+      return { outputs: [], report: { ...report } };
+    },
+  };
+
+  /**
+   * Choose the place `workflow.import_saved` reads: one that reads saved workflows and has a node catalog (the
+   * conversion needs it).
+   */
+  const savedPlaceOf = (target: LookupTarget | null | undefined) => {
+    const place = placeOf(lookups, target, null, "readSavedWorkflow");
+    if (place.entry.nodeCatalog === undefined) {
+      throw new ProjectError("invalid_params", unsupportedText(place.target, "nodeCatalog"));
+    }
+    return place;
+  };
+
+  const importSaved: OperationSpec = {
+    ...BASE,
+    name: LOOKUP_OPERATIONS.importSaved,
+    label: LOOKUP_LABELS.importSaved,
+    description:
+      "Propose making a workflow from one the user saved in the ComfyUI frontend on a place to run (a path from " +
+      "cs_workflow_server_saved). Your call writes a proposal; the workflow is made only when the user accepts it. " +
+      "The saved document is converted for that place's nodes, so a document that uses nodes the place lacks is " +
+      "refused with the reason. The new workflow is a template with suggested fields and that place as its default.",
+    params: {
+      path: {
+        type: "string",
+        required: true,
+        description: "The saved workflow's path, from cs_workflow_server_saved.",
+      },
+      target: {
+        ...TARGET_SPEC,
+        description: "The place it is saved on; without it, the only place.",
+      },
+      name: {
+        type: "string",
+        description: "The workflow's name; the file name without folders and `.json` if absent.",
+      },
+      description: { type: "string", description: "What the workflow is for." },
+    },
+    inputs: {},
+    outputs: [],
+    agent: "propose",
+    summarize: (record: ProjectRecord) => {
+      const report = record.report;
+      const name = typeof report?.["name"] === "string" ? report["name"] : "";
+      const nodes = typeof report?.["nodes"] === "number" ? report["nodes"] : 0;
+      const fields = Array.isArray(report?.["fields"]) ? report["fields"].length : 0;
+      return `imported workflow "${name}" from a saved server workflow (${String(nodes)} nodes, ${String(fields)} fields)`;
+    },
+    precondition(request) {
+      const params = parseParams(importSavedParams, request.params);
+      // Refused here, so that a proposal with a path no listing gives is not kept to fail when it is accepted.
+      if (!isSavedWorkflowPath(params.path)) {
+        throw new ProjectError(
+          "invalid_params",
+          "`path` is not a path of the server's saved workflows: take one from cs_workflow_server_saved.",
+        );
+      }
+      if (params.name !== undefined) checkName(params.name);
+      checkDescription(params.description);
+      savedPlaceOf(params.target);
+      return Promise.resolve();
+    },
+    // The proposal names the place it was made for, so that accepting it later reads the same server.
+    proposed(params) {
+      const parsed = parseParams(importSavedParams, params);
+      const place = savedPlaceOf(parsed.target);
+      return { ...params, target: place.target };
+    },
+    async execute(context) {
+      const params = parseParams(importSavedParams, context.params);
+      let place: { entry: GraphEntry; target: LookupTarget };
+      try {
+        place = savedPlaceOf(params.target);
+      } catch (error) {
+        if (!(error instanceof ProjectError)) throw error;
+        throw new OperationFailure("no_place", error.message);
+      }
+      let document: unknown;
+      try {
+        document = await lookups.savedWorkflow(place.entry, params.path, context.signal);
+      } catch (error) {
+        if (!(error instanceof LookupFailure)) throw error;
+        throw new OperationFailure("lookup_failed", error.message);
+      }
+      if (document === null || document === undefined) {
+        throw new OperationFailure(
+          "saved_not_found",
+          `The saved workflow ${inline(params.path, 120)} is no longer on the server.`,
+        );
+      }
+      let info: ObjectInfo;
+      let raw: unknown = document;
+      let notes: string[] = [];
+      try {
+        info = await lookups.nodeCatalog(place.entry, context.signal);
+      } catch (error) {
+        if (!(error instanceof LookupFailure)) throw error;
+        throw new OperationFailure("lookup_failed", error.message);
+      }
+      if (isUiWorkflow(document)) {
+        try {
+          const converted = convertUiWorkflow(document, info);
+          raw = converted.graph;
+          notes = converted.notes.map((note) => inline(note, NOTE_CHARS));
+        } catch (error) {
+          if (!(error instanceof UiWorkflowError)) throw error;
+          throw new OperationFailure("cannot_convert", inline(error.message, CONVERT_ERROR_CHARS));
+        }
+      }
+      const graph = importedGraph(raw);
+      const bytes = canonicalGraph(graph);
+      if (bytes.length > WORKFLOW_LIMITS.fileBytes) {
+        throw new OperationFailure(
+          "invalid_graph",
+          "The saved workflow's graph is too large to keep as a workflow.",
+        );
+      }
+      const name =
+        params.name === undefined ? defaultSavedName(params.path) : checkName(params.name);
+      // A stop during the waits ends the call; it must not go on and make a workflow.
+      context.signal.throwIfAborted();
+      const blob = context.importAsset(bytes, {
+        mime: "application/json",
+        name: `${name}.workflow.json`,
+      });
+      const report: ImportSavedReport = {
+        graph: blob,
+        fields: suggestedFields(graph, info),
+        nodes: Object.keys(graph).length,
+        name,
+        description: checkDescription(params.description),
+        target: place.target,
+        path: inline(params.path),
+        notes,
+      };
+      return { outputs: [], report: { ...report } };
+    },
+  };
+
+  return [
+    nodeSearch,
+    node,
+    readiness,
+    modelFiles,
+    modelFamily,
+    serverRuns,
+    importRun,
+    serverSaved,
+    importSaved,
+  ];
 }
 
 /**
- * @param graph - the graph of a server's run.
+ * @param path - a saved workflow's path.
+ * @returns the file name without folders and without the `.json` suffix, as a workflow name; a fixed name when
+ *   nothing usable is left.
+ */
+function defaultSavedName(path: string): string {
+  const file = inline(path.split("/").at(-1) ?? "", 200).replace(/\.json$/i, "");
+  try {
+    return checkName(file);
+  } catch (error) {
+    if (!(error instanceof ProjectError)) throw error;
+    return SAVED_FALLBACK_NAME;
+  }
+}
+
+/**
+ * @param graph - the graph of a server's run or a saved workflow.
  * @returns the graph, checked to be an API-format graph.
  * @throws OperationFailure `invalid_graph` when it is not one.
  */
@@ -673,7 +921,7 @@ function importedGraph(graph: unknown): ApiGraph {
   } catch (error) {
     throw new OperationFailure(
       "invalid_graph",
-      `The run's graph cannot be kept as a workflow: ${inline(error instanceof Error ? error.message : String(error))}`,
+      `The graph cannot be kept as a workflow: ${inline(error instanceof Error ? error.message : String(error))}`,
     );
   }
 }

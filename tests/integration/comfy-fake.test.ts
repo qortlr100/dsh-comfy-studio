@@ -10,7 +10,15 @@ import {
   type HistoryResult,
 } from "../../packages/comfy/src/protocol.ts";
 import type { ApiGraph } from "../../packages/comfy/src/workflow.ts";
-import { startFakeComfy, type FakeComfy, type FakeComfyOptions } from "./comfy-fake.ts";
+import { convertUiWorkflow, UiWorkflowError } from "../../packages/comfy/src/ui-to-api.ts";
+import {
+  FAKE_SAVED_BROKEN,
+  FAKE_SAVED_SUBGRAPH,
+  objectInfoCatalog,
+  startFakeComfy,
+  type FakeComfy,
+  type FakeComfyOptions,
+} from "./comfy-fake.ts";
 
 const GRAPH: ApiGraph = {
   "1": { class_type: "EmptyImage", inputs: { width: 8, height: 8, batch_size: 1, color: 0 } },
@@ -266,6 +274,41 @@ describe("the rest of the API", () => {
     const runs = await client.listHistory!(10);
     expect(runs.map((r) => r.promptId)).toEqual([second, first]);
     expect(runs[0]).toMatchObject({ status: "succeeded", graph: GRAPH });
+  });
+
+  it("lists and serves its workflow library as ComfyUI does", async () => {
+    const { fake, client } = await start();
+    const listed = await client.listSavedWorkflows!();
+    expect(listed.map((w) => w.path).toSorted()).toEqual([FAKE_SAVED_BROKEN, FAKE_SAVED_SUBGRAPH]);
+    expect(listed[0]?.modifiedAt).toBeInstanceOf(Date);
+    expect(listed[0]?.bytes).toBeGreaterThan(0);
+    expect(await client.readSavedWorkflow!(FAKE_SAVED_SUBGRAPH)).toEqual(
+      fake.savedWorkflows.get(FAKE_SAVED_SUBGRAPH),
+    );
+    expect(await client.readSavedWorkflow!("nothing/here.json")).toBeNull();
+    fake.savedWorkflows.set("new one.json", { nodes: [], links: [] });
+    expect((await client.listSavedWorkflows!()).map((w) => w.path)).toContain("new one.json");
+    expect(await client.readSavedWorkflow!("new one.json")).toEqual({ nodes: [], links: [] });
+  });
+
+  it("holds a saved subgraph workflow that converts and a broken one that does not", async () => {
+    const { fake, client } = await start({ stepDelayMs: 1 });
+    const info = objectInfoCatalog([]);
+    const { graph } = convertUiWorkflow(fake.savedWorkflows.get(FAKE_SAVED_SUBGRAPH), info);
+    const classes = Object.values(graph).map((node) => node.class_type);
+    expect(classes.toSorted()).toEqual(["EmptyImage", "SaveImage"]);
+    // The subgraph's input reaches the inner node's widget.
+    expect(Object.values(graph).find((n) => n.class_type === "EmptyImage")?.inputs.width).toBe(96);
+    // What the fake would accept as a prompt: it runs and ends in its output node.
+    const id = await client.queuePrompt(graph, "c");
+    expect((await settle(client, id)).state).toBe("succeeded");
+    expect.assertions(5);
+    try {
+      convertUiWorkflow(fake.savedWorkflows.get(FAKE_SAVED_BROKEN), info);
+    } catch (error) {
+      expect(error).toBeInstanceOf(UiWorkflowError);
+      expect(error).toMatchObject({ code: "unknown_nodes" });
+    }
   });
 
   it("refuses the socket when the script says so", async () => {

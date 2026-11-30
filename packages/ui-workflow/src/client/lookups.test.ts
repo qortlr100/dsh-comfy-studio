@@ -10,15 +10,24 @@ import {
   candidateGroups,
   classesLine,
   createLatest,
+  defaultSavedName,
+  filterSaved,
   freeCount,
   hasRun,
+  hasSaved,
   importNameError,
   importRunParams,
+  importSavedParams,
+  notesOf,
   parseCandidates,
   parseReadiness,
   parseServerRuns,
+  parseServerSaved,
   readinessView,
   runRows,
+  savedFolder,
+  savedName,
+  savedSize,
   valueText,
 } from "./lookups.ts";
 
@@ -229,6 +238,89 @@ describe("the server's runs", () => {
     });
     expect(importNameError("")).toBeNull();
     expect(importNameError("x".repeat(101))).not.toBeNull();
+  });
+});
+
+describe("the workflows a server has saved", () => {
+  const target = { provider: "comfy", target: "one" };
+
+  it("reads the answer and leaves out what is not an item", () => {
+    expect(parseServerSaved({ supported: false, target: null, message: "none" })).toEqual({
+      supported: false,
+      target: null,
+      message: "none",
+    });
+    expect(parseServerSaved({ supported: true, ok: false, target, message: "down" })).toEqual({
+      supported: true,
+      ok: false,
+      target,
+      message: "down",
+    });
+    expect(
+      parseServerSaved({
+        supported: true,
+        ok: true,
+        target,
+        total: 5,
+        workflows: [
+          { path: "a/b.json", modified_at: "2026-01-01T00:00:00Z", bytes: 12 },
+          3,
+          { path: "" },
+        ],
+      }),
+    ).toEqual({
+      supported: true,
+      ok: true,
+      target,
+      total: 5,
+      workflows: [{ path: "a/b.json", modified_at: "2026-01-01T00:00:00Z", bytes: 12 }],
+    });
+    expect(parseServerSaved({ supported: true, ok: true, target, workflows: "x" })).toBeNull();
+    expect(parseServerSaved("x")).toBeNull();
+  });
+
+  it("names a path and its folder", () => {
+    expect(savedName("fox/portraits/Fox Base.json")).toBe("Fox Base");
+    expect(savedName("plain.JSON")).toBe("plain");
+    expect(savedName("noext")).toBe("noext");
+    expect(savedFolder("fox/portraits/Fox Base.json")).toBe("fox/portraits");
+    expect(savedFolder("plain.json")).toBe("");
+  });
+
+  it("filters by a case-insensitive part of the path", () => {
+    const items = [
+      { path: "Fox/Base.json", modified_at: null, bytes: null },
+      { path: "cat.json", modified_at: null, bytes: null },
+    ];
+    expect(filterSaved(items, "  ")).toBe(items);
+    expect(filterSaved(items, "fox/b").map((item) => item.path)).toEqual(["Fox/Base.json"]);
+    expect(filterSaved(items, "zzz")).toEqual([]);
+    expect(hasSaved(items, "cat.json")).toBe(true);
+    expect(hasSaved(items, null)).toBe(false);
+  });
+
+  it("writes a size for people", () => {
+    expect(savedSize(null)).toBe("");
+    expect(savedSize(512)).toBe("512 B");
+    expect(savedSize(12595)).toBe("12.3 KB");
+    expect(savedSize(5 * 1024 * 1024)).toBe("5.0 MB");
+  });
+
+  it("starts the template name from the file name, cut to the limit", () => {
+    expect(defaultSavedName("a/Fox Base.json")).toBe("Fox Base");
+    expect(Array.from(defaultSavedName(`${"가".repeat(300)}.json`))).toHaveLength(100);
+  });
+
+  it("builds the params and reads the notes", () => {
+    expect(importSavedParams(null, "a.json", " ")).toEqual({ path: "a.json" });
+    expect(importSavedParams(target, "a.json", " Fox ")).toEqual({
+      target,
+      path: "a.json",
+      name: "Fox",
+    });
+    expect(notesOf({ notes: ["a", " ", "b"] })).toEqual(["a", "b"]);
+    expect(notesOf({ notes: 3 })).toEqual([]);
+    expect(notesOf(undefined)).toEqual([]);
   });
 });
 

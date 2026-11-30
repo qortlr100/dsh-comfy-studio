@@ -8,10 +8,16 @@ import { brandString } from "@deepseek-ai/dsh-brand";
 import type { AssetId, RecordId } from "@cs/project/types";
 import { describe, expect, it, vi } from "vitest";
 import { canonicalGraph } from "./files.ts";
-import { choosePlace, LookupFailure, Lookups, serverRunItems } from "./lookups.ts";
+import {
+  choosePlace,
+  LookupFailure,
+  Lookups,
+  savedWorkflowItems,
+  serverRunItems,
+} from "./lookups.ts";
 import { inline } from "./server-text.ts";
 import { sampleGraph } from "./testing/graphs.ts";
-import { lookupPlace } from "./testing/lookups.ts";
+import { lookupPlace, withSavedWorkflows } from "./testing/lookups.ts";
 import type { WorkflowItem, WorkflowSlice } from "./types.ts";
 
 /** A fake place with every lookup, answering the sample node catalog. */
@@ -171,5 +177,50 @@ describe("serverRunItems", () => {
       },
       { run: "run-2", queued_at: null, nodes: 1, classes: ["SaveImage X"], imported: null },
     ]);
+  });
+});
+
+describe("the saved workflow lookups", () => {
+  it("list and read through the entry under the same failure rule", async () => {
+    const entry = withSavedWorkflows(place(), [["a.json", { x: 1 }]]);
+    const lookups = new Lookups(() => [entry]);
+    expect(await lookups.savedWorkflows(entry)).toHaveLength(1);
+    expect(await lookups.savedWorkflow(entry, "a.json")).toEqual({ x: 1 });
+    expect(await lookups.savedWorkflow(entry, "b.json")).toBeNull();
+
+    entry.readSavedWorkflow = () => Promise.reject(new Error("boom"));
+    await expect(lookups.savedWorkflow(entry, "a.json")).rejects.toThrow(LookupFailure);
+    delete entry.listSavedWorkflows;
+    await expect(lookups.savedWorkflows(entry)).rejects.toThrow("saved workflows");
+  });
+
+  it("make listing items with the time on one line and a size that is a number or null", () => {
+    expect(
+      savedWorkflowItems([
+        { path: "my flows/a b.json", modifiedAt: "t\n1", bytes: 5 },
+        { path: "d.json", modifiedAt: null, bytes: -1 },
+        { path: "e.json", modifiedAt: null, bytes: Number.POSITIVE_INFINITY },
+      ]),
+    ).toEqual([
+      { path: "my flows/a b.json", modified_at: "t 1", bytes: 5 },
+      { path: "d.json", modified_at: null, bytes: null },
+      { path: "e.json", modified_at: null, bytes: null },
+    ]);
+  });
+
+  it("do not list a path an import could not send back whole", () => {
+    const listed = savedWorkflowItems(
+      [
+        // A line break, a path too long to list whole, spaces at an end, a way out of the library, an encoded one.
+        "a\nb.json",
+        `${"c".repeat(400)}.json`,
+        " lead.json",
+        "../out.json",
+        "x%2F..%2Fout.json",
+        "not-json.txt",
+        "kept.json",
+      ].map((path) => ({ path, modifiedAt: null, bytes: 1 })),
+    );
+    expect(listed.map((item) => item.path)).toEqual(["kept.json"]);
   });
 });

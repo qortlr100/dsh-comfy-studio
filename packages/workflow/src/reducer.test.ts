@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { z as zod } from "zod";
 import type { WorkflowParam } from "@cs/comfy/workflow";
 import type { AssetId, ProjectId, ProjectRecord, RecordId, SessionId } from "@cs/project/types";
+import { LOOKUP_OPERATIONS } from "./lookup-wire.ts";
 import { emptySlice, workflowReducer } from "./reducer.ts";
 import {
   WORKFLOW_LIMITS,
@@ -257,6 +258,35 @@ describe("workflowReducer", () => {
       }),
     );
     expect(itemOf(slice, "c1")).toMatchObject({ parent: null, target: null, name: "Copy" });
+  });
+
+  it("makes a workflow of a done import_run or import_saved record, with the place it came from", () => {
+    const slice = fold(
+      record({
+        id: "r1",
+        operation: LOOKUP_OPERATIONS.importRun,
+        time: 1,
+        params: { run: "x" },
+        report: { ...made("From run"), target: TARGET, run: "x" },
+      }),
+      record({
+        id: "s1",
+        operation: LOOKUP_OPERATIONS.importSaved,
+        time: 2,
+        params: { path: "a.json" },
+        report: { ...made("From file"), target: TARGET, path: "a.json", notes: [] },
+      }),
+      record({
+        id: "s2",
+        operation: LOOKUP_OPERATIONS.importSaved,
+        time: 3,
+        params: { path: "b.json" },
+        report: made("No place"),
+      }),
+    );
+    expect(itemOf(slice, "r1")).toMatchObject({ name: "From run", parent: null, target: TARGET });
+    expect(itemOf(slice, "s1")).toMatchObject({ name: "From file", parent: null, target: TARGET });
+    expect(slice.items).not.toHaveProperty("s2");
   });
 
   describe("update", () => {

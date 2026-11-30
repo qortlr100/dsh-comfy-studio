@@ -27,4 +27,6 @@ export const LOOKUP_LABELS = {
   modelFamily: "모델 계열 안내",
   serverRuns: "서버의 실행 기록",
   importRun: "서버의 실행에서 가져오기",
+  serverSaved: "서버에 저장된 워크플로 목록",
+  importSaved: "서버에 저장된 워크플로에서 가져오기",
 } as const;

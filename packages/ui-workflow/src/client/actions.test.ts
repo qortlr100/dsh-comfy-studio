@@ -60,6 +60,8 @@ function fakeShell(
     leaveDuringCheck?: string;
     /** Switch to this project while the upload is out. */
     leaveDuringUpload?: string;
+    /** The report of the record `run` answers with. */
+    report?: Record<string, unknown>;
   } = {},
 ): Fake {
   const runs: RunCall[] = [];
@@ -82,7 +84,11 @@ function fakeShell(
         runs.push(call);
         return options.fail === true
           ? Promise.reject(new Error("refused"))
-          : Promise.resolve(emptyRecord);
+          : Promise.resolve(
+              options.report === undefined
+                ? emptyRecord
+                : { ...emptyRecord, report: options.report },
+            );
       },
       check(call) {
         checks.push(call);
@@ -345,6 +351,60 @@ describe("createWorkflowActions", () => {
     const failing = fakeShell({ fail: true });
     expect(await createWorkflowActions(failing.shell).importRun({ run: "r" })).toBeNull();
     expect(failing.failures).toHaveLength(1);
+  });
+
+  it("imports a saved workflow and hands back its conversion notes", async () => {
+    const fake = fakeShell({ report: { path: "a/b.json", notes: ["Filled a seed.", ""] } });
+    const params = { target: { provider: "comfy", target: "one" }, path: "a/b.json" };
+    expect(await createWorkflowActions(fake.shell).importSaved(params)).toEqual({
+      kind: "done",
+      id: "rec-1",
+      notes: ["Filled a seed."],
+    });
+    expect(fake.runs).toEqual([
+      {
+        operation: "workflow.import_saved",
+        params,
+        intent: expect.stringContaining("b"),
+      },
+    ]);
+    const plain = fakeShell();
+    expect(await createWorkflowActions(plain.shell).importSaved({ path: "x.json" })).toEqual({
+      kind: "done",
+      id: "rec-1",
+      notes: [],
+    });
+  });
+
+  it("answers a refused saved import as a sentence, not a toast", async () => {
+    const failing = fakeShell({ fail: true });
+    expect(await createWorkflowActions(failing.shell).importSaved({ path: "x.json" })).toEqual({
+      kind: "failed",
+      message: "refused",
+    });
+    expect(failing.failures).toEqual([]);
+  });
+
+  it("reads the server's saved workflows through the route", async () => {
+    const target = { provider: "comfy", target: "one" };
+    const fake = fakeShell({
+      answer: { supported: true, ok: true, target, total: 1, workflows: [{ path: "a.json" }] },
+    });
+    const result = await createWorkflowActions(fake.shell).serverSaved(target);
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        supported: true,
+        ok: true,
+        target,
+        total: 1,
+        workflows: [{ path: "a.json", modified_at: null, bytes: null }],
+      },
+    });
+    expect(fake.gets[0]).toEqual({
+      path: "/api/cs/workflow/server-saved",
+      query: { project: "p", provider: "comfy", target: "one" },
+    });
   });
 
   it("reports a refused run and answers null", async () => {

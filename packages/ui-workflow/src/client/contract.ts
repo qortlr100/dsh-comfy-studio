@@ -6,8 +6,10 @@ import type { WorkflowParam } from "@cs/comfy/workflow";
 import type {
   CandidatesAnswer,
   ImportRunParams,
+  ImportSavedParams,
   ReadinessAnswer,
   ServerRunsAnswer,
+  ServerSavedAnswer,
 } from "@cs/workflow/lookup-wire";
 import type { Observable, ProjectFeed } from "@cs/ui-shell/service";
 import type { WireCatalogEntry } from "@cs/api/wire";
@@ -196,7 +198,21 @@ export interface WorkflowActions {
    * @returns the workflow's id; null on failure (reported).
    */
   importRun(this: void, params: ImportRunParams): Promise<string | null>;
+  /** The workflows a place has saved (`GET` server saved); `target` null lets the host pick the only place. */
+  serverSaved(this: void, target: TargetKey | null): Promise<LookupResult<ServerSavedAnswer>>;
+  /**
+   * Make a workflow from one a server has saved (`workflow.import_saved`, as the user). A refusal is
+   * an outcome, not a toast: the dialog shows its sentence.
+   */
+  importSaved(this: void, params: ImportSavedParams): Promise<ImportSavedOutcome>;
 }
+
+/** What an import of a saved workflow came to. */
+export type ImportSavedOutcome =
+  /** `notes` are the sentences the conversion left (what it left out or filled in); often none. */
+  | { readonly kind: "done"; readonly id: string; readonly notes: readonly string[] }
+  /** `message` is the operation's own sentence (English, from the host). */
+  | { readonly kind: "failed"; readonly message: string };
 
 /** What this view's registration hands its React components. Built once in `apply`. */
 export interface WorkflowInjected {

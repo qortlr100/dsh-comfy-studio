@@ -10,6 +10,7 @@ import {
   BLENDER_TOOLS,
   MEDIA_TRANSCRIBE_TOOL,
   WORKFLOW_IMPORT_RUN_TOOL,
+  WORKFLOW_IMPORT_SAVED_TOOL,
   WORKFLOW_LOOKUP_TOOLS,
   afterTool,
   agentRequests,
@@ -77,6 +78,7 @@ test("the procedures are in the model's skill list, load with the skill tool, an
       GEN_RUN_TOOL,
       ...WORKFLOW_LOOKUP_TOOLS,
       WORKFLOW_IMPORT_RUN_TOOL,
+      WORKFLOW_IMPORT_SAVED_TOOL,
       MEDIA_TRANSCRIBE_TOOL,
       ...BLENDER_TOOLS,
     ]);

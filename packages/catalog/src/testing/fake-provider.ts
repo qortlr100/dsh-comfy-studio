@@ -34,7 +34,7 @@ export interface FakeGraphOptions {
   hold?: Promise<void>;
   /** What the fake server says when the run's signal is aborted: "cancelled" (default) or "finished". */
   onAbort?: "cancelled" | "finished";
-  /** Whether the entry has the optional lookups (nodeCatalog, listModelFiles, modelFileMetadata, listRuns). */
+  /** Whether the entry has the optional lookups (nodeCatalog, listModelFiles, modelFileMetadata, listRuns, listSavedWorkflows, readSavedWorkflow). */
   lookups?: boolean;
   /** Whether the entry has `resume()`. */
   resumable?: boolean;
@@ -238,6 +238,27 @@ export function fakeGraphEntry(options: FakeGraphOptions = {}): FakeGraphEntry {
     entry.nodeCatalog = () => Promise.resolve({ FakeNode: { input: {}, output: [] } });
     entry.listModelFiles = (folder) => Promise.resolve([`${folder}-model.safetensors`]);
     entry.modelFileMetadata = () => Promise.resolve(null);
+    entry.listSavedWorkflows = () =>
+      Promise.resolve([{ path: "demo/fake.json", modifiedAt: null, bytes: null }]);
+    entry.readSavedWorkflow = (path) =>
+      Promise.resolve(
+        path === "demo/fake.json"
+          ? {
+              nodes: [
+                {
+                  id: 1,
+                  type: "FakeNode",
+                  mode: 0,
+                  inputs: [],
+                  outputs: [],
+                  widgets_values: [],
+                  widgets_values_named: {},
+                },
+              ],
+              links: [],
+            }
+          : null,
+      );
     entry.listRuns = (limit) =>
       Promise.resolve(
         [...queuedGraphs]

@@ -11,6 +11,7 @@
  * @module @cs/workflow/lookups
  */
 import { createHash } from "node:crypto";
+import { isSavedWorkflowPath } from "@cs/comfy/protocol";
 import type { CatalogEntry, Graph } from "@cs/catalog/types";
 import { workflowReadiness } from "@cs/comfy/readiness";
 import { MODEL_LOADER_FOLDERS, modelFoldersFor } from "@cs/comfy/model-loaders";
@@ -23,6 +24,7 @@ import {
   type LookupTarget,
   type ModelFileUse,
   type ReadinessReport,
+  type SavedWorkflowItem,
   type ServerRunItem,
 } from "./lookup-wire.ts";
 import { inline } from "./server-text.ts";
@@ -36,6 +38,8 @@ export type GraphEntry = CatalogEntry<"graph">;
 const MESSAGE_CHARS = 500;
 /** The most node classes a server run lists. */
 const RUN_CLASSES = 30;
+/** The longest saved workflow path put into an answer. */
+const SAVED_PATH_CHARS = 300;
 /** The most model file metadata answers kept in memory. */
 const METADATA_ENTRIES = 1000;
 
@@ -159,6 +163,8 @@ const LOOKUP_NAMES = {
   listModelFiles: "does not list its model files",
   modelFileMetadata: "does not give model file metadata",
   listRuns: "keeps no run history that can be read",
+  listSavedWorkflows: "has no saved workflow library that can be read",
+  readSavedWorkflow: "has no saved workflow library that can be read",
 } as const;
 
 /**
@@ -279,6 +285,52 @@ export class Lookups {
       );
     } catch (error) {
       throw new LookupFailure(entry, "The run history", error);
+    }
+  }
+
+  /**
+   * @param entry - a place with a saved workflow library.
+   * @param signal - ends the wait early.
+   * @returns the saved workflows as the place lists them (latest change first), not yet cut or made one line.
+   * @throws LookupFailure when the place does not answer in time or fails.
+   */
+  async savedWorkflows(
+    entry: GraphEntry,
+    signal?: AbortSignal,
+  ): Promise<Array<{ path: string; modifiedAt: string | null; bytes: number | null }>> {
+    if (entry.listSavedWorkflows === undefined) {
+      throw new LookupFailure(entry, "The saved workflows", "not listed");
+    }
+    try {
+      return await within(
+        Promise.resolve().then(() => entry.listSavedWorkflows?.() ?? []),
+        WORKFLOW_LIMITS.nodeCatalogWaitMs,
+        signal,
+      );
+    } catch (error) {
+      throw new LookupFailure(entry, "The saved workflows", error);
+    }
+  }
+
+  /**
+   * @param entry - a place with a saved workflow library.
+   * @param path - a path `savedWorkflows` gave.
+   * @param signal - ends the wait early.
+   * @returns the saved document as the place keeps it; null when there is no file at the path.
+   * @throws LookupFailure when the place does not answer in time or fails.
+   */
+  async savedWorkflow(entry: GraphEntry, path: string, signal?: AbortSignal): Promise<unknown> {
+    if (entry.readSavedWorkflow === undefined) {
+      throw new LookupFailure(entry, "The saved workflow", "not readable");
+    }
+    try {
+      return await within(
+        Promise.resolve().then(() => entry.readSavedWorkflow?.(path) ?? null),
+        WORKFLOW_LIMITS.nodeCatalogWaitMs,
+        signal,
+      );
+    } catch (error) {
+      throw new LookupFailure(entry, "The saved workflow", error);
     }
   }
 
@@ -419,4 +471,26 @@ export function serverRunItems(
       imported: blob === null ? null : (byBlob.get(blob) ?? null),
     };
   });
+}
+
+/**
+ * @param saved - the saved workflows a place listed, the latest change first.
+ * @returns them as a listing gives them, in the same order: the time on one line and cut, the size a finite
+ *   non-negative number or null. A file whose path would not come back whole (it is not a path of the library, or it
+ *   changes when it is put on one line and cut) is not listed: the path a listing gives is the one an import sends.
+ */
+export function savedWorkflowItems(
+  saved: ReadonlyArray<{ path: string; modifiedAt: string | null; bytes: number | null }>,
+): SavedWorkflowItem[] {
+  const importable = saved.filter(
+    (file) => isSavedWorkflowPath(file.path) && inline(file.path, SAVED_PATH_CHARS) === file.path,
+  );
+  return importable.map((file) => ({
+    path: file.path,
+    modified_at: file.modifiedAt === null ? null : inline(file.modifiedAt, 40),
+    bytes:
+      typeof file.bytes === "number" && Number.isFinite(file.bytes) && file.bytes >= 0
+        ? file.bytes
+        : null,
+  }));
 }

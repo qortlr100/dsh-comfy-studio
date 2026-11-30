@@ -83,7 +83,7 @@
 
 - **서버 종류 넷**(새 앱은 `runpod`를 실행 자리로 잇지 않는다. 사용자가 정함, 2026-11-30. 연동 라이브러리의 구현은 남는다): `local`(ComfyUI), `cloud`(Comfy Cloud, `/api` 접두사 + `X-API-Key`), `runpod`(RunPod 작업 API + 네트워크 볼륨의 S3 호환 API), `modal`(GPU 없는 HTTP 게이트웨이를 거친다).
 - **`ComfyBackend` 인터페이스**(`backend.ts`)가 넷을 가린다: `systemStats`, `objectInfo`, `listNodeClasses`, `queuePrompt`, `result`, `cancel`, `uploadImage`, `view`, 그리고 선택 메서드 `openSocket`, `releaseOutputs`, `listHistory`, `listModels`, `modelMetadata`.
-- **워크플로**는 API 형식 그래프(`{ 노드 id: { class_type, inputs } }`)만 받는다. 리터럴 입력만 폼 필드가 된다.
+- **워크플로**는 API 형식 그래프(`{ 노드 id: { class_type, inputs } }`)만 받는다. 리터럴 입력만 폼 필드가 된다. (새 앱에서도 템플릿은 API 형식 그래프다. 4-5부터 서버에 저장된 UI 형식 워크플로는 변환해서 들인다. 올린 파일은 지금도 API 형식만 받는다.)
 - **그래프 패치**(`graph-patch.ts`): 연산은 `set`, `link`, `add`, `remove`다. `applyGraphPatch`가 복사본에 적용하고 `validateGraph`가 검사한다. `newProblems(template, patched)`로 패치가 새로 만든 문제만 본다.
 - **완료 판정은 폴링**이다. WebSocket은 진행률과 "곧 끝남" 신호만 준다. WebSocket이 막힌 환경에서도 돈다.
 - **취소**의 결과는 셋이다: `canceled`, `running`, `finished`.
@@ -201,6 +201,7 @@ project_files project_file_versions tags asset_tags presets preset_versions agen
 | 노드 검색과 설명                            | `node-catalog.ts`                           | `@cs/workflow`의 조회 연산(4-4). 노드 카탈로그는 카탈로그 항목의 `nodeCatalog`로 읽는다 | 새로 썼다(4-4). 도구는 `cs_workflow_node_search`, `cs_workflow_node`. 실행 자리가 있을 때만 있다. 라이브러리의 검색·설명은 4-0에서 옮긴 것 |
 | 준비 점검과 모델 파일 목록                  | `readiness.ts`, 모델 목록                   | `@cs/workflow`의 조회 연산(4-4)과 화면용 라우트 `/api/cs/workflow/readiness` | 새로 썼다(4-4). 도구는 `cs_workflow_readiness`, `cs_workflow_model_files`. 없는 노드·모델 파일, 확인할 수 없는 파일, 계열 경고를 답한다. 막지 않는다 |
 | 서버의 실행 기록에서 워크플로 가져오기      | 서버 히스토리 가져오기                      | `@cs/workflow`의 `workflow.import_run`과 `workflow.server_runs`(4-4), 화면용 라우트 `/api/cs/workflow/server-runs` | 새로 썼다(4-4). 에이전트의 가져오기는 제안이다. 같은 그래프를 이미 가져왔으면 목록의 `imported`가 알려 주지만 막지는 않는다. 실행 기록을 읽을 수 있는 서버 종류는 local뿐이다 |
+| 서버에 저장된 워크플로에서 가져오기         | 없었다(기존 계획의 17-4로 미뤄 둔 채였다)   | `@cs/comfy/ui-to-api`(UI 형식 → API 형식 변환기)와 `@cs/workflow`의 `workflow.server_saved`·`workflow.import_saved`(4-5), 화면용 라우트 `/api/cs/workflow/server-saved` | 새로 만들었다(4-5, 2026-11-30). 기존 앱에 없던 기능이다. 기존 계획은 서브그래프를 거절하려 했으나 지금의 ComfyUI가 저장하는 워크플로에 서브그래프가 흔해서 펼치게 했다. 에이전트의 가져오기는 제안이다. 읽을 수 있는 서버 종류는 local뿐이다 |
 | 모델 계열 안내와 계열 경고                  | `model-families.ts`, `family-text.ts`, `family-checks.ts` | `@cs/workflow`의 `workflow.model_family`(4-4). 경고는 `check_patch`·`save_variant`·`readiness`와 `gen.run`의 보고 | 새로 썼다(4-4). 계열 값과 규칙은 4-0에서 옮긴 라이브러리 한 곳이다. 메타데이터를 주는 서버면 메타데이터로, 아니면 파일 이름으로 가른다. 사용자가 계열을 정해 두는 저장소는 아직 없다. 경고만 하고 막지 않는다 |
 | 생성, 배치, 검토                            | `generations`, `generation_batches`, `runner.ts` | 생성 기능 컴포넌트 `@cs/generation`(2-3d) + 계획 4(실행) | 기능 컴포넌트는 새로 썼다(2-3d). 도구는 `cs_gen_run`(기존의 `propose_generation`과 `start_generation`이 하나다: 프로젝트 설정에 따라 제안이거나 실행), `cs_gen_get`, `cs_gen_list`, `cs_gen_targets`이고, 기다리기는 `cs_proj_wait`다. 검토는 에셋의 검토 상태(`asset.review`)다. 실제 실행은 생성 프로바이더(4-2) |
 | 에셋, 갤러리, 폴더, 태그, 비교              | `assets`, `asset_folders`, `tags`           | 에셋 기능 컴포넌트 `@cs/asset`(2-3b) + 계획 3의 화면          | 서버 쪽은 새로 썼다(2-3b). 폴더·태그·검토 상태는 기록과 리듀서다. 도구는 `cs_asset_list`(폴더 목록은 프로젝트 요약의 `asset_folders`), `cs_asset_folder_create`·`_update`·`_delete`, `cs_asset_move`, `cs_asset_tag`, `cs_asset_delete`다. 갤러리와 비교는 3-2 |

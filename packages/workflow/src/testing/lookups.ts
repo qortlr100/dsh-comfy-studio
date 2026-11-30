@@ -28,6 +28,9 @@ import { sampleGraph, sampleObjectInfo } from "./graphs.ts";
 /** What an entry's `nodeCatalog` answers. */
 type NodeCatalogBody = Awaited<ReturnType<NonNullable<FakeGraphEntry["nodeCatalog"]>>>;
 
+/** What an entry's `readSavedWorkflow` answers. */
+type SavedBody = Awaited<ReturnType<NonNullable<FakeGraphEntry["readSavedWorkflow"]>>>;
+
 /**
  * @param target - the entry's target.
  * @returns a fake place with every lookup, answering the sample node catalog.
@@ -36,6 +39,31 @@ export function lookupPlace(target = "local"): FakeGraphEntry {
   const entry = fakeGraphEntry({ target, lookups: true });
   // The sample catalog is plain JSON; its type is the parsed one.
   entry.nodeCatalog = () => Promise.resolve(standIn<NodeCatalogBody>(sampleObjectInfo()));
+  return entry;
+}
+
+/**
+ * Give a fake place a library of saved workflows (the lookups `listSavedWorkflows` and `readSavedWorkflow`).
+ * @param entry - the place.
+ * @param files - the saved documents by path, the latest change first.
+ * @returns the entry.
+ */
+export function withSavedWorkflows(
+  entry: FakeGraphEntry,
+  files: ReadonlyArray<readonly [path: string, document: unknown]>,
+): FakeGraphEntry {
+  entry.listSavedWorkflows = () =>
+    Promise.resolve(
+      files.map(([path], index) => ({
+        path,
+        modifiedAt: `2026-11-${String(30 - index).padStart(2, "0")}T10:00:00Z`,
+        bytes: 100 + index,
+      })),
+    );
+  entry.readSavedWorkflow = (path) => {
+    const found = files.find(([candidate]) => candidate === path);
+    return Promise.resolve(found === undefined ? null : standIn<SavedBody>(found[1]));
+  };
   return entry;
 }
 

@@ -10,11 +10,13 @@ import type {
   ModelFamilyReport,
   ModelFilesReport,
   NodeReport,
+  ImportSavedReport,
   NodeSearchReport,
   ServerRunsReport,
+  ServerSavedReport,
 } from "./lookup-operations.ts";
-import { fluxGraph, lookupPlace, mountLookups } from "./testing/lookups.ts";
-import { sampleGraph } from "./testing/graphs.ts";
+import { fluxGraph, lookupPlace, mountLookups, withSavedWorkflows } from "./testing/lookups.ts";
+import { sampleGraph, sampleUiWorkflow } from "./testing/graphs.ts";
 
 /** The words of a description. */
 function wordsOf(text: string): number {
@@ -39,7 +41,10 @@ describe("the lookup operations", () => {
       expect(spec).toMatchObject({ component: "workflow", resource: "none" });
       expect(spec.label).toMatch(/\S/);
       expect(wordsOf(spec.description)).toBeLessThanOrEqual(90);
-      if (spec.name === LOOKUP_OPERATIONS.importRun) {
+      if (
+        spec.name === LOOKUP_OPERATIONS.importRun ||
+        spec.name === LOOKUP_OPERATIONS.importSaved
+      ) {
         expect(spec.agent).toBe("propose");
         expect(spec.readOnly).not.toBe(true);
       } else {
@@ -206,5 +211,149 @@ describe("the lookup operations", () => {
     expect(direct.record?.status).toBe("done");
     const missing = await f.call(LOOKUP_OPERATIONS.importRun, { run: "no-such-run" });
     expect(missing.record).toMatchObject({ status: "failed", error: { code: "run_not_found" } });
+  });
+
+  it("lists the saved workflows with a query and a limit, and refuses a place without a library", async () => {
+    const f = await mountLookups();
+    const entry = lookupPlace();
+    delete entry.listSavedWorkflows;
+    f.csCatalog.register(entry);
+    await expect(f.call(LOOKUP_OPERATIONS.serverSaved, {}, true)).rejects.toThrow(
+      "no saved workflow library",
+    );
+    withSavedWorkflows(entry, [
+      ["Portraits/Cat.json", sampleUiWorkflow()],
+      ["dog.json", sampleUiWorkflow()],
+      ["Portraits/DOG-two.json", sampleUiWorkflow()],
+    ]);
+    const records = f.csProject.listRecords(f.project).length;
+    const all = standIn<ServerSavedReport>(
+      (await f.call(LOOKUP_OPERATIONS.serverSaved, {}, true)).report,
+    );
+    expect(all.target).toEqual({ provider: "fake", target: "local" });
+    expect(all.total).toBe(3);
+    expect(all.workflows.map((file) => file.path)).toEqual([
+      "Portraits/Cat.json",
+      "dog.json",
+      "Portraits/DOG-two.json",
+    ]);
+    expect(all.workflows[0]).toMatchObject({ modified_at: "2026-11-30T10:00:00Z", bytes: 100 });
+    const dogs = standIn<ServerSavedReport>(
+      (await f.call(LOOKUP_OPERATIONS.serverSaved, { query: "dog", limit: 1 }, true)).report,
+    );
+    expect(dogs.total).toBe(2);
+    expect(dogs.workflows.map((file) => file.path)).toEqual(["dog.json"]);
+    expect(f.csProject.listRecords(f.project)).toHaveLength(records);
+  });
+
+  it("does not list a saved workflow whose path has a line break, and drops a size that is not a number", async () => {
+    const f = await mountLookups();
+    const entry = lookupPlace();
+    f.csCatalog.register(entry);
+    entry.listSavedWorkflows = () =>
+      Promise.resolve([
+        { path: "a\nb.json", modifiedAt: null, bytes: 1 },
+        { path: "a b.json", modifiedAt: null, bytes: Number.NaN },
+      ]);
+    const report = standIn<ServerSavedReport>(
+      (await f.call(LOOKUP_OPERATIONS.serverSaved, {}, true)).report,
+    );
+    expect(report.workflows).toEqual([{ path: "a b.json", modified_at: null, bytes: null }]);
+  });
+
+  it("makes a workflow from a saved UI document as a proposal the user accepts", async () => {
+    const f = await mountLookups();
+    f.csCatalog.register(
+      withSavedWorkflows(lookupPlace(), [["Folder/My flow.json", sampleUiWorkflow()]]),
+    );
+
+    const proposal = await f.csProject.propose({
+      ...agentOrigin(),
+      project: f.project,
+      operation: LOOKUP_OPERATIONS.importSaved,
+      params: { path: "Folder/My flow.json" },
+      inputs: [],
+    });
+    expect(proposal.params?.["params"]).toMatchObject({
+      path: "Folder/My flow.json",
+      target: { provider: "fake", target: "local" },
+    });
+    expect(Object.keys(f.state().components.workflow?.items ?? {})).toEqual([]);
+    const outcome = await f.csProject.decideProposal(
+      f.project,
+      proposal.id,
+      "accept",
+      userOrigin(),
+    );
+    const made = defined(outcome.result?.record, "the import record");
+    expect(made.status).toBe("done");
+    const item = f.state().components.workflow?.items[made.id];
+    expect(item).toMatchObject({
+      name: "My flow",
+      target: { provider: "fake", target: "local" },
+      nodes: 2,
+    });
+    expect(item?.fields.length).toBeGreaterThan(0);
+    const report = standIn<ImportSavedReport>(made.report);
+    expect(report).toMatchObject({ path: "Folder/My flow.json", nodes: 2 });
+    expect(report.notes).toEqual(expect.any(Array));
+    const stored = standIn<Record<string, { class_type: string; inputs: Record<string, unknown> }>>(
+      JSON.parse(
+        new TextDecoder().decode(f.csProject.assets().read(defined(item, "the item").graph)),
+      ),
+    );
+    expect(stored["2"]).toMatchObject({
+      class_type: "CLIPTextEncode",
+      inputs: { text: "a dog", clip: ["1", 1] },
+    });
+  });
+
+  it("takes a saved file that is a graph already, and names it as asked", async () => {
+    const f = await mountLookups();
+    f.csCatalog.register(withSavedWorkflows(lookupPlace(), [["api.json", sampleGraph()]]));
+    const made = await f.call(LOOKUP_OPERATIONS.importSaved, { path: "api.json", name: "Mine" });
+    expect(made.record?.status).toBe("done");
+    expect(standIn<ImportSavedReport>(made.record?.report)).toMatchObject({
+      name: "Mine",
+      nodes: Object.keys(sampleGraph()).length,
+      notes: [],
+    });
+  });
+
+  it("falls back to a fixed name when the file name makes none", async () => {
+    const f = await mountLookups();
+    f.csCatalog.register(withSavedWorkflows(lookupPlace(), [["dir/.json", sampleGraph()]]));
+    const made = await f.call(LOOKUP_OPERATIONS.importSaved, { path: "dir/.json" });
+    expect(standIn<ImportSavedReport>(made.record?.report).name).toBe("Saved workflow");
+  });
+
+  it("fails with a reason for a missing file, a document it cannot convert and a place that fails", async () => {
+    const f = await mountLookups();
+    const entry = withSavedWorkflows(lookupPlace(), [
+      ["unknown.json", sampleUiWorkflow("CsTestNoSuchNode")],
+      ["broken.json", { not: "a workflow" }],
+    ]);
+    f.csCatalog.register(entry);
+    const missing = await f.call(LOOKUP_OPERATIONS.importSaved, { path: "gone.json" });
+    expect(missing.record).toMatchObject({ status: "failed", error: { code: "saved_not_found" } });
+    const unknown = await f.call(LOOKUP_OPERATIONS.importSaved, { path: "unknown.json" });
+    expect(unknown.record).toMatchObject({ status: "failed", error: { code: "cannot_convert" } });
+    expect(unknown.record?.error?.message).toContain("CsTestNoSuchNode");
+    const broken = await f.call(LOOKUP_OPERATIONS.importSaved, { path: "broken.json" });
+    expect(broken.record).toMatchObject({ status: "failed", error: { code: "invalid_graph" } });
+    entry.readSavedWorkflow = () => Promise.reject(new Error("down"));
+    const down = await f.call(LOOKUP_OPERATIONS.importSaved, { path: "unknown.json" });
+    expect(down.record).toMatchObject({ status: "failed", error: { code: "lookup_failed" } });
+    expect(Object.keys(f.state().components.workflow?.items ?? {})).toEqual([]);
+  });
+
+  it("refuses to import from a place that lacks the library or the node catalog", async () => {
+    const f = await mountLookups();
+    const entry = withSavedWorkflows(lookupPlace(), [["a.json", sampleGraph()]]);
+    delete entry.nodeCatalog;
+    f.csCatalog.register(entry);
+    await expect(f.call(LOOKUP_OPERATIONS.importSaved, { path: "a.json" })).rejects.toThrow(
+      "node catalog",
+    );
   });
 });

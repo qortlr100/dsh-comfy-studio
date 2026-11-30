@@ -66,7 +66,7 @@ function find(slice: WorkflowSlice, key: string): WorkflowItem | undefined {
 /**
  * Add the workflow a creating record made.
  * @param slice - the slice before.
- * @param record - a done `create`, `save_variant`, `copy` or `import_run` record.
+ * @param record - a done `create`, `save_variant`, `copy`, `import_run` or `import_saved` record.
  * @param parent - the workflow the new one is a variant of, when it is in the slice.
  * @param target - the default run target the new workflow gets.
  * @returns the slice after; the same slice when the report does not parse.
@@ -154,8 +154,9 @@ function reduceRecord(slice: WorkflowSlice, record: ProjectRecord): WorkflowSlic
       return copyParamsSchema.safeParse(record.params).success
         ? addItem(slice, record, null, null)
         : slice;
-    case LOOKUP_OPERATIONS.importRun: {
-      // The report names the place the run came from; it becomes the workflow's default place.
+    case LOOKUP_OPERATIONS.importRun:
+    case LOOKUP_OPERATIONS.importSaved: {
+      // The report names the place the run or saved workflow came from; it becomes the workflow's default place.
       const report = importReportSchema.safeParse(record.report);
       return report.success ? addItem(slice, record, null, report.data.target) : slice;
     }

@@ -277,6 +277,23 @@ export function apply(ctx: Context): void {
 - **화면용 라우트**(GET, 바꾸는 것 없음, 로그인한 화면만): `/api/cs/workflow/candidates`(노출할 수 있는 입력의 후보와 이미 노출했는지), `/api/cs/workflow/server-runs`, `/api/cs/workflow/readiness`. 잘못된 쿼리는 400 `invalid_params`, 없는 프로젝트는 404 `unknown_project`, 없는 워크플로는 404 `unknown_workflow`이고 오류 본문은 다른 `/api/cs` 라우트와 같은 `{ error, code }`다. 자리를 고를 수 없거나 서버가 답하지 않은 것은 거절이 아니라 답이다(`target: null`, `ok: false`, `supported: false`).
 - **계열 경고**는 막지 않는 경고다(기존 규칙). 계열의 값과 규칙은 `@cs/comfy/model-families`의 한 곳이고 여기서 더하지 않는다. 가르는 순서는 사용자가 정한 계열 → 메타데이터 → 파일 이름이다. 사용자가 계열을 정해 두는 저장소는 아직 없어 첫째 자리는 늘 비어 있다. `workflow.check_patch`는 패치가 새로 만든 계열 경고를 `problems`에 경고로, `workflow.save_variant`는 `warnings`에 싣는다. 다른 기능 컴포넌트는 `ctx.csWorkflow.familyWarnings(graph, target, signal)`로 묻는다(던지지 않고, 5초 넘게 기다리지 않는다).
 
+#### 저장된 워크플로에서 가져오기 (4-5)
+
+ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이브러리. 서버의 사용자 데이터 폴더의 `workflows/`)를 읽어 템플릿으로 만든다. 주인은 4-4의 조회와 같이 워크플로 기능 컴포넌트다(사용자가 정한 것은 변환기를 만드는 것이고 나머지는 Claude가 고른 기본값이다. 2026-11-30, `docs/DECISIONS.md` "확정"과 "전제"). 아래는 단위 시험과 조합 시험 `tests/integration/workflow-saved.test.ts`·`workflow-lookups-view.test.ts`로 확인했고(**띄워 확인**, 2026-11-30), 실제 local ComfyUI 서버로도 봤다(같은 시험의 `CS_TEST_COMFY_URL`을 준 때만 도는 경우, **띄워 확인(실험)**, 2026-11-30: 그 서버에 저장된 워크플로의 목록과 가져오기. 가져온 것의 실행은 보지 않았다). 상세는 `docs/archive/PLAN_4-5.md`.
+
+- **저장된 파일은 UI 형식이고 서버는 변환해 주지 않는다.** ComfyUI의 "Export (API)"는 브라우저의 프론트엔드 안에서 돈다. 코어 서버의 라우트와 공식 명세, Comfy Cloud의 명세, 공식 문서에 변환이나 내보내기 끝점이 없다(**소스 확인**, ComfyUI 코어 master `77a66bf`, 2026-11-30). 그래서 변환기가 우리 것이다: `@cs/comfy/ui-to-api`의 `convertUiWorkflow(문서, 노드 카탈로그)`가 그래프와 알릴 것(`notes`)을 주거나 `UiWorkflowError`(코드와 한국어 문장)를 던진다. 규칙은 그 파일의 머리와 `docs/archive/PLAN_4-5.md` "변환기"에 있다.
+- **변환은 그 자리의 노드 카탈로그로 한다.** 위젯 값을 가르고 빠진 값을 채우는 데 노드 정의가 필요하다. 서버에 없는 노드 클래스가 든 문서는 그 이름을 대며 거절한다(`unknown_nodes`). 만든 템플릿의 기본 자리는 그 자리다.
+- **서버를 읽는 길**은 카탈로그 항목의 조회 둘이다(`listSavedWorkflows`, `readSavedWorkflow`. 종류는 local만: `@cs/comfy/backend`의 `SAVED_WORKFLOW_SERVER_KINDS`). 답은 프로바이더가 그 서버의 `scrub`을 거쳐 준다. 경로는 서버가 준 글이라, 라이브러리를 벗어나는 것(`..` 조각, 맨 앞의 `/`, 역슬래시, 제어 문자, `%`, `.json`이 아닌 것, 500자 초과)은 백엔드가 서버에 묻지 않고 거절하고(`isSavedWorkflowPath`. ComfyUI는 `%`가 든 이름을 한 번 더 풀기 때문에 `%`도 막는다: **소스 확인**, 2026-11-30), `workflow.import_saved`는 같은 검사로 기록을 쓰기 전에 거절한다(`invalid_params`). 목록은 그대로 되돌려 보낼 수 있는 경로만 싣는다. 목록은 2 MiB, 문서 하나는 8 MiB까지 읽는다.
+- 이미 API 형식인 파일은 변환 없이 그대로 받는다.
+
+| 연산 | 에이전트가 부르면 | 하는 일 |
+| --- | --- | --- |
+| `workflow.server_saved` | 읽기 | 자리에 저장된 워크플로: 경로, 바뀐 때, 크기. 최근에 바뀐 것부터, 경로의 글로 거르기(기본 30개, 최대 200) |
+| `workflow.import_saved` | 제안 | 저장된 워크플로 하나를 그 자리의 노드 정의로 변환해 워크플로를 만든다. 제안은 그 자리를 박아 둔다. 보고에 `path`와 `notes`가 남는다. 실패의 코드는 `no_place`, `lookup_failed`, `saved_not_found`, `cannot_convert`(변환기의 문장), `invalid_graph` |
+
+- **화면용 라우트**: `GET /api/cs/workflow/server-saved?project=[&provider=&target=]` → `ServerSavedAnswer`(`lookup-wire.ts`). `server-runs`와 같은 세 갈래의 답이고 최근에 바뀐 200개까지 싣는다(`total`은 서버가 가진 수).
+- **변환기가 따르는 것은 프론트엔드의 동작이다**(ComfyUI 프론트엔드 v1.59.11. 코드는 옮기지 않았다). 프론트엔드가 저장 형식이나 변환 규칙을 바꾸면 `packages/comfy/src/ui-to-api.ts` 한 파일을 고친다. 실제 서버의 실행 기록에는 UI 문서와 프론트엔드가 보낸 API 그래프가 같이 남으므로(`/history`의 `extra_pnginfo.workflow`와 `prompt`), 그 쌍으로 변환 결과를 대조할 수 있다.
+
 ### 생성 — `@cs/generation`
 
 워크플로를 카탈로그의 `graph` 항목으로 실행하는 기능 컴포넌트다(2-3d. 컴포넌트 열쇠 `gen`). 아래는 단위 시험과, 가짜 생성 프로바이더를 등록한 조합 시험 `tests/integration/generation.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 실제 ComfyUI 서버로 도는 것은 4-2의 생성 프로바이더와 함께 봤다(아래 "생성 프로바이더"). 상세는 `docs/archive/PLAN_2-3d.md`.
@@ -475,6 +492,7 @@ export function apply(ctx: Context): void {
 | 재시작 뒤 `resume` | 있음(진행 없음) | 있음(진행 없음) | 있음(폴링 진행이 보인다) |
 | 노드 카탈로그 | `/object_info` | `/api/object_info` + 계정 모델 라이브러리 | 볼륨의 스냅샷(GPU를 깨우지 않는다) + `/inputs` |
 | `listRuns`, `listModelFiles` | 있음 | 없음 | 없음 |
+| `listSavedWorkflows`, `readSavedWorkflow`(4-5) | 있음(`/userdata`) | 없음 | 없음 |
 
 - **Modal은 제출이 그래프를 보지 않는다.** 게이트웨이는 무엇이든 받고 워커의 ComfyUI가 검증한다. 그래서 워커가 거절한 그래프는 `not_queued`가 아니라 실패한 실행(`run_failed`)이다(Claude가 고른 기본값, `docs/DECISIONS.md` "전제"). 게이트웨이가 400으로 답한 것만 거절이다. 노드 카탈로그(스냅샷)가 있으면 `validate()`가 기록 전에 대부분을 막는다.
 - **Modal의 콜드 스타트**는 그동안 `/status`가 `IN_QUEUE`로 답하므로 대기일 뿐이다. 게이트웨이의 일시 오류(503)는 폴링의 실패로 세어 다시 묻는다.
@@ -733,6 +751,7 @@ packages/ui-gallery/src/client/
 
 - **필드 더하기.** 노출 필드 칸의 "필드 더하기"가 후보(`candidates?project=&workflow=`)를 받아 노드별로 묶어 보인다(노드 제목이나 클래스, 입력 이름, 지금 값, 종류). 이미 노출됐거나 초안 목록에 있는 입력은 보이되 고를 수 없다. 12개를 넘으면 거르는 칸이 생기고, 노드 정보를 읽지 못한 답(`catalog: false`)에는 종류를 값으로 짐작했다는 한 줄이 붙는다. 고르면 후보의 `field`가 초안 목록 끝에 붙고, 저장은 지금처럼 `workflow.update`다(필드 100개 한도는 `listProblem`이 본다).
 - **서버의 실행 기록에서 가져오기.** 목록의 가져오기 줄에 "서버의 실행 기록에서"가 있다. 자리를 고르고(하나면 고르지 않는다) 그 자리의 실행(`server-runs?project=[&provider=&target=]`: 때, 노드 수, 클래스 몇 개)을 골라 `workflow.import_run`을 사용자의 이름으로 부른다(`/api/cs/operation`, 파라미터는 `ImportRunParams`: `target`은 고른 자리, `run`, 이름을 적은 때만 `name`). 이미 가져온 실행은 그 템플릿의 이름과 함께 표시하고 그대로 고를 수 있다. 기록을 주지 않는 자리(`supported: false`)와 읽지 못한 자리(`ok: false`)는 호스트의 설명을 그대로 보인다. 만든 뒤에는 파일에서 가져온 때처럼 새 템플릿이 선택된다.
+- **서버에 저장된 워크플로에서 가져오기**(4-5, `ImportSavedDialog`). 목록의 가져오기 줄에 "서버에 저장된 워크플로"가 있다. 자리를 고르고(하나면 고르지 않는다) 그 자리의 라이브러리(`server-saved?project=[&provider=&target=]`: 이름, 폴더, 바뀐 때, 크기)에서 찾아 하나를 고르면 이름 칸이 파일 이름으로 채워지고, `workflow.import_saved`를 사용자의 이름으로 부른다(파라미터는 `ImportSavedParams`). 실패는 토스트가 아니라 대화상자 안에 사유의 문장으로 남고 대화상자는 열린 채다(없는 노드의 이름, 다시 저장하라는 안내 등). 변환하면서 알릴 것(`notes`)이 있으면 닫기 전에 목록으로 보인다. 모양과 흐름과 스타일은 실행 기록의 대화상자와 같다(같은 CSS 모듈). 조합 시험 `workflow-lookups-view`의 (d)로 확인했다(**띄워 확인**, 밝은·어두운 테마, 2026-11-30).
 - **준비 점검.** 실행 칸의 자리 아래, 실행 폼 위에 한 줄이 있다(`readiness?project=&workflow=[&provider=&target=]`): "준비됨", 아니면 "없는 노드 n개 · 없는 모델 파일 n개 · 확인할 수 없는 모델 파일 n개"이고 펼치면 목록이 나온다. 계열 경고는 경고 색으로, 찾은 계열(파일 → 계열 이름)은 보조 글로 붙는다. 워크플로나 자리가 바뀌면 다시 읽고, 늦게 온 옛 답은 버린다(최신 요청만 센다). 점검은 알려 주기만 하고 실행 단추를 잠그지 않는다. 자리가 없으면 줄이 없고(기존의 "실행할 자리가 없다" 안내만), 점검하지 못한 답은 조용한 한 줄로 보인다.
 - **생성 화면의 경고.** 배치의 `report.warnings`(`gen.run`의 보고에 4-4가 더한 칸. 없을 수 있다)가 있으면 상세에 경고 줄로 보인다.
 

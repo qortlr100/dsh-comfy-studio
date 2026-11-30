@@ -8,7 +8,14 @@ import type { RunCall, ShellService } from "@cs/ui-shell/service";
 import { LOOKUP_OPERATIONS, LOOKUP_ROUTES } from "@cs/workflow/lookup-wire";
 import { WORKFLOW_OPERATIONS } from "@cs/workflow/types";
 import type { LookupResult, RunRequest, WorkflowActions } from "./contract.ts";
-import { parseCandidates, parseReadiness, parseServerRuns } from "./lookups.ts";
+import {
+  notesOf,
+  parseCandidates,
+  parseReadiness,
+  parseServerRuns,
+  parseServerSaved,
+  savedName,
+} from "./lookups.ts";
 import { foreignWorkflows, projectChoices } from "./model.ts";
 import { strings } from "./strings.ts";
 
@@ -245,6 +252,29 @@ export function createWorkflowActions(shell: WorkflowShell): WorkflowActions {
       intent: strings.intents.importRun(params.name ?? params.run.slice(0, 8)),
     });
 
+  const serverSaved: WorkflowActions["serverSaved"] = (target) =>
+    lookup(
+      LOOKUP_ROUTES.serverSaved,
+      target === null ? {} : { provider: target.provider, target: target.target },
+      parseServerSaved,
+    );
+
+  const importSaved: WorkflowActions["importSaved"] = async (params) => {
+    try {
+      const record = await shell.api.run({
+        operation: LOOKUP_OPERATIONS.importSaved,
+        params: { ...params },
+        intent: strings.intents.importSaved(params.name ?? savedName(params.path)),
+      });
+      return { kind: "done", id: record.id, notes: notesOf(record.report) };
+    } catch (error) {
+      // Not a toast: the dialog shows the sentence and stays open.
+      const message =
+        error instanceof Error && error.message !== "" ? error.message : strings.failures.unknown;
+      return { kind: "failed", message };
+    }
+  };
+
   return {
     importFile,
     update,
@@ -257,5 +287,7 @@ export function createWorkflowActions(shell: WorkflowShell): WorkflowActions {
     serverRuns,
     readiness,
     importRun,
+    serverSaved,
+    importSaved,
   };
 }
