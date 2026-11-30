@@ -7,6 +7,7 @@ import {
   MAX_OUTPUT_BYTES,
   ComfyValidationError,
   HISTORY_SERVER_KINDS,
+  SAVED_WORKFLOW_SERVER_KINDS,
   isRedirect,
   MODEL_META_SERVER_KINDS,
   type CancelOutcome,
@@ -19,7 +20,10 @@ import {
   parseCloudOutputs,
   parseHistory,
   parseHistoryList,
+  parseSavedWorkflowList,
+  isSavedWorkflowPath,
   type HistoryResult,
+  type SavedWorkflow,
   type ServerRun,
 } from "./protocol.ts";
 
@@ -105,6 +109,10 @@ export class ComfyClient implements ComfyBackend {
   /** Present only for the kinds in `MODEL_META_SERVER_KINDS`. */
   readonly listModels?: (folder: string) => Promise<string[]>;
   readonly modelMetadata?: (folder: string, file: string) => Promise<Record<string, string> | null>;
+
+  /** Present only for the kinds in `SAVED_WORKFLOW_SERVER_KINDS`. */
+  readonly listSavedWorkflows?: () => Promise<SavedWorkflow[]>;
+  readonly readSavedWorkflow?: (path: string) => Promise<unknown>;
   /** Present only for `local`: Comfy Cloud's job status of a run it does not know is not established. */
   readonly knows?: (promptId: string) => Promise<boolean>;
   private readonly cfg: ComfyConfig;
@@ -124,6 +132,10 @@ export class ComfyClient implements ComfyBackend {
     this.prefix = cfg.kind === "cloud" ? "/api" : "";
     if (HISTORY_SERVER_KINDS.includes(cfg.kind))
       this.listHistory = (limit) => this.recentHistory(limit);
+    if (SAVED_WORKFLOW_SERVER_KINDS.includes(cfg.kind)) {
+      this.listSavedWorkflows = () => this.savedWorkflowList();
+      this.readSavedWorkflow = (path) => this.savedWorkflowDocument(path);
+    }
     if (MODEL_META_SERVER_KINDS.includes(cfg.kind)) {
       this.listModels = (folder) => this.modelFiles(folder);
       this.modelMetadata = (folder, file) => this.safetensorsMetadata(folder, file);
@@ -370,6 +382,48 @@ export class ComfyClient implements ComfyBackend {
     return parseHistoryList(body);
   }
 
+  /** `GET /userdata?dir=workflows&…`: the files of the frontend's workflow library, latest change first. */
+  private async savedWorkflowList(): Promise<SavedWorkflow[]> {
+    const res = await this.request("/userdata", {
+      query: { dir: "workflows", recurse: "true", split: "false", full_info: "true" },
+      timeoutMs: OBJECT_INFO_TIMEOUT_MS,
+    });
+    if (!res.ok) throw new ComfyError("저장된 워크플로 목록을 읽지 못했습니다", res.status);
+    const text = await readCapped(res, SAVED_WORKFLOW_LIST_MAX_BYTES);
+    if (text === null) throw new ComfyError("저장된 워크플로 목록이 너무 큽니다");
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new ComfyError("저장된 워크플로 목록 응답이 올바르지 않습니다");
+    }
+    return parseSavedWorkflowList(body);
+  }
+
+  /**
+   * `GET /userdata/{workflows/path}`: one saved document. The server reads the whole path as one encoded segment.
+   * A path that leaves the library is refused without asking. Null when the server has no such file.
+   */
+  private async savedWorkflowDocument(path: string): Promise<unknown> {
+    if (!isSavedWorkflowPath(path))
+      throw new ComfyError("저장된 워크플로의 경로가 올바르지 않습니다");
+    const res = await this.request(`/userdata/${encodeURIComponent(`workflows/${path}`)}`, {
+      timeoutMs: OBJECT_INFO_TIMEOUT_MS,
+    });
+    if (res.status === 404) {
+      await res.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    if (!res.ok) throw new ComfyError("저장된 워크플로를 읽지 못했습니다", res.status);
+    const text = await readCapped(res, SAVED_WORKFLOW_MAX_BYTES);
+    if (text === null) throw new ComfyError("저장된 워크플로 파일이 너무 큽니다");
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new ComfyError("저장된 워크플로가 올바른 JSON이 아닙니다");
+    }
+  }
+
   /** `GET /models/{folder}`: the file names, as a loader input takes them. */
   private async modelFiles(folder: string): Promise<string[]> {
     const res = await this.request(`/models/${encodeURIComponent(folder)}`, {
@@ -558,6 +612,8 @@ export class ComfyClient implements ComfyBackend {
 }
 
 const MODEL_META_MAX_BYTES = 1024 * 1024;
+const SAVED_WORKFLOW_LIST_MAX_BYTES = 2 * 1024 * 1024;
+const SAVED_WORKFLOW_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
  * Logs that the Comfy Cloud model library could not be read. Only the status goes to the console:

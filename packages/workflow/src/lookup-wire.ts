@@ -1,16 +1,16 @@
 /**
- * The wire of the workflow component's lookups (stage 4-4): the operation names, the routes a view reads, and the
- * shapes they answer. A lookup reads a place to run (a `graph` entry of the catalog: a registered ComfyUI server)
- * for a workflow: its node catalog, its model files, the runs it remembers.
+ * The wire of the workflow component's lookups (stages 4-4 and 4-5): the operation names, the routes a view reads, and
+ * the shapes they answer. A lookup reads a place to run (a `graph` entry of the catalog: a registered ComfyUI server)
+ * for a workflow: its node catalog, its model files, the runs it remembers, the workflows saved on it.
  *
  * This file is the client face `@cs/workflow/lookup-wire`: it imports no host module, so a browser half can read it.
- * The design is `docs/archive/PLAN_4-4.md`.
+ * The design is `docs/archive/PLAN_4-4.md` and `docs/archive/PLAN_4-5.md`.
  *
  * @module @cs/workflow/lookup-wire
  */
 import type { WorkflowParam } from "@cs/comfy/workflow";
 
-/** The operation names of the lookups. All but `importRun` are reads that write no record. */
+/** The operation names of the lookups. All but `importRun` and `importSaved` are reads that write no record. */
 export const LOOKUP_OPERATIONS = {
   nodeSearch: "workflow.node_search",
   node: "workflow.node",
@@ -20,6 +20,13 @@ export const LOOKUP_OPERATIONS = {
   serverRuns: "workflow.server_runs",
   /** Makes a template from a run the server remembers. A proposal when the agent calls it. */
   importRun: "workflow.import_run",
+  /** Lists the workflows saved on the server (the ComfyUI frontend's own library). */
+  serverSaved: "workflow.server_saved",
+  /**
+   * Makes a template from a workflow saved on the server: the saved document (UI format) is converted to a graph that
+   * runs. A proposal when the agent calls it.
+   */
+  importSaved: "workflow.import_saved",
 } as const;
 
 /**
@@ -34,6 +41,8 @@ export const LOOKUP_ROUTES = {
   serverRuns: "/api/cs/workflow/server-runs",
   /** `?project=<id>&workflow=<id>[&provider=<p>&target=<t>]` → {@link ReadinessAnswer}. */
   readiness: "/api/cs/workflow/readiness",
+  /** `?project=<id>[&provider=<p>&target=<t>]` → {@link ServerSavedAnswer}. */
+  serverSaved: "/api/cs/workflow/server-saved",
 } as const;
 
 /** The limits of the lookups. */
@@ -47,6 +56,9 @@ export const LOOKUP_LIMITS = {
   /** Server runs one listing answers: the default and the most. */
   serverRuns: 10,
   serverRunsMax: 50,
+  /** Saved workflows one listing answers: the default of the agent's tool, and the most (which is what a view gets). */
+  savedWorkflows: 30,
+  savedWorkflowsMax: 200,
   /** The most model files of one workflow whose metadata is read to tell their families. */
   familyFiles: 12,
   /** The longest all metadata reads of one question may take, in milliseconds. */
@@ -111,6 +123,31 @@ export type ServerRunsAnswer =
   | { supported: true; ok: false; target: LookupTarget; message: string }
   | { supported: true; ok: true; target: LookupTarget; runs: ServerRunItem[] };
 
+/** One workflow saved on a server (a file of the ComfyUI frontend's own library). */
+export interface SavedWorkflowItem {
+  /** The file's path inside the library, with `/` between folders; what `workflow.import_saved` takes. */
+  path: string;
+  /** ISO time the file last changed; null when the server does not say. */
+  modified_at: string | null;
+  /** The file's size in bytes; null when the server does not say. */
+  bytes: number | null;
+}
+
+/** The answer of {@link LOOKUP_ROUTES.serverSaved}. */
+export type ServerSavedAnswer =
+  /** No place to run, several and none chosen (`target` null), or a place without a workflow library to read. */
+  | { supported: false; target: LookupTarget | null; message: string }
+  /** The place could not be read. The message is already scrubbed of secrets. */
+  | { supported: true; ok: false; target: LookupTarget; message: string }
+  /** `total` is how many the server has; `workflows` holds the latest changed of them. */
+  | {
+      supported: true;
+      ok: true;
+      target: LookupTarget;
+      total: number;
+      workflows: SavedWorkflowItem[];
+    };
+
 /** How a model file's family was told. */
 export type FamilyEvidence = "declared" | "metadata" | "filename" | "unknown" | "conflict";
 
@@ -152,6 +189,16 @@ export interface ImportRunParams {
   target?: LookupTarget;
   /** The run id a server-runs listing gave. */
   run: string;
+  name?: string;
+  description?: string;
+}
+
+/** The params of `workflow.import_saved`, as a view sends them through the operation route. */
+export interface ImportSavedParams {
+  /** The place the saved workflow is read from; omitted when there is only one. */
+  target?: LookupTarget;
+  /** The path a server-saved listing gave. */
+  path: string;
   name?: string;
   description?: string;
 }

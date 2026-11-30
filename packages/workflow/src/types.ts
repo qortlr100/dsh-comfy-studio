@@ -85,7 +85,7 @@ export interface WorkflowSlice {
 
 /**
  * What the records that make a workflow (`workflow.create`, `workflow.save_variant`, `workflow.copy`,
- * `workflow.import_run`) leave in their `report`, for the reducer.
+ * `workflow.import_run`, `workflow.import_saved`) leave in their `report`, for the reducer.
  */
 export interface WorkflowMadeReport {
   /** The canonical graph blob. */

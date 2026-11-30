@@ -12,7 +12,7 @@ import {
   type SystemStats,
   type ViewRef,
 } from "@cs/comfy/backend";
-import type { HistoryResult, OutputFile, ServerRun } from "@cs/comfy/protocol";
+import type { HistoryResult, OutputFile, SavedWorkflow, ServerRun } from "@cs/comfy/protocol";
 import type { ApiGraph, ObjectInfo } from "@cs/comfy/workflow";
 import { standIn } from "./support.ts";
 
@@ -45,7 +45,7 @@ export interface FakeBackendOptions {
   socket?: boolean;
   /** Whether `openSocket` throws. */
   socketThrows?: boolean;
-  /** Whether the backend has `releaseOutputs`, `listHistory`, `listModels` and `modelMetadata`. */
+  /** Whether the backend has `releaseOutputs`, `listHistory`, `listModels`, `modelMetadata` and the saved-workflow lookups. */
   extras?: boolean;
   /** Whether the backend has `knows`. */
   knows?: boolean;
@@ -125,6 +125,8 @@ export class FakeBackend implements ComfyBackend {
   listHistory?: (limit: number) => Promise<ServerRun[]>;
   listModels?: (folder: string) => Promise<string[]>;
   modelMetadata?: (folder: string, file: string) => Promise<Record<string, string> | null>;
+  listSavedWorkflows?: () => Promise<SavedWorkflow[]>;
+  readSavedWorkflow?: (path: string) => Promise<unknown>;
 
   /** Hooks a test sets to see a call as it happens. */
   onQueued: ((run: string) => void) | null = null;
@@ -168,6 +170,12 @@ export class FakeBackend implements ComfyBackend {
         );
       this.listModels = (folder) => Promise.resolve([`${folder}/model.safetensors`]);
       this.modelMetadata = () => Promise.resolve({ "modelspec.title": "Model" });
+      this.listSavedWorkflows = () =>
+        Promise.resolve([
+          { path: "demo/one.json", modifiedAt: new Date(Date.UTC(2026, 10, 30)), bytes: 12 },
+        ]);
+      this.readSavedWorkflow = (path) =>
+        Promise.resolve(path === "demo/one.json" ? { nodes: [], links: [] } : null);
     }
     if (options.knows === true) {
       this.knows = (promptId) => {

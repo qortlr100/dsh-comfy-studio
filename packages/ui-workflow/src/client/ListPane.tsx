@@ -24,6 +24,7 @@ export interface ListPaneProps {
   importing: boolean;
   onImport: () => void;
   onImportRun: () => void;
+  onImportSaved: () => void;
   onCopy: () => void;
 }
 
@@ -43,6 +44,7 @@ export function ListPane({
   importing,
   onImport,
   onImportRun,
+  onImportSaved,
   onCopy,
 }: ListPaneProps) {
   return (
@@ -73,6 +75,9 @@ export function ListPane({
           </Button>
           <Button variant="outline" size="sm" data-cs-wf-import-run="" onClick={onImportRun}>
             {strings.list.importRun}
+          </Button>
+          <Button variant="outline" size="sm" data-cs-wf-import-saved="" onClick={onImportSaved}>
+            {strings.list.importSaved}
           </Button>
           <Button variant="outline" size="sm" data-cs-wf-copy="" onClick={onCopy}>
             {strings.list.copyFrom}

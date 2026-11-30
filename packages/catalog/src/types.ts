@@ -137,6 +137,21 @@ export interface GraphLookups {
    * @throws Error when the server cannot be reached.
    */
   listRuns?(limit: number): Promise<Array<{ run: string; queuedAt: string | null; graph: Graph }>>;
+  /**
+   * @returns the workflows saved on the server (the ComfyUI frontend's own library), the latest change first: the
+   *   path inside the library, when it last changed (ISO time) and its size, each null where the server does not say.
+   * @throws Error when the server cannot be reached.
+   */
+  listSavedWorkflows?(): Promise<
+    Array<{ path: string; modifiedAt: string | null; bytes: number | null }>
+  >;
+  /**
+   * @param path - a path `listSavedWorkflows` gave.
+   * @returns the saved document as the server keeps it (the frontend's UI format, not a graph that runs), or null
+   *   when the server has no file at that path.
+   * @throws Error when the server cannot be reached or the path leaves the library.
+   */
+  readSavedWorkflow?(path: string): Promise<JsonValue | null>;
 }
 
 /** What a run needs from its caller. */

@@ -220,6 +220,71 @@ export interface ServerRun {
   status: "succeeded" | "failed" | "interrupted";
 }
 
+/**
+ * A workflow saved on a server: a file of the ComfyUI frontend's own workflow library (`workflows/` of the user data
+ * folder). The file holds the UI-format document, which `ui-to-api.ts` converts.
+ */
+export interface SavedWorkflow {
+  /** The file's path inside the library, with `/` between folders (`video/first.json`). */
+  path: string;
+  /** When the file last changed; absent when the server does not say. */
+  modifiedAt?: Date;
+  /** The file's size in bytes; absent when the server does not say. */
+  bytes?: number;
+}
+
+/**
+ * Whether a path may name a file of the saved-workflow library: it stays inside the library, in the form the server
+ * lists (`/` between folders, a `.json` file). Checked before a path is sent to a server. A `%` is refused too:
+ * ComfyUI decodes a name that holds one a second time, so `%2F..%2F` would climb out of the library after the
+ * segments were checked here.
+ * @param path - a path from a listing or from a caller.
+ * @returns true when it is a plain relative path.
+ */
+export function isSavedWorkflowPath(path: string): boolean {
+  if (path.length === 0 || path.length > 500) return false;
+  if (!/\.json$/i.test(path)) return false;
+  // oxlint-disable-next-line no-control-regex -- control characters are exactly what is refused.
+  if (path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)) return false;
+  if (path.startsWith("/") || path.includes("%")) return false;
+  return path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+}
+
+/** Times from here on are milliseconds: as seconds they would be past the year 5000. */
+const MILLISECOND_TIMES_FROM = 1e11;
+
+/**
+ * Parse `GET /userdata?dir=workflows&recurse=true&split=false&full_info=true`: an array of
+ * `{ path, size, modified, created }`. Entries that are malformed, are not `.json` files or have an unsafe path are
+ * dropped.
+ * @param body - the parsed response body.
+ * @returns the workflows, the latest change first (those without a time last, then by path).
+ */
+export function parseSavedWorkflowList(body: unknown): SavedWorkflow[] {
+  if (!Array.isArray(body)) return [];
+  const out: SavedWorkflow[] = [];
+  for (const item of body as unknown[]) {
+    if (!isRecord(item) || typeof item.path !== "string" || !isSavedWorkflowPath(item.path))
+      continue;
+    const entry: SavedWorkflow = { path: item.path };
+    const modified = item.modified;
+    if (typeof modified === "number" && Number.isFinite(modified) && modified > 0) {
+      entry.modifiedAt = new Date(modified >= MILLISECOND_TIMES_FROM ? modified : modified * 1000);
+    }
+    const size = item.size;
+    if (typeof size === "number" && Number.isFinite(size) && size >= 0) entry.bytes = size;
+    out.push(entry);
+  }
+  return out.toSorted((a, b) => {
+    const at = a.modifiedAt?.getTime();
+    const bt = b.modifiedAt?.getTime();
+    if (at !== undefined && bt !== undefined && at !== bt) return bt - at;
+    if (at === undefined && bt !== undefined) return 1;
+    if (at !== undefined && bt === undefined) return -1;
+    return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+  });
+}
+
 /** `prompt` of a history entry: `[number, prompt_id, graph, extra_data, outputs_to_execute]`. */
 const historyPromptSchema = z
   .tuple([z.number().optional(), z.unknown(), z.unknown()])

@@ -144,3 +144,42 @@ export function pngWithText(entries: Array<[string, string]>): Uint8Array {
 export function pngWithGraph(graph: ApiGraph): Uint8Array {
   return pngWithText([["prompt", JSON.stringify(graph)]]);
 }
+
+/**
+ * @param classType - the class of the second node, which takes the checkpoint loader's CLIP; a class the node catalog
+ *   lacks makes a document that cannot be converted.
+ * @returns a small UI-format workflow (the document the ComfyUI frontend saves): a checkpoint loader linked to a text
+ *   encoder, with their values saved by name.
+ */
+export function sampleUiWorkflow(classType = "CLIPTextEncode"): Record<string, unknown> {
+  return {
+    last_node_id: 2,
+    last_link_id: 1,
+    nodes: [
+      {
+        id: 1,
+        type: "CheckpointLoaderSimple",
+        mode: 0,
+        inputs: [],
+        outputs: [
+          { name: "MODEL", type: "MODEL", links: [] },
+          { name: "CLIP", type: "CLIP", links: [1] },
+          { name: "VAE", type: "VAE", links: [] },
+        ],
+        widgets_values: ["sdxl.safetensors"],
+        widgets_values_named: { ckpt_name: "sdxl.safetensors" },
+      },
+      {
+        id: 2,
+        type: classType,
+        mode: 0,
+        inputs: [{ name: "clip", type: "CLIP", link: 1 }],
+        outputs: [{ name: "CONDITIONING", type: "CONDITIONING", links: [] }],
+        widgets_values: ["a dog"],
+        widgets_values_named: { text: "a dog" },
+      },
+    ],
+    links: [[1, 1, 1, 2, 0, "CLIP"]],
+    version: 0.4,
+  };
+}

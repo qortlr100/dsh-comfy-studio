@@ -253,12 +253,23 @@ describe("lookups", () => {
     ]);
   });
 
+  it("lists and reads saved workflows on a local server, through the backend", async () => {
+    const f = setup("local");
+    expect(await f.entry.listSavedWorkflows?.()).toEqual([
+      { path: "demo/one.json", modifiedAt: "2026-11-30T00:00:00.000Z", bytes: 12 },
+    ]);
+    expect(await f.entry.readSavedWorkflow?.("demo/one.json")).toEqual({ nodes: [], links: [] });
+    expect(await f.entry.readSavedWorkflow?.("none.json")).toBeNull();
+  });
+
   it("has only the node catalog on a kind without model files or a run history", () => {
     const { entry } = setup("cloud");
     expect(typeof entry.nodeCatalog).toBe("function");
     expect("listModelFiles" in entry).toBe(false);
     expect("modelFileMetadata" in entry).toBe(false);
     expect("listRuns" in entry).toBe(false);
+    expect("listSavedWorkflows" in entry).toBe(false);
+    expect("readSavedWorkflow" in entry).toBe(false);
   });
 
   it("scrubs what a server repeats of its key in the answers of its lookups", async () => {

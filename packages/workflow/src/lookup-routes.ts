@@ -1,8 +1,8 @@
 /**
  * The read-only routes of the workflow component's lookups ({@link LOOKUP_ROUTES}), registered as dsh Connection Fetch
  * routes (only the signed-in owner reaches them; no agent tool reaches them). A view cannot call a read operation, so
- * these answer what the views need: the field candidates of a workflow, the runs a place remembers, and a workflow's
- * readiness on a place. Each is a GET that changes nothing. The answers are the shapes of `lookup-wire.ts`.
+ * these answer what the views need: the field candidates of a workflow, the runs a place remembers, the workflows saved on it, and a
+ * workflow's readiness on a place. Each is a GET that changes nothing. The answers are the shapes of `lookup-wire.ts`.
  *
  * A bad query answers 400 and an unknown project or workflow 404, with the error body every `/api/cs` route answers
  * (`{ error, code }`, which the shell's `csShell.api` turns into an `ApiFailure`). A place that cannot be chosen or
@@ -23,8 +23,15 @@ import {
   type LookupTarget,
   type ReadinessAnswer,
   type ServerRunsAnswer,
+  type ServerSavedAnswer,
 } from "./lookup-wire.ts";
-import { LookupFailure, serverRunItems, unsupportedText, type Lookups } from "./lookups.ts";
+import {
+  LookupFailure,
+  savedWorkflowItems,
+  serverRunItems,
+  unsupportedText,
+  type Lookups,
+} from "./lookups.ts";
 import type { WorkflowItem, WorkflowSlice, WorkflowTarget } from "./types.ts";
 
 /** What the routes ask of the host. */
@@ -229,6 +236,41 @@ async function serverRuns(deps: LookupRouteDeps, request: Request): Promise<Resp
   return json(answer);
 }
 
+/** `GET` {@link LOOKUP_ROUTES.serverSaved}. */
+async function serverSaved(deps: LookupRouteDeps, request: Request): Promise<Response> {
+  const query = new URL(request.url).searchParams;
+  const target = targetOf(query);
+  stateOfQuery(deps, query);
+  const choice = deps.lookups.choose(target);
+  if (choice.entry === null) {
+    const answer: ServerSavedAnswer = { supported: false, target: null, message: choice.message };
+    return json(answer);
+  }
+  if (choice.entry.listSavedWorkflows === undefined) {
+    const answer: ServerSavedAnswer = {
+      supported: false,
+      target: choice.target,
+      message: unsupportedText(choice.target, "listSavedWorkflows"),
+    };
+    return json(answer);
+  }
+  let answer: ServerSavedAnswer;
+  try {
+    const saved = await deps.lookups.savedWorkflows(choice.entry, request.signal);
+    answer = {
+      supported: true,
+      ok: true,
+      target: choice.target,
+      total: saved.length,
+      workflows: savedWorkflowItems(saved.slice(0, LOOKUP_LIMITS.savedWorkflowsMax)),
+    };
+  } catch (error) {
+    if (!(error instanceof LookupFailure)) throw error;
+    answer = { supported: true, ok: false, target: choice.target, message: error.message };
+  }
+  return json(answer);
+}
+
 /** `GET` {@link LOOKUP_ROUTES.readiness}. */
 async function readiness(deps: LookupRouteDeps, request: Request): Promise<Response> {
   const query = new URL(request.url).searchParams;
@@ -288,6 +330,12 @@ export function lookupRoutes(deps: LookupRouteDeps): ConnectionFetchRoute[] {
       methods: ["GET"],
       requestBody: "buffered",
       fetch: guarded((request) => serverRuns(deps, request)),
+    },
+    {
+      path: LOOKUP_ROUTES.serverSaved,
+      methods: ["GET"],
+      requestBody: "buffered",
+      fetch: guarded((request) => serverSaved(deps, request)),
     },
     {
       path: LOOKUP_ROUTES.readiness,

@@ -7,7 +7,11 @@
  * @module @cs/comfy-provider/entry
  */
 import type { CatalogEntry, GraphDraft, GraphFacts } from "@cs/catalog";
-import { HISTORY_SERVER_KINDS, MODEL_META_SERVER_KINDS } from "@cs/comfy/backend";
+import {
+  HISTORY_SERVER_KINDS,
+  MODEL_META_SERVER_KINDS,
+  SAVED_WORKFLOW_SERVER_KINDS,
+} from "@cs/comfy/backend";
 import { formatProblems, validateGraph } from "@cs/comfy/graph-patch";
 import { CATALOG_TTL_MS, nodeCatalogFor } from "@cs/comfy/node-catalog";
 import type { ObjectInfo } from "@cs/comfy/workflow";
@@ -233,6 +237,26 @@ export function comfyEntry(server: ServerRecord, deps: EntryDeps): ComfyEntry {
           queuedAt: run.queuedAt?.toISOString() ?? null,
           graph: run.graph,
         }));
+      });
+  }
+  if (SAVED_WORKFLOW_SERVER_KINDS.includes(server.kind)) {
+    entry.listSavedWorkflows = () =>
+      ask(async ({ backend }) => {
+        if (backend.listSavedWorkflows === undefined)
+          throw new Error("The server keeps no saved workflows.");
+        const found = await backend.listSavedWorkflows();
+        return found.map((one) => ({
+          path: one.path,
+          modifiedAt: one.modifiedAt?.toISOString() ?? null,
+          bytes: one.bytes ?? null,
+        }));
+      });
+    entry.readSavedWorkflow = (path) =>
+      ask(async ({ backend }) => {
+        if (backend.readSavedWorkflow === undefined)
+          throw new Error("The server keeps no saved workflows.");
+        const document = await backend.readSavedWorkflow(path);
+        return document === null ? null : jsonOf(document);
       });
   }
   return entry;

@@ -44,8 +44,10 @@ export const Config: z<Config> = z.object({
 const ABILITIES = [
   "listModelFiles",
   "listRuns",
+  "listSavedWorkflows",
   "modelFileMetadata",
   "nodeCatalog",
+  "readSavedWorkflow",
   "resume",
 ] as const;
 

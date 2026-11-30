@@ -46,6 +46,127 @@ export const FAKE_METADATA: Readonly<
   },
 };
 
+/** The path (inside the library) of the default saved workflow that holds a subgraph and a bypassed node. */
+export const FAKE_SAVED_SUBGRAPH = "demo/subgraph.json";
+/** The path of the default saved workflow that uses a node class the fake does not have. */
+export const FAKE_SAVED_BROKEN = "broken/unknown-node.json";
+
+const SUBGRAPH_ID = "6f1c2a40-0b7e-4c1d-9a55-3d2e8b1f7c90";
+
+/**
+ * The files the fake's workflow library holds from the start (UI format, made up). The first exercises a converter:
+ * one subgraph (definition, instance, a widget input linked through the subgraph's input node), a bypassed node, links
+ * as lists in the root graph and as objects in the definition, and widget values by position and by name. The
+ * second names a class the fake lacks.
+ */
+export function defaultSavedWorkflows(): Map<string, unknown> {
+  return new Map<string, unknown>([
+    [
+      FAKE_SAVED_SUBGRAPH,
+      {
+        id: "00000000-0000-4000-8000-000000000001",
+        version: 0.4,
+        last_node_id: 4,
+        last_link_id: 3,
+        nodes: [
+          {
+            id: 2,
+            type: SUBGRAPH_ID,
+            mode: 0,
+            inputs: [{ name: "width", type: "INT", widget: { name: "width" }, link: null }],
+            outputs: [{ name: "IMAGE", type: "IMAGE", links: [2, 3] }],
+            widgets_values: [96],
+            widgets_values_named: { width: 96 },
+          },
+          {
+            id: 3,
+            type: "PreviewImage",
+            mode: 4,
+            inputs: [{ name: "images", type: "IMAGE", link: 2 }],
+            outputs: [],
+            widgets_values: [],
+            widgets_values_named: {},
+          },
+          {
+            id: 4,
+            type: "SaveImage",
+            mode: 0,
+            inputs: [{ name: "images", type: "IMAGE", link: 3 }],
+            outputs: [],
+            widgets_values: ["cs-subgraph"],
+            widgets_values_named: { filename_prefix: "cs-subgraph" },
+          },
+        ],
+        links: [
+          [2, 2, 0, 3, 0, "IMAGE"],
+          [3, 2, 0, 4, 0, "IMAGE"],
+        ],
+        definitions: {
+          subgraphs: [
+            {
+              id: SUBGRAPH_ID,
+              name: "Blank image",
+              inputNode: { id: -10 },
+              outputNode: { id: -20 },
+              inputs: [{ id: "a1", name: "width", type: "INT", linkIds: [10] }],
+              outputs: [{ id: "b1", name: "IMAGE", type: "IMAGE", linkIds: [11] }],
+              nodes: [
+                {
+                  id: 5,
+                  type: "EmptyImage",
+                  mode: 0,
+                  inputs: [{ name: "width", type: "INT", widget: { name: "width" }, link: 10 }],
+                  outputs: [{ name: "IMAGE", type: "IMAGE", links: [11] }],
+                  widgets_values: [64, 64, 1, 0],
+                  widgets_values_named: { width: 64, height: 64, batch_size: 1, color: 0 },
+                },
+              ],
+              links: [
+                {
+                  id: 10,
+                  origin_id: -10,
+                  origin_slot: 0,
+                  target_id: 5,
+                  target_slot: 0,
+                  type: "INT",
+                },
+                {
+                  id: 11,
+                  origin_id: 5,
+                  origin_slot: 0,
+                  target_id: -20,
+                  target_slot: 0,
+                  type: "IMAGE",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+    [
+      FAKE_SAVED_BROKEN,
+      {
+        id: "00000000-0000-4000-8000-000000000002",
+        last_node_id: 1,
+        last_link_id: 0,
+        nodes: [
+          {
+            id: 1,
+            type: "CsTestNoSuchNode",
+            mode: 0,
+            inputs: [],
+            outputs: [],
+            widgets_values: [],
+            widgets_values_named: {},
+          },
+        ],
+        links: [],
+      },
+    ],
+  ]);
+}
+
 /** How the fake's runs behave. Every field has a default; change them with `FakeComfy.script`. */
 export interface FakeScript {
   /** Milliseconds between two progress steps; default 20. */
@@ -113,6 +234,11 @@ export interface FakeComfy {
   /** The files `GET /view` served, in order. */
   readonly views: FakeView[];
   /**
+   * The workflow library (`/userdata?dir=workflows...`): the documents by path inside it. Live: a test may add, change
+   * or delete entries. Default: {@link defaultSavedWorkflows}.
+   */
+  readonly savedWorkflows: Map<string, unknown>;
+  /**
    * Forget every run, as a ComfyUI that restarted does: the running run stops without a history
    * entry or a message, the queue is emptied, and the history and the output files are dropped.
    * `GET /history/{id}` then answers `{}` and `GET /queue` lists none of them. Counts nothing as an
@@ -123,7 +249,10 @@ export interface FakeComfy {
 }
 
 /** `startFakeComfy` options: the starting script. */
-export type FakeComfyOptions = Partial<FakeScript>;
+export type FakeComfyOptions = Partial<FakeScript> & {
+  /** The starting workflow library; default {@link defaultSavedWorkflows}. */
+  savedWorkflows?: Map<string, unknown>;
+};
 
 /**
  * @param server - a server that has not started listening.
@@ -284,7 +413,8 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
   let closed = false;
   const isClosed = (): boolean => closed;
   const script: FakeScript = { stepDelayMs: 20, steps: 3, outputs: 1, hold: false, ws: true };
-  Object.assign(script, options);
+  const { savedWorkflows = defaultSavedWorkflows(), ...scriptOptions } = options;
+  Object.assign(script, scriptOptions);
 
   const prompts: FakePrompt[] = [];
   const uploads: { name: string; bytes: number }[] = [];
@@ -522,6 +652,34 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
     const files = folder === undefined ? undefined : FAKE_MODELS[folder];
     if (files !== undefined) {
       send(200, echoKey && key !== null ? [...files, `echo-${key}.safetensors`] : files);
+      return;
+    }
+    if (path === "/userdata" && method === "GET") {
+      if (url.searchParams.get("dir") !== "workflows") {
+        send(404, { error: "no such directory" });
+        return;
+      }
+      const now = Date.now() / 1000;
+      send(
+        200,
+        [...savedWorkflows].map(([name, document]) => ({
+          path: name,
+          size: JSON.stringify(document).length,
+          modified: now,
+          created: now,
+        })),
+      );
+      return;
+    }
+    const savedName = /^\/userdata\/(.+)$/.exec(path)?.[1];
+    if (savedName !== undefined && method === "GET") {
+      // The whole `workflows/<path>` is one encoded segment, as ComfyUI reads it.
+      const wanted = decodeURIComponent(savedName);
+      const document = wanted.startsWith("workflows/")
+        ? savedWorkflows.get(wanted.slice("workflows/".length))
+        : undefined;
+      if (document === undefined) send(404, { error: "not found" });
+      else send(200, document);
       return;
     }
     const metaFolder = /^\/view_metadata\/([a-z_]+)$/.exec(path)?.[1];
@@ -800,6 +958,7 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
     },
     deleted,
     views,
+    savedWorkflows,
     forget() {
       // `current` stays set until the forgotten run's `execute` returns; `/queue` leaves it out
       // meanwhile, and `pump` moves on once it has stopped.

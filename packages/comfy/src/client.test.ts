@@ -574,4 +574,35 @@ describe("ComfyClient", () => {
     mockFetch(() => Response.json({ a: 1 }));
     await expect(local.listModels!("loras")).rejects.toBeInstanceOf(ComfyError);
   });
+  it("lists and reads saved workflows on local servers only", async () => {
+    const calls = mockFetch((url) => {
+      if (url.includes("/userdata?"))
+        return Response.json([
+          { path: "a/b.json", size: 10, modified: 1_700_000_000, created: 1 },
+          { path: "../x.json", size: 1, modified: 1, created: 1 },
+        ]);
+      if (url.includes("missing")) return new Response(null, { status: 404 });
+      if (url.includes("broken")) return new Response("{nope");
+      if (url.includes("huge")) return new Response(" ".repeat(8 * 1024 * 1024 + 1));
+      if (url.includes("down")) return new Response("x", { status: 500 });
+      return Response.json({ nodes: [] });
+    });
+    const local = new ComfyClient({ kind: "local", baseUrl: "http://gpu:8188", apiKey: null });
+    expect((await local.listSavedWorkflows!()).map((w) => w.path)).toEqual(["a/b.json"]);
+    expect(calls[0]!.url).toBe(
+      "http://gpu:8188/userdata?dir=workflows&recurse=true&split=false&full_info=true",
+    );
+    expect(await local.readSavedWorkflow!("a/b.json")).toEqual({ nodes: [] });
+    expect(calls[1]!.url).toBe("http://gpu:8188/userdata/workflows%2Fa%2Fb.json");
+    expect(await local.readSavedWorkflow!("missing.json")).toBeNull();
+    await expect(local.readSavedWorkflow!("broken.json")).rejects.toBeInstanceOf(ComfyError);
+    await expect(local.readSavedWorkflow!("huge.json")).rejects.toBeInstanceOf(ComfyError);
+    await expect(local.readSavedWorkflow!("down.json")).rejects.toBeInstanceOf(ComfyError);
+    const before = calls.length;
+    await expect(local.readSavedWorkflow!("../secret.json")).rejects.toBeInstanceOf(ComfyError);
+    expect(calls).toHaveLength(before);
+    const cloud = new ComfyClient({ kind: "cloud", baseUrl: "https://c.example", apiKey: "k" });
+    expect(cloud.listSavedWorkflows).toBeUndefined();
+    expect(cloud.readSavedWorkflow).toBeUndefined();
+  });
 });

@@ -1,6 +1,6 @@
 import type { ComfyServerKind } from "./types.ts";
 import type { ApiGraph, ObjectInfo } from "./workflow.ts";
-import type { HistoryResult, OutputFile, ServerRun } from "./protocol.ts";
+import type { HistoryResult, OutputFile, SavedWorkflow, ServerRun } from "./protocol.ts";
 
 /**
  * What the runner, the server routes and the input/workflow services need from a generation
@@ -64,6 +64,17 @@ export interface ComfyBackend {
    * the file has none (not a safetensors file, or an empty header). Same backends as `listModels`.
    */
   modelMetadata?(folder: string, file: string): Promise<Record<string, string> | null>;
+  /**
+   * The workflows saved on the server (the ComfyUI frontend's own library), latest change first. Only backends
+   * with such a library have it: see `SAVED_WORKFLOW_SERVER_KINDS`.
+   */
+  listSavedWorkflows?(): Promise<SavedWorkflow[]>;
+  /**
+   * The document of one saved workflow as the server keeps it (UI format, parsed JSON), or null when the server has
+   * no file at that path. `path` is a path `listSavedWorkflows` gave; one that leaves the library (`..`, a leading
+   * `/`, a backslash) is refused without asking the server. Same backends as `listSavedWorkflows`.
+   */
+  readSavedWorkflow?(path: string): Promise<unknown>;
 }
 
 /**
@@ -79,6 +90,13 @@ export const MODEL_META_SERVER_KINDS: readonly ComfyServerKind[] = ["local"];
  * endpoint. Shared with the browser, which only offers these servers for importing a run.
  */
 export const HISTORY_SERVER_KINDS: readonly ComfyServerKind[] = ["local"];
+
+/**
+ * Server kinds whose backend implements `listSavedWorkflows` and `readSavedWorkflow`. Self-hosted ComfyUI serves
+ * its user data folder (`/userdata`); Comfy Cloud's own workflow library is not confirmed against a real account,
+ * and a serverless worker has no frontend that saves there.
+ */
+export const SAVED_WORKFLOW_SERVER_KINDS: readonly ComfyServerKind[] = ["local"];
 
 export type CancelOutcome = "canceled" | "running" | "finished";
 

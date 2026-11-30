@@ -11,7 +11,13 @@ import { servesPrimitive } from "@cs/catalog";
 import { LOOKUP_ROUTES } from "./lookup-wire.ts";
 import { lookupRoutes } from "./lookup-routes.ts";
 import { Lookups } from "./lookups.ts";
-import { fluxGraph, lookupPlace, mountLookups, type MountedLookups } from "./testing/lookups.ts";
+import {
+  fluxGraph,
+  lookupPlace,
+  mountLookups,
+  withSavedWorkflows,
+  type MountedLookups,
+} from "./testing/lookups.ts";
 import { sampleGraph } from "./testing/graphs.ts";
 
 /** @returns the routes over the mounted stack, by path. */
@@ -115,6 +121,48 @@ describe("the lookup routes", () => {
     delete entry.listRuns;
     const unsupported = await get(routes, LOOKUP_ROUTES.serverRuns, { project: f.project });
     expect(unsupported.body).toMatchObject({ supported: false });
+  });
+
+  it("answer the saved workflows, and say when there is no place, no library or a failure", async () => {
+    const f = await mountLookups();
+    const routes = routesOf(f);
+    const none = await get(routes, LOOKUP_ROUTES.serverSaved, { project: f.project });
+    expect(none).toMatchObject({ status: 200, body: { supported: false, target: null } });
+
+    const entry = lookupPlace();
+    f.csCatalog.register(entry);
+    withSavedWorkflows(
+      entry,
+      Array.from({ length: 205 }, (_, index) => [`flow-${String(index)}.json`, {}] as const),
+    );
+    const listed = await get(routes, LOOKUP_ROUTES.serverSaved, { project: f.project });
+    expect(listed.body).toMatchObject({
+      supported: true,
+      ok: true,
+      target: { provider: "fake", target: "local" },
+      total: 205,
+    });
+    const workflows = standIn<Array<Record<string, unknown>>>(listed.body["workflows"]);
+    expect(workflows).toHaveLength(200);
+    expect(workflows[0]).toEqual({
+      path: "flow-0.json",
+      modified_at: "2026-11-30T10:00:00Z",
+      bytes: 100,
+    });
+
+    entry.listSavedWorkflows = () => Promise.reject(new Error("down"));
+    const failed = await get(routes, LOOKUP_ROUTES.serverSaved, { project: f.project });
+    expect(failed.body).toMatchObject({ supported: true, ok: false });
+    expect(failed.body["message"]).toContain("down");
+
+    delete entry.listSavedWorkflows;
+    const unsupported = await get(routes, LOOKUP_ROUTES.serverSaved, { project: f.project });
+    expect(unsupported.body).toMatchObject({ supported: false });
+    expect(
+      await get(routes, LOOKUP_ROUTES.serverSaved, { project: f.project, provider: "fake" }),
+    ).toMatchObject({
+      status: 400,
+    });
   });
 
   it("refuse a bad query with 400 and an unknown project or workflow with 404", async () => {

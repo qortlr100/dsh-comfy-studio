@@ -110,7 +110,14 @@ const FIRST_ENTRY = {
   provider: PROVIDER,
   target: FIRST_TARGET,
   description: "A fake server for tests.",
-  abilities: ["listModelFiles", "listRuns", "modelFileMetadata", "nodeCatalog"],
+  abilities: [
+    "listModelFiles",
+    "listRuns",
+    "listSavedWorkflows",
+    "modelFileMetadata",
+    "nodeCatalog",
+    "readSavedWorkflow",
+  ],
   facts: { label: "Fake server", kind: "fake", system: { version: "0.0.0" } },
   problem: null,
 };

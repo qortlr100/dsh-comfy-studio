@@ -8,14 +8,18 @@ import type {
   FamilyEvidence,
   FieldCandidate,
   ImportRunParams,
+  ImportSavedParams,
   LookupTarget,
   ModelFileFamily,
   ModelFileUse,
   ReadinessAnswer,
+  SavedWorkflowItem,
   ServerRunItem,
   ServerRunsAnswer,
+  ServerSavedAnswer,
 } from "@cs/workflow/lookup-wire";
 import type { WorkflowParam } from "@cs/comfy/workflow";
+import { WORKFLOW_LIMITS } from "@cs/workflow/types";
 import type { LookupResult, TargetKey, WorkflowEntry } from "./contract.ts";
 import { isRecord, nameError } from "./model.ts";
 import { strings } from "./strings.ts";
@@ -156,6 +160,41 @@ export function parseServerRuns(value: unknown): ServerRunsAnswer | null {
     if (run !== null) runs.push(run);
   }
   return { supported: true, ok: true, target, runs };
+}
+
+/**
+ * @param value - one item of a saved-workflow list.
+ * @returns the item; null when it is not one.
+ */
+function savedOf(value: unknown): SavedWorkflowItem | null {
+  if (!isRecord(value) || typeof value["path"] !== "string" || value["path"] === "") return null;
+  const { modified_at: modifiedAt, bytes } = value;
+  return {
+    path: value["path"],
+    modified_at: typeof modifiedAt === "string" ? modifiedAt : null,
+    bytes: typeof bytes === "number" && Number.isFinite(bytes) ? bytes : null,
+  };
+}
+
+/**
+ * @param value - the body of the server-saved route.
+ * @returns the answer; null when it is not one.
+ */
+export function parseServerSaved(value: unknown): ServerSavedAnswer | null {
+  if (!isRecord(value)) return null;
+  const target = targetOf(value["target"]);
+  const message = typeof value["message"] === "string" ? value["message"] : "";
+  if (value["supported"] === false) return { supported: false, target, message };
+  if (value["supported"] !== true || target === null) return null;
+  if (value["ok"] === false) return { supported: true, ok: false, target, message };
+  if (value["ok"] !== true || !Array.isArray(value["workflows"])) return null;
+  const workflows: SavedWorkflowItem[] = [];
+  for (const item of value["workflows"]) {
+    const saved = savedOf(item);
+    if (saved !== null) workflows.push(saved);
+  }
+  const total = typeof value["total"] === "number" ? value["total"] : workflows.length;
+  return { supported: true, ok: true, target, total: Math.max(total, workflows.length), workflows };
 }
 
 /**
@@ -453,6 +492,102 @@ export function importRunParams(
   return {
     ...(target === null ? {} : { target: { provider: target.provider, target: target.target } }),
     run,
+    ...(trimmed === "" ? {} : { name: trimmed }),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The workflows a server has saved
+
+/**
+ * @param path - a saved workflow's path (`/` between folders).
+ * @returns the file name without its folders and its `.json`.
+ */
+export function savedName(path: string): string {
+  const file = path.slice(path.lastIndexOf("/") + 1);
+  return file.replace(/\.json$/iu, "");
+}
+
+/**
+ * @param path - a saved workflow's path.
+ * @returns the folders of the path; empty when the file is at the top.
+ */
+export function savedFolder(path: string): string {
+  const cut = path.lastIndexOf("/");
+  return cut < 0 ? "" : path.slice(0, cut);
+}
+
+/**
+ * @param items - the saved workflows.
+ * @param query - what the user typed.
+ * @returns the items whose path holds the query, ignoring case; all of them for a blank query.
+ */
+export function filterSaved(
+  items: readonly SavedWorkflowItem[],
+  query: string,
+): readonly SavedWorkflowItem[] {
+  const wanted = query.trim().toLowerCase();
+  return wanted === "" ? items : items.filter((item) => item.path.toLowerCase().includes(wanted));
+}
+
+/**
+ * @param items - the saved workflows.
+ * @param path - a path.
+ * @returns whether the list has it.
+ */
+export function hasSaved(items: readonly SavedWorkflowItem[], path: string | null): boolean {
+  return path !== null && items.some((item) => item.path === path);
+}
+
+/**
+ * @param bytes - a file size; null when not known.
+ * @returns the size for people (`12.3 KB`); empty when not known.
+ */
+export function savedSize(bytes: number | null): string {
+  if (bytes === null || bytes < 0) return "";
+  if (bytes < 1024) return `${String(Math.floor(bytes))} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(1)} ${units[unit] ?? "GB"}`;
+}
+
+/**
+ * @param path - a saved workflow's path.
+ * @returns the name a template made from it starts with: its display name, cut to the name limit.
+ */
+export function defaultSavedName(path: string): string {
+  return Array.from(savedName(path)).slice(0, WORKFLOW_LIMITS.nameChars).join("").trim();
+}
+
+/**
+ * @param report - the report of the done record of `workflow.import_saved`.
+ * @returns the conversion notes in it; none when the report has none.
+ */
+export function notesOf(report: unknown): string[] {
+  if (!isRecord(report) || !isStrings(report["notes"])) return [];
+  return report["notes"].filter((note) => note.trim() !== "");
+}
+
+/**
+ * @param target - the place chosen; null when the host picks (there is only one).
+ * @param path - the saved workflow's path.
+ * @param name - the name field as typed.
+ * @returns the params of `workflow.import_saved`.
+ */
+export function importSavedParams(
+  target: TargetKey | null,
+  path: string,
+  name: string,
+): ImportSavedParams {
+  const trimmed = name.trim();
+  return {
+    ...(target === null ? {} : { target: { provider: target.provider, target: target.target } }),
+    path,
     ...(trimmed === "" ? {} : { name: trimmed }),
   };
 }
