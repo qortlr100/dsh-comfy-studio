@@ -11,9 +11,10 @@ import {
   Switch,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { WorkflowParam } from "@cs/comfy/workflow";
-import { Field, IconButton, NumberField, Select, TagInput, TextArea } from "@cs/ui-kit";
+import { Field, IconButton, NumberField, Select, TextArea } from "@cs/ui-kit";
 import type { SelectOption } from "@cs/ui-kit";
 import styles from "./FieldEditor.module.css";
+import { OptionsEditor } from "./OptionsEditor.tsx";
 import { MAX_SEED, fieldProblem, withMultiline, withNumber, withOptions } from "./model.ts";
 import type { NumberKey } from "./model.ts";
 import { strings } from "./strings.ts";
@@ -239,13 +240,12 @@ export function FieldEditor({ field, first, last, onChange, onMove, onRemove }: 
       {field.type === "select" && (
         <Field
           label={strings.fields.optionsLabel}
-          {...(field.options === undefined ? { hint: strings.fields.optionsGone } : {})}
+          hint={
+            field.options === undefined ? strings.fields.optionsGone : strings.fields.optionsExact
+          }
         >
-          <TagInput
-            value={field.options ?? []}
-            placeholder={strings.fields.optionsPlaceholder}
-            aria-label={strings.fields.optionsLabel}
-            data-cs-wf-field-options=""
+          <OptionsEditor
+            options={field.options ?? []}
             onChange={(next) => {
               onChange(withOptions(field, next));
             }}

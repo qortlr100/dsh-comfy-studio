@@ -36,6 +36,8 @@ import {
   assetViews,
   withNumber,
   withOptions,
+  addOption,
+  removeOptionAt,
   workflowAhead,
   workflowsOf,
 } from "./model.ts";
@@ -205,6 +207,13 @@ describe("field edits", () => {
     expect(cleared.id).toBe(steps.id);
     expect(withNumber(steps, "step", 5).step).toBe(5);
     expect("options" in withOptions({ ...text, options: ["a"] }, [])).toBe(false);
+    // Choices are exact strings: case, commas and spaces are part of them.
+    const choices = ["Model.safetensors", "model.safetensors"];
+    expect(removeOptionAt(choices, 0)).toEqual(["model.safetensors"]);
+    expect(addOption(choices, "a, b  c ")).toEqual([...choices, "a, b  c "]);
+    expect(addOption(choices, "MODEL.safetensors")).toEqual([...choices, "MODEL.safetensors"]);
+    expect(addOption(choices, "model.safetensors")).toBeNull();
+    expect(addOption(choices, "")).toBeNull();
   });
 
   it("moves and removes fields", () => {

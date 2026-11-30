@@ -317,6 +317,28 @@ export function withOptions(field: WorkflowParam, options: readonly string[]): W
 }
 
 /**
+ * Add a choice to a select field's choices. A choice goes into the graph as it is written, so
+ * the text is taken exactly: nothing is trimmed, split at commas or folded by case.
+ * @param options - the choices.
+ * @param text - what was typed.
+ * @returns the choices with the text at the end; null when the text is empty or is already one
+ *   of them, letter for letter.
+ */
+export function addOption(options: readonly string[], text: string): readonly string[] | null {
+  if (text === "" || options.includes(text)) return null;
+  return [...options, text];
+}
+
+/**
+ * @param options - the choices.
+ * @param index - the place of the one to take out.
+ * @returns the choices without that one; the others, equal text or not, stay.
+ */
+export function removeOptionAt(options: readonly string[], index: number): readonly string[] {
+  return options.filter((_, at) => at !== index);
+}
+
+/**
  * @param field - a field.
  * @param multiline - whether the text box has several lines.
  * @returns the field with the flag set; a flag off is removed.

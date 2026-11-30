@@ -43,6 +43,7 @@ interface Field {
   default: string | number | boolean;
   min?: number;
   max?: number;
+  options?: string[];
 }
 
 interface WorkflowFacts {
@@ -595,6 +596,50 @@ test("without a generation provider the run section has no place to run", async 
       // The default place has nothing to choose from either.
       await tab(page, "info").click();
       await root.locator("[data-cs-wf-target]").waitFor(step);
+
+      // The choices of a select field are exact strings: taking one out leaves the one that
+      // differs only by case, and a choice with a comma and spaces is added as it is typed.
+      await runOperation(page, projectId, "workflow.update", {
+        workflow: made.id,
+        fields: made.fields.map((field) =>
+          field.id === "1.text"
+            ? {
+                ...field,
+                type: "select",
+                default: "Model.safetensors",
+                options: ["Model.safetensors", "model.safetensors"],
+              }
+            : field,
+        ),
+      });
+      await tab(page, "fields").click();
+      const choices = root.locator('[data-cs-wf-field="1.text"] [data-cs-wf-field-options]');
+      await choices.waitFor(step);
+      expect(await choices.locator("[data-cs-wf-field-option]").count()).toBe(2);
+      await choices
+        .locator('[data-cs-wf-field-option="0"] [data-cs-wf-field-option-remove]')
+        .click();
+      expect(await choices.locator("[data-cs-wf-field-option]").allInnerTexts()).toEqual([
+        "model.safetensors",
+      ]);
+      const choiceInput = choices.locator("[data-cs-wf-field-option-input]");
+      await choiceInput.fill("a, b  c");
+      await choiceInput.press("Enter");
+      await choiceInput.fill("MODEL.safetensors");
+      await choices.locator("[data-cs-wf-field-option-add]").click();
+      // The same text again is not a new choice.
+      await choiceInput.fill("model.safetensors");
+      expect(await choices.locator("[data-cs-wf-field-option-add]").isDisabled()).toBe(true);
+      await choiceInput.fill("");
+      await root.locator("[data-cs-wf-fields-save]").click();
+      await expect
+        .poll(
+          async () =>
+            (await workflowsOf(page, projectId))[0]?.fields.find((field) => field.id === "1.text")
+              ?.options,
+          step,
+        )
+        .toEqual(["model.safetensors", "a, b  c", "MODEL.safetensors"]);
 
       expect(session.issues).toEqual([]);
     } finally {
