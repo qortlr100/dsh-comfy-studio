@@ -668,7 +668,8 @@ export class PresetStore {
   }
 
   /**
-   * Add the built-in note presets ({@link PRESET_TEMPLATES}) whose names no preset has: inline, auto-improve on.
+   * Add the built-in note presets ({@link PRESET_TEMPLATES}) whose names no preset has: inline, auto-improve off
+   * (the user switches it on per preset). A preset that exists is never changed.
    * @returns the presets this call created; empty when every one exists.
    */
   async ensureTemplates(): Promise<Preset[]> {
@@ -683,7 +684,7 @@ export class PresetStore {
             content: template.content,
             enabled: true,
             inline: true,
-            auto_improve: true,
+            auto_improve: false,
           }),
         );
       }

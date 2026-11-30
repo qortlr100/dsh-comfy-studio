@@ -21,6 +21,13 @@ export const strings = {
     reviewable: "검토 대기",
     failed: "실패",
   },
+  /** What an unfinished batch has reported. */
+  progress: {
+    /** The accessible name of the step bar. */
+    stepBar: "진행률",
+    /** Which run of a batch of several this is. */
+    part: (index: number, count: number): string => `실행 ${String(index)}/${String(count)}`,
+  },
   list: {
     label: "배치",
     outputs: (count: number): string => `출력 ${String(count)}개`,

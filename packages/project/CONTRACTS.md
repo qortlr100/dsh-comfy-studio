@@ -24,6 +24,7 @@ This file specifies the internal modules of the `csProject` service: what each o
 | Module                          | Files                                                                                | Tests                                                       |
 | ------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | Record store and subscriptions  | `src/record-store.ts`, `src/subscriptions.ts`                                        | `src/record-store.test.ts`, `src/subscriptions.test.ts` |
+| Record progress                 | `src/progress.ts` (memory only; section 5)                                           | `src/progress.test.ts`                                  |
 | Runner and scheduler            | `src/runner.ts`, `src/scheduler.ts`                                                  | `src/runner.test.ts`, `src/scheduler.test.ts`           |
 | Proposals                       | `src/proposals.ts` (and `Runner.propose`)                                            | `src/proposals.test.ts`                                 |
 | History and reducer registry    | `src/history.ts`, `src/reducers.ts`                                                  | `src/history.test.ts`, `src/reducers.test.ts`           |
@@ -51,6 +52,7 @@ The runner and history call the record store; the runner calls the reducer regis
         |  getState registerReducer registerReferenceKind  -> reducers         |
         |  wait                                            -> scheduler        |
         |  subscribe                                       -> subscriptions    |
+        |  progressOf                                      -> progress         |
         |  sessionProject                                  -> folders          |
         |  holdToolCalls                                   -> sessions         |
         |  registerOperation (tool), parseInputs, parseReference               |
@@ -70,7 +72,7 @@ The runner and history call the record store; the runner calls the reducer regis
   history, reducers, runner, scheduler ----> record-store                     |
                                                          |                     |
                                                          v  onChange(event)    |
-                                         subscriptions.emit, scheduler.recordFinished
+                     progress.observe, subscriptions.emit, scheduler.recordFinished
 ```
 
 Only `record-store.ts` reads or writes the files in a project's `.comfy-studio/` directory, and only `folders.ts` writes the DSH Workspace registry (`create`, `setTitle`, `attachSession`, `delete`) and makes folders in the projects folder (`newFolder`: a non-recursive `mkdir` of `<name>`, then `<name> 2`, `<name> 3`, … on `EEXIST`, with path separators in the name replaced by `-`; `invalid_params` for an empty name). The service resolves the projects folder when it starts: the absolute `Config.projectsFolder` (`CS_PROJECTS_FOLDER`), else `<home>/comfy-studio-projects` (`DEFAULT_PROJECTS_FOLDER` in `src/index.ts`, in the OS home directory); it fails to start only when that home directory does not resolve to an absolute path or the configured folder is relative, with an error that names `CS_PROJECTS_FOLDER`. The runner's scratch directory for `execute` is the one other file system use (a temporary directory under the OS temp directory).
@@ -136,6 +138,8 @@ Invariants:
 ## 5. Subscriptions (`subscriptions.ts`)
 
 Owner: agent A. `subscribe(project, listener)` adds a listener and returns an idempotent remover. `emit(project, event)` calls the project's listeners synchronously, in subscription order, on a snapshot of the set (a listener removed during delivery still receives the current event; one added during delivery does not). A throwing listener is reported to `onListenerError` and delivery continues. `csProject.subscribe` exposes it; the live stream (`/cs/events`) and the stream service are its consumers.
+
+**Record progress (`progress.ts`).** Added in stage 4-2; not part of the DreamVerse port. An executing operation reports how far its record has got with `context.progress({label, step, part})` (`RecordProgress` in `src/types.ts`). The value lives in memory only: no file holds it, and records, undo, redo and the history never see it. `RecordProgresses.observe(project, event)` follows the record store's events, called by the service before `subscriptions.emit`: an `update` to `running` opens the record, a final `update` (`done`, `failed`, `cancelled`) drops its value and any waiting event, so no `progress` event reaches a subscriber after the event that ended the record. `report` keeps a copy of the three fields as the record's latest value and emits `{kind: 'progress', record, progress}` at once, or, within `PROGRESS_INTERVAL_MS` (200 ms) of the record's last event, once the interval has passed, with the latest value by then (an unref'd timer). A report for a record that is not open is ignored, and so is every call of a read-only operation (`record: null`); the runner wraps the call so it never throws into the operation, and drops the record again after its final update in case that update could not be written. `of(project)` returns copies of the latest values of the open records that reported one (`csProject.progressOf`, which throws `unknown_project` first). The removal of a project `forget`s its records; the service's disposal `dispose`s every timer.
 
 ## 6. Reducer registry and state (`reducers.ts`)
 
@@ -324,6 +328,11 @@ Each test file builds modules with `startModules()` and projects with `createTes
 - `delivers events in subscription order and stops after removal`.
 - `delivers the current event to the listeners subscribed when delivery started`.
 - `keeps delivering when a listener throws`: the second listener still runs; `onListenerError` receives the error.
+
+**`src/progress.test.ts`**
+
+- The throttle (fake timers): the first report goes out at once, later ones within the interval wait and send the last value; each record has its own interval; the end of a record drops its waiting event and value; a record that is not running is ignored; values are copied in and out; `forget` and `dispose` clear their timers.
+- Through the runner (`startModules`): reports reach subscribers throttled with the last value and `of` shows it only while the record runs; no `progress` follows the final update; a stopped or failed record ends its progress; a read-only operation, a call after the end and a malformed value do nothing and never throw.
 
 **`src/reducers.test.ts` (D)**
 

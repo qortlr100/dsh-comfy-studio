@@ -6,5 +6,6 @@ build/
 # dsh home for development: profile, credentials, sessions. See docs/DSH.md.
 .dsh-home/
 
-# Step worktrees. See AGENTS.md.
+# Step worktrees. See AGENTS.md. `.worktree/` is where they lived before 2026-11-30.
+.claude/worktrees/
 .worktree/

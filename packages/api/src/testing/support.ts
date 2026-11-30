@@ -13,6 +13,7 @@ import CsProject, {
   type OperationSpec,
   type ProjectId,
   type ProjectRecord,
+  type RecordProgress,
   type Reducer,
 } from "@cs/project";
 import { MemoryAssets, standIn, tempRoot } from "@cs/project/testing/support";
@@ -36,6 +37,13 @@ const noteReducer: Reducer<never> & { initial(): NoteSlice } = standIn({
 
 /** Does nothing. */
 const noop = (): void => undefined;
+
+/** The last progress `probe_note.busy` reports before it waits on the gate. */
+export const BUSY_PROGRESS: RecordProgress = {
+  label: "KSampler",
+  step: { value: 3, max: 20 },
+  part: { index: 1, count: 2 },
+};
 
 /** The result of a route call. */
 export interface CallResult {
@@ -128,6 +136,16 @@ function probeOperations(gate: { wait: Promise<void>; reads: number }): Operatio
       execute: async (context) => {
         await gate.wait;
         return { outputs: [snap(context)] };
+      },
+    }),
+    probe({
+      name: "probe_note.busy",
+      description: "Report progress twice, then end once the test lets it.",
+      execute: async (context) => {
+        context.progress({ label: "start", step: null, part: null });
+        context.progress(BUSY_PROGRESS);
+        await gate.wait;
+        return { outputs: [] };
       },
     }),
     probe({

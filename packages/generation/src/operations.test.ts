@@ -156,6 +156,37 @@ describe("gen.run", () => {
     expect(runs.flatMap((run) => run.outputs)).toEqual(record.outputs);
   });
 
+  it("reports the progress of each run: queued, then the node and its step, as run i of n", async () => {
+    const { f, entry, workflow } = await mountWithEntry();
+    // What the project layer holds for the record each time the batch has taken an event.
+    const seen: Array<Record<string, unknown>> = [];
+    const run = entry.run.bind(entry);
+    entry.run = (request, options) => {
+      const inner = run(request, options);
+      return (async function* () {
+        for await (const event of inner) {
+          yield event;
+          const held = Object.values(f.csProject.progressOf(f.project));
+          seen.push({ event: event.kind, progress: held[0] ?? null });
+        }
+      })();
+    };
+
+    await f.runToEnd({ workflow, count: 2 });
+
+    const progress = seen.filter((row) => row.event === "queued" || row.event === "progress");
+    const node = entry.runs[0]?.graph;
+    const first = Object.keys(node ?? {})[0] ?? "";
+    const title = node?.[first]?._meta?.title ?? node?.[first]?.class_type ?? null;
+    expect(progress.map((row) => row.progress)).toEqual([
+      { label: null, step: null, part: { index: 1, count: 2 } },
+      { label: title, step: { value: 1, max: 2 }, part: { index: 1, count: 2 } },
+      { label: null, step: null, part: { index: 2, count: 2 } },
+      { label: title, step: { value: 1, max: 2 }, part: { index: 2, count: 2 } },
+    ]);
+    expect(title).not.toBeNull();
+  });
+
   it("keeps a given seed for the first run only", async () => {
     const { f, workflow } = await mountWithEntry();
 

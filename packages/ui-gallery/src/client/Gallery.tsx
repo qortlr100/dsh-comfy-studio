@@ -64,9 +64,17 @@ export function Gallery(props: GalleryProps) {
   return <GalleryBody key={props.projectId} {...props} />;
 }
 
-function GalleryBody({ projectId, actions, useProject, useLabels, useUploads }: GalleryProps) {
+function GalleryBody({
+  projectId,
+  actions,
+  useProject,
+  useLabels,
+  useProgress,
+  useUploads,
+}: GalleryProps) {
   const feed = useProject((value) => value);
   const labels = useLabels((value) => value);
+  const progress = useProgress((value) => value);
   const uploading = useUploads((value) => value.active);
 
   const [filter, setFilter] = useState<GalleryFilter>(DEFAULT_FILTER);
@@ -208,7 +216,9 @@ function GalleryBody({ projectId, actions, useProject, useLabels, useUploads }: 
     // its stop button show here too.
     return root(
       <>
-        {running.length > 0 && <RunningStrip records={running} labels={labels} actions={actions} />}
+        {running.length > 0 && (
+          <RunningStrip records={running} labels={labels} progress={progress} actions={actions} />
+        )}
         <EmptyState
           title={strings.states.emptyTitle}
           description={strings.states.emptyDescription}
@@ -241,7 +251,9 @@ function GalleryBody({ projectId, actions, useProject, useLabels, useUploads }: 
         uploading={uploading}
         onUpload={openPicker}
       />
-      {running.length > 0 && <RunningStrip records={running} labels={labels} actions={actions} />}
+      {running.length > 0 && (
+        <RunningStrip records={running} labels={labels} progress={progress} actions={actions} />
+      )}
       <div className={cx(styles.body, detail !== undefined && styles.withDetail)}>
         <aside className={styles.folders}>
           <FolderPane

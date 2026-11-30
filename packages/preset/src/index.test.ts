@@ -162,6 +162,10 @@ describe("csPreset", () => {
     const notes = defined(
       [...fixture.tables.presets.records.values()].find((preset) => preset.name === "작업 메모"),
     );
+    await fixture.fetch(PRESET_ROUTES.update, {
+      method: "POST",
+      body: { id: notes.id, auto_improve: true },
+    });
     const value = await fixture.call(PRESET_TOOLS.update, {
       preset: "작업 메모",
       edits: [{ old_text: "여기에 적는다.", new_text: "여기에 적는다.\n\n- 시드는 고정한다." }],

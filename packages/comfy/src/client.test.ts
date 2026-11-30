@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ComfyClient, ComfyError } from "./client.ts";
+import { ComfyClient, ComfyError, ComfyValidationError } from "./client.ts";
 import { standIn } from "./testing/support.ts";
 
 type Call = { url: string; headers: Record<string, string>; body?: string };
@@ -382,6 +382,26 @@ describe("ComfyClient", () => {
     const err = await client.queuePrompt({}, "c1").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ComfyError);
     expect(err instanceof ComfyError ? err.message : null).toBe("노드 4 Loader: Value not in list");
+  });
+
+  it("reports a prompt queued with node errors as a validation error that names the prompt", async () => {
+    // ComfyUI answers 200 when only some output nodes fail validation, and runs the rest.
+    mockFetch(() =>
+      Response.json({
+        prompt_id: "partial-1",
+        number: 3,
+        node_errors: {
+          "9": { class_type: "SaveImage", errors: [{ message: "Required input is missing" }] },
+        },
+      }),
+    );
+    const client = new ComfyClient({ kind: "local", baseUrl: "http://gpu:8188", apiKey: null });
+    const err = await client.queuePrompt({}, "c1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ComfyValidationError);
+    expect(err instanceof ComfyValidationError ? err.promptId : null).toBe("partial-1");
+    expect(err instanceof ComfyError ? err.message : null).toBe(
+      "노드 9 SaveImage: Required input is missing",
+    );
   });
 
   it("reports an unreachable server", async () => {

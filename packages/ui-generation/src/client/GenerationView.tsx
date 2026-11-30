@@ -28,8 +28,15 @@ export function GenerationView(props: GenerationViewProps) {
   return <GenerationBody key={props.projectId} {...props} />;
 }
 
-function GenerationBody({ projectId, actions, useProject, useCatalog }: GenerationViewProps) {
+function GenerationBody({
+  projectId,
+  actions,
+  useProject,
+  useProgress,
+  useCatalog,
+}: GenerationViewProps) {
   const feed = useProject((value) => value);
+  const progress = useProgress((value) => value);
   const catalog = useCatalog((value) => value);
   const [filter, setFilter] = useState<BatchFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -103,6 +110,7 @@ function GenerationBody({ projectId, actions, useProject, useCatalog }: Generati
         <ListPane
           total={batches.length}
           batches={visible}
+          progress={progress}
           filter={filter}
           onFilter={setFilter}
           selectedId={selected?.id ?? null}
@@ -132,6 +140,7 @@ function GenerationBody({ projectId, actions, useProject, useCatalog }: Generati
             <DetailPane
               key={selected.id}
               batch={selected}
+              progress={progress[selected.id]}
               fieldLabels={fieldLabels}
               block={rerunBlockOf(selected, workflows, catalog)}
               actions={actions}

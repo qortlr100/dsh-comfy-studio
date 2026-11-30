@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { onTestFinished } from "vitest";
 import { History } from "../history.ts";
+import { RecordProgresses } from "../progress.ts";
 import { RecordStore, type RecordLineInput } from "../record-store.ts";
 import { ProjectError } from "../shared.ts";
 import { projReducer, ReducerRegistry } from "../reducers.ts";
@@ -259,12 +260,13 @@ export class TestFolders {
   }
 }
 
-/** Every module of the service, wired as `CsProject` wires them, plus the events the store emitted. */
+/** Every module of the service, wired as `CsProject` wires them, plus the events the store and record progress emitted. */
 export interface ProjectModules {
   root: string;
   folders: TestFolders;
   store: RecordStore;
   subscriptions: Subscriptions;
+  progress: RecordProgresses;
   reducers: ReducerRegistry;
   history: History;
   scheduler: Scheduler;
@@ -291,7 +293,12 @@ export function startModules(limits = { cpu: 4, gpu: 1 }): ProjectModules {
     scheduler: null,
     runner: null,
   };
+  const progress = new RecordProgresses((project, event) => {
+    events.push({ project, event });
+    subscriptions.emit(project, event);
+  });
   const store = new RecordStore(folders, (project, event) => {
+    progress.observe(project, event);
     events.push({ project, event });
     subscriptions.emit(project, event);
     if (event.kind === "update" && ["done", "failed", "cancelled"].includes(event.record.status))
@@ -311,7 +318,7 @@ export function startModules(limits = { cpu: 4, gpu: 1 }): ProjectModules {
     },
     limits,
   );
-  const runner = new Runner({ store, reducers, scheduler, assets });
+  const runner = new Runner({ store, reducers, scheduler, assets, progress });
   // The fake operations of these tests stand in for the components that plugins register.
   for (const key of STAND_IN_COMPONENTS) runner.registerComponent(key);
   holder.scheduler = scheduler;
@@ -319,12 +326,14 @@ export function startModules(limits = { cpu: 4, gpu: 1 }): ProjectModules {
   reducers.register("proj", projReducer);
   onTestFinished(() => {
     scheduler.dispose();
+    progress.dispose();
   });
   return {
     root,
     folders,
     store,
     subscriptions,
+    progress,
     reducers,
     history,
     scheduler,

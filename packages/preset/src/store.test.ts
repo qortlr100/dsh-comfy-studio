@@ -239,12 +239,38 @@ describe("presets as the user", () => {
     const created = await store.ensureTemplates();
     expect(created.map((preset) => preset.name)).toEqual(PRESET_TEMPLATES.map((t) => t.name));
     for (const preset of created)
-      expect(preset).toMatchObject({ inline: true, auto_improve: true, enabled: true });
+      expect(preset).toMatchObject({ inline: true, auto_improve: false, enabled: true });
     expect(await store.ensureTemplates()).toEqual([]);
     await store.remove(defined(created[1]).id);
     expect((await store.ensureTemplates()).map((preset) => preset.name)).toEqual([
       PRESET_TEMPLATES[1]?.name,
     ]);
+  });
+
+  it("leaves a built-in note preset that exists as it is, even with auto-improve on", async () => {
+    const { store } = setup();
+    const [first] = await store.ensureTemplates();
+    const memo = defined(first);
+    await store.update({ id: memo.id, auto_improve: true, content: "mine" });
+    expect(await store.ensureTemplates()).toEqual([]);
+    expect(store.require(memo.id)).toMatchObject({ auto_improve: true, content: "mine" });
+  });
+
+  it("turns an agent's partial edit of a built-in note into a proposal until the user switches it on", async () => {
+    const { store } = setup();
+    const [first] = await store.ensureTemplates();
+    const memo = defined(first);
+    const change = edit("여기에 적는다.", "여기에 적는다.\n\n- 시드는 고정한다.");
+    const held = await store.proposeUpdate({ preset: memo.id, edits: change, note: "n" }, inTurn());
+    expect(held.kind).toBe("proposed");
+    expect(store.require(memo.id).content).toBe(memo.content);
+    await store.update({ id: memo.id, auto_improve: true });
+    const applied = await store.proposeUpdate(
+      { preset: memo.id, edits: change, note: "n" },
+      inTurn(),
+    );
+    expect(applied.kind).toBe("applied");
+    expect(store.require(memo.id).content).toContain("시드는 고정한다");
   });
 
   it("tells listeners which presets and proposals changed", async () => {

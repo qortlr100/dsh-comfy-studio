@@ -10,7 +10,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { NOT_QUEUED, RequestRejected } from "@cs/catalog";
-import type { CatalogEntry, GraphRequest } from "@cs/catalog/types";
+import type { CatalogEntry, Graph, GraphRequest } from "@cs/catalog/types";
 import type { ApiGraph } from "@cs/comfy/workflow";
 import { OperationFailure, ProjectError } from "@cs/project";
 import type { OperationSpec } from "@cs/project";
@@ -341,6 +341,19 @@ export function runOperation(deps: OperationDeps): OperationSpec {
 }
 
 /**
+ * @param graph - the graph of a run.
+ * @param node - the ID of the node a progress event names.
+ * @returns the node's title, else its class, else null (no node named, or one the graph does not have).
+ */
+function nodeLabel(graph: Graph, node: string | null): string | null {
+  if (node === null) return null;
+  const found = graph[node];
+  if (found === undefined) return null;
+  const title = found._meta?.title;
+  return typeof title === "string" && title !== "" ? title : found.class_type;
+}
+
+/**
  * Run the batch of a plan on an entry, one run after the other.
  * @param deps - the host.
  * @param context - the running record.
@@ -379,6 +392,9 @@ async function runBatch(
     const dir = await mkdtemp(join(context.scratchDir, `run-${String(index + 1)}-`));
     let run: string | null = null;
     let done = false;
+    // The graph the server accepted names the nodes of its progress events; the request's graph stands in before.
+    let queuedGraph: Graph = graph;
+    const part = { index: index + 1, count: plan.count };
     const files: Array<{ name: string; mime: string; path: string }> = [];
     try {
       for await (const event of entry.run(request, {
@@ -386,8 +402,20 @@ async function runBatch(
         assets: deps.assets(),
         signal: context.signal,
       })) {
-        if (event.kind === "queued") run = event.run;
-        else if (event.kind === "output") files.push(event);
+        if (event.kind === "queued") {
+          run = event.run;
+          queuedGraph = event.graph;
+          context.progress({ label: null, step: null, part });
+        } else if (event.kind === "progress") {
+          context.progress({
+            label: nodeLabel(queuedGraph, event.node),
+            step:
+              event.value !== null && event.max !== null
+                ? { value: event.value, max: event.max }
+                : null,
+            part,
+          });
+        } else if (event.kind === "output") files.push(event);
         else if (event.kind === "done") done = true;
       }
       if (!done) throw new Error("The run ended without finishing.");

@@ -19,7 +19,12 @@ export function apply(ctx: Context): void {
   const { actions, uploads } = createGalleryActions(shell);
   const injected: GalleryInjected = {
     actions,
-    hooks: { project: shell.project, labels: shell.operationLabels, uploads },
+    hooks: {
+      project: shell.project,
+      progress: shell.progress,
+      labels: shell.operationLabels,
+      uploads,
+    },
   };
   ctx.slots.inject(CENTER_VIEW_SLOT, () =>
     ctx.slots.register(

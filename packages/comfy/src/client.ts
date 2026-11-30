@@ -5,6 +5,7 @@ import {
   capBytes,
   ComfyError,
   MAX_OUTPUT_BYTES,
+  ComfyValidationError,
   HISTORY_SERVER_KINDS,
   isRedirect,
   MODEL_META_SERVER_KINDS,
@@ -30,7 +31,7 @@ export interface ComfyConfig {
 }
 
 // Shared with the other backends; re-exported so existing imports keep working.
-export { ComfyError, MAX_OUTPUT_BYTES, type SystemStats } from "./backend.ts";
+export { ComfyError, ComfyValidationError, MAX_OUTPUT_BYTES, type SystemStats } from "./backend.ts";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const OBJECT_INFO_TIMEOUT_MS = 60_000;
@@ -343,8 +344,13 @@ export class ComfyClient implements ComfyBackend {
     const parsed = queuePromptSchema.safeParse(body);
     if (!parsed.success) throw new ComfyError("ComfyUI가 prompt_id를 돌려주지 않았습니다");
     const nodeErrors = parsed.data.node_errors ?? {};
+    // 200 with node errors: the outputs that did validate are queued under this prompt id.
     if (Object.keys(nodeErrors).length > 0)
-      throw new ComfyError(formatNodeErrors(nodeErrors) ?? "워크플로 검증에 실패했습니다");
+      throw new ComfyValidationError(
+        formatNodeErrors(nodeErrors) ?? "워크플로 검증에 실패했습니다",
+        undefined,
+        parsed.data.prompt_id,
+      );
     return parsed.data.prompt_id;
   }
 

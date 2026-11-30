@@ -5,6 +5,8 @@
 // the frame's tab strip with every view registered in an ordinary window.
 // Spec: docs/archive/PLAN_3-6.md (the navigator) and the stage brief.
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { afterEach, expect, test } from "vitest";
 import type { FakeReply, FakeScript } from "../harness/llm.ts";
@@ -32,11 +34,16 @@ const SLOW_MS = 6_000;
 
 /** A word that is said in a chat but is in no title. */
 const SAID = "quokka";
+/** A word only the model's answer holds (no title has it). */
+const ANSWERED = "wombat";
+/** A Korean word, to see what the index's tokenizer does with it. */
+const KOREAN = "무지개";
 
 const TITLES: Readonly<Record<string, string>> = {
   slow: "Slow chat",
   other: "Other chat",
   hold: "Held chat",
+  body: "Body chat",
 };
 
 /** Each turn is named by its prompt; the slow ones answer late. */
@@ -49,6 +56,7 @@ const script: FakeScript = (request): FakeReply => {
   const turn = turnOf(request);
   if (turn === "slow") return { text: "the slow reply", delayMs: SLOW_MS };
   if (turn === "hold") return { text: "the held reply", delayMs: 3 * SLOW_MS };
+  if (turn === "body") return { text: `The ${ANSWERED} knows ${KOREAN} too.` };
   return { text: "the quick reply" };
 };
 
@@ -113,102 +121,106 @@ const inside = (inner: Box, outer: Box): boolean =>
   inner.bottom <= outer.bottom + 0.5;
 
 test("chat rows show their state, are renamed, searched and archived", async () => {
-  await withChat(script, async ({ session, page }) => {
-    const project = await createProject(page);
-    const projectId = project.id;
+  await withChat(
+    script,
+    async ({ session, page }) => {
+      const project = await createProject(page);
+      const projectId = project.id;
 
-    // A running turn: the chat and its project show the running dot.
-    await send(page, `cs-turn:slow tell me about the ${SAID}`);
-    const slow = await activeChat(page);
-    await expect.poll(() => dotOf(page, slow), step).toBe("ongoing");
-    expect(await projectDotOf(page, projectId)).toBe("ongoing");
-    expect(
-      await chatRow(page, slow).locator("[data-cs-session-dot]").getAttribute("aria-label"),
-    ).toBe("실행 중");
+      // A running turn: the chat and its project show the running dot.
+      await send(page, `cs-turn:slow tell me about the ${SAID}`);
+      const slow = await activeChat(page);
+      await expect.poll(() => dotOf(page, slow), step).toBe("ongoing");
+      expect(await projectDotOf(page, projectId)).toBe("ongoing");
+      expect(
+        await chatRow(page, slow).locator("[data-cs-session-dot]").getAttribute("aria-label"),
+      ).toBe("실행 중");
 
-    // Another chat while the first finishes: the first shows the unread dot.
-    await page.locator("[data-cs-navigator] [data-cs-new-chat]").first().click();
-    await expect.poll(() => activeChat(page), step).not.toBe(slow);
-    const other = await activeChat(page);
-    await send(page, "cs-turn:other hello");
-    await seeText(visibleChat(page), "the quick reply");
-    await expect.poll(() => dotOf(page, slow), { timeout: TURN_TIMEOUT_MS }).toBe("done");
-    expect(await projectDotOf(page, projectId)).toBe("done");
-    expect(await dotOf(page, other)).toBeNull();
+      // Another chat while the first finishes: the first shows the unread dot.
+      await page.locator("[data-cs-navigator] [data-cs-new-chat]").first().click();
+      await expect.poll(() => activeChat(page), step).not.toBe(slow);
+      const other = await activeChat(page);
+      await send(page, "cs-turn:other hello");
+      await seeText(visibleChat(page), "the quick reply");
+      await expect.poll(() => dotOf(page, slow), { timeout: TURN_TIMEOUT_MS }).toBe("done");
+      expect(await projectDotOf(page, projectId)).toBe("done");
+      expect(await dotOf(page, other)).toBeNull();
 
-    // Opening it clears the dot.
-    await page.locator(`[data-cs-navigator] [data-cs-session="${slow}"]`).click();
-    await seeText(visibleChat(page), "the slow reply", STEP_TIMEOUT_MS);
-    await expect.poll(() => dotOf(page, slow), step).toBeNull();
-    expect(await projectDotOf(page, projectId)).toBeNull();
+      // Opening it clears the dot.
+      await page.locator(`[data-cs-navigator] [data-cs-session="${slow}"]`).click();
+      await seeText(visibleChat(page), "the slow reply", STEP_TIMEOUT_MS);
+      await expect.poll(() => dotOf(page, slow), step).toBeNull();
+      expect(await projectDotOf(page, projectId)).toBeNull();
 
-    // Rename through the row menu: the row takes the title, and dsh keeps it over a reload.
-    await expect
-      .poll(async () => (await sessionRows(page)).find((row) => row.id === slow)?.title, step)
-      .toBe("Slow chat");
-    await rowMenu(page, slow, "이름 바꾸기");
-    const field = chatRow(page, slow).locator("[data-cs-session-rename]");
-    await field.fill("Zebra talk");
-    await field.press("Enter");
-    await expect
-      .poll(async () => (await sessionRows(page)).find((row) => row.id === slow)?.title, step)
-      .toBe("Zebra talk");
-    await page.reload({ waitUntil: "networkidle" });
-    await expect
-      .poll(async () => (await sessionRows(page)).find((row) => row.id === slow)?.title, step)
-      .toBe("Zebra talk");
+      // Rename through the row menu: the row takes the title, and dsh keeps it over a reload.
+      await expect
+        .poll(async () => (await sessionRows(page)).find((row) => row.id === slow)?.title, step)
+        .toBe("Slow chat");
+      await rowMenu(page, slow, "이름 바꾸기");
+      const field = chatRow(page, slow).locator("[data-cs-session-rename]");
+      await field.fill("Zebra talk");
+      await field.press("Enter");
+      await expect
+        .poll(async () => (await sessionRows(page)).find((row) => row.id === slow)?.title, step)
+        .toBe("Zebra talk");
+      await page.reload({ waitUntil: "networkidle" });
+      await expect
+        .poll(async () => (await sessionRows(page)).find((row) => row.id === slow)?.title, step)
+        .toBe("Zebra talk");
 
-    // Search by title: a chat and a project, each opened by a click.
-    const box = page.locator("[data-cs-nav-search]");
-    await box.fill("zebra");
-    const results = page.locator("[data-cs-nav-results]");
-    await results.waitFor(step);
-    expect(await page.locator("[data-cs-navigator] [data-cs-project]").count()).toBe(0);
-    await page.locator(`[data-cs-nav-hit="${slow}"]`).waitFor(step);
-    expect(await page.locator(`[data-cs-nav-hit="${other}"]`).count()).toBe(0);
-    await box.fill(project.title.slice(0, 3));
-    await page.locator(`[data-cs-nav-hit-project="${projectId}"]`).waitFor(step);
-    // Escape returns to the list.
-    await box.press("Escape");
-    await results.waitFor({ state: "detached", ...step });
-    expect(await box.inputValue()).toBe("");
-    await page.locator(`[data-cs-navigator] [data-cs-session="${other}"]`).click();
-    await expect.poll(() => activeChat(page), step).toBe(other);
-    await box.fill("zebra");
-    await page.locator(`[data-cs-nav-hit="${slow}"]`).click();
-    await expect.poll(() => activeChat(page), step).toBe(slow);
-    await results.waitFor({ state: "detached", ...step });
+      // Search by title: a chat and a project, each opened by a click.
+      const box = page.locator("[data-cs-nav-search]");
+      await box.fill("zebra");
+      const results = page.locator("[data-cs-nav-results]");
+      await results.waitFor(step);
+      expect(await page.locator("[data-cs-navigator] [data-cs-project]").count()).toBe(0);
+      await page.locator(`[data-cs-nav-hit="${slow}"]`).waitFor(step);
+      expect(await page.locator(`[data-cs-nav-hit="${other}"]`).count()).toBe(0);
+      await box.fill(project.title.slice(0, 3));
+      await page.locator(`[data-cs-nav-hit-project="${projectId}"]`).waitFor(step);
+      // Escape returns to the list.
+      await box.press("Escape");
+      await results.waitFor({ state: "detached", ...step });
+      expect(await box.inputValue()).toBe("");
+      await page.locator(`[data-cs-navigator] [data-cs-session="${other}"]`).click();
+      await expect.poll(() => activeChat(page), step).toBe(other);
+      await box.fill("zebra");
+      await page.locator(`[data-cs-nav-hit="${slow}"]`).click();
+      await expect.poll(() => activeChat(page), step).toBe(slow);
+      await results.waitFor({ state: "detached", ...step });
 
-    // Search by what was said. Our profile keeps dsh's default: the message index is mounted
-    // with `openAt: never`, so every content search fails. The box says so in one quiet line
-    // (no toast, nothing in the console) and keeps the title matches.
-    await box.fill(SAID);
-    await page.locator("[data-cs-nav-search-unavailable]").waitFor(step);
-    await page.locator("[data-cs-nav-search-empty]").waitFor(step);
-    await box.fill("zebra");
-    await page.locator("[data-cs-nav-search-unavailable]").waitFor(step);
-    await page.locator(`[data-cs-nav-hit="${slow}"]`).waitFor(step);
-    // A shell failure would have warned on the console (the toast's action reports there).
-    expect(session.issues).toEqual([]);
-    await page.locator("[data-cs-nav-search-clear]").click();
-    await results.waitFor({ state: "detached", ...step });
+      // Search by what was said, with the index switched off (the patch of this test; our bundle
+      // opens it): dsh refuses every content search. The box says so in one quiet line
+      // (no toast, nothing in the console) and keeps the title matches.
+      await box.fill(SAID);
+      await page.locator("[data-cs-nav-search-unavailable]").waitFor(step);
+      await page.locator("[data-cs-nav-search-empty]").waitFor(step);
+      await box.fill("zebra");
+      await page.locator("[data-cs-nav-search-unavailable]").waitFor(step);
+      await page.locator(`[data-cs-nav-hit="${slow}"]`).waitFor(step);
+      // A shell failure would have warned on the console (the toast's action reports there).
+      expect(session.issues).toEqual([]);
+      await page.locator("[data-cs-nav-search-clear]").click();
+      await results.waitFor({ state: "detached", ...step });
 
-    // Archive a quiet chat: it leaves the list.
-    await page.locator(`[data-cs-navigator] [data-cs-session="${other}"]`).click();
-    await expect.poll(() => activeChat(page), step).toBe(other);
-    await rowMenu(page, slow, "보관");
-    await chatRow(page, slow).waitFor({ state: "detached", ...step });
+      // Archive a quiet chat: it leaves the list.
+      await page.locator(`[data-cs-navigator] [data-cs-session="${other}"]`).click();
+      await expect.poll(() => activeChat(page), step).toBe(other);
+      await rowMenu(page, slow, "보관");
+      await chatRow(page, slow).waitFor({ state: "detached", ...step });
 
-    // Archive a running chat: dsh refuses, the user agrees to stop it, and it leaves.
-    await send(page, "cs-turn:hold wait for it");
-    await expect.poll(() => dotOf(page, other), step).toBe("ongoing");
-    await rowMenu(page, other, "보관");
-    const dialog = page.getByRole("dialog", { name: "실행 중인 채팅을 보관할까요?" });
-    await dialog.waitFor(step);
-    await dialog.getByRole("button", { name: "멈추고 보관" }).click();
-    await chatRow(page, other).waitFor({ state: "detached", ...step });
-    expect(session.issues).toEqual([]);
-  });
+      // Archive a running chat: dsh refuses, the user agrees to stop it, and it leaves.
+      await send(page, "cs-turn:hold wait for it");
+      await expect.poll(() => dotOf(page, other), step).toBe("ongoing");
+      await rowMenu(page, other, "보관");
+      const dialog = page.getByRole("dialog", { name: "실행 중인 채팅을 보관할까요?" });
+      await dialog.waitFor(step);
+      await dialog.getByRole("button", { name: "멈추고 보관" }).click();
+      await chatRow(page, other).waitFor({ state: "detached", ...step });
+      expect(session.issues).toEqual([]);
+    },
+    { patches: [indexPatch("never")] },
+  );
 });
 
 test("the frame's tab strip scrolls in an ordinary window, and the title and buttons hold", async () => {
@@ -289,64 +301,79 @@ test("the frame's tab strip scrolls in an ordinary window, and the title and but
   });
 });
 
-/** A test-only overlay: dsh's message index opened at the first search (dsh's own opt-in). */
-function contentSearchPatch(): string {
+/** A test-only overlay over the bundle's message index row: the mirror image of its setting. */
+function indexPatch(openAt: "never"): string {
   return patchFile(
-    [{ id: "session-query-sqlite", config: { path: ":memory:", openAt: "first-search" } }],
+    [{ id: "session-query-sqlite", config: { path: ":memory:", openAt } }],
     "search.patch.yml",
   );
 }
 
-test("with dsh's message index opened, the box finds what was said", async () => {
-  await withChat(
-    script,
-    async ({ session, page }) => {
-      await createProject(page);
-      await send(page, `cs-turn:other tell me about the ${SAID}`);
-      await seeText(visibleChat(page), "the quick reply");
-      const chat = await activeChat(page);
-      await expect
-        .poll(async () => (await sessionRows(page)).find((row) => row.id === chat)?.title, step)
-        .toBe("Other chat");
+test("with our bundle's own configuration, the box finds what was said and answered", async () => {
+  await withChat(script, async ({ dsh, session, page }) => {
+    await createProject(page);
+    // No search yet: the index file is made at the first search, in the dsh home.
+    const indexFile = join(dsh.home.dshHome, "session-search.db");
+    expect(existsSync(indexFile)).toBe(false);
+    await send(page, `cs-turn:body tell me about the ${SAID}`);
+    await seeText(visibleChat(page), ANSWERED);
+    const chat = await activeChat(page);
+    await expect
+      .poll(async () => (await sessionRows(page)).find((row) => row.id === chat)?.title, step)
+      .toBe("Body chat");
 
-      const box = page.locator("[data-cs-nav-search]");
-      // Content only: the row has the chat's title, its project and the snippet. The host
-      // indexes the log as it is written; under load the first search can come before the
-      // turn's messages are in, so the box asks again until they are.
-      const snippet = page.locator(`[data-cs-nav-hit="${chat}"] [data-cs-nav-hit-snippet]`);
-      await expect
-        .poll(
-          async () => {
-            await box.fill("");
-            await box.fill(SAID);
-            await page
-              .locator("[data-cs-nav-search-empty], [data-cs-nav-hit]")
-              .first()
-              .waitFor(step);
-            return snippet.count();
-          },
-          { timeout: TURN_TIMEOUT_MS },
-        )
-        .toBe(1);
-      expect(await snippet.textContent()).toContain(SAID);
-      expect(await page.locator(`[data-cs-nav-hit="${chat}"]`).textContent()).toContain(
-        "Other chat",
-      );
-      expect(await page.locator("[data-cs-nav-search-unavailable]").count()).toBe(0);
-      // A title match the host also returns (the prompt names the turn "other") gets the
-      // snippet, not a second row.
-      await box.fill("other");
+    const box = page.locator("[data-cs-nav-search]");
+    // Content only: the row has the chat's title, its project and the snippet. The host
+    // indexes the log as it is written; under load the first search can come before the
+    // turn's messages are in, so the box asks again until they are.
+    const snippet = page.locator(`[data-cs-nav-hit="${chat}"] [data-cs-nav-hit-snippet]`);
+    await expect
+      .poll(
+        async () => {
+          await box.fill("");
+          await box.fill(SAID);
+          await page.locator("[data-cs-nav-search-empty], [data-cs-nav-hit]").first().waitFor(step);
+          return snippet.count();
+        },
+        { timeout: TURN_TIMEOUT_MS },
+      )
+      .toBe(1);
+    expect(await snippet.textContent()).toContain(SAID);
+    expect(await page.locator(`[data-cs-nav-hit="${chat}"]`).textContent()).toContain("Body chat");
+    expect(await page.locator("[data-cs-nav-search-unavailable]").count()).toBe(0);
+    expect(existsSync(indexFile)).toBe(true);
+    // A word only the model's answer holds, and a Korean one in the same answer.
+    for (const word of [ANSWERED, KOREAN]) {
+      await box.fill(word);
       await expect
         .poll(
           () => page.locator(`[data-cs-nav-hit="${chat}"] [data-cs-nav-hit-snippet]`).count(),
           step,
         )
         .toBe(1);
-      expect(await page.locator(`[data-cs-nav-hit="${chat}"]`).count()).toBe(1);
-      await page.locator(`[data-cs-nav-hit="${chat}"]`).click();
-      await page.locator("[data-cs-nav-results]").waitFor({ state: "detached", ...step });
-      expect(session.issues).toEqual([]);
-    },
-    { patches: [contentSearchPatch()] },
-  );
+      expect(await page.locator("[data-cs-nav-search-unavailable]").count()).toBe(0);
+    }
+    // Tokens, not substrings (dsh's unicode61 tokenizer): part of a Korean word finds nothing.
+    await box.fill(KOREAN.slice(0, 2));
+    await page.locator("[data-cs-nav-search-empty]").waitFor(step);
+    expect(await page.locator("[data-cs-nav-hit]").count()).toBe(0);
+    // A word that is nowhere: the empty state, and still no "unavailable" line.
+    await box.fill("xyzzyplugh");
+    await page.locator("[data-cs-nav-search-empty]").waitFor(step);
+    expect(await page.locator("[data-cs-nav-hit]").count()).toBe(0);
+    expect(await page.locator("[data-cs-nav-search-unavailable]").count()).toBe(0);
+    // A title match the host also returns (the prompt names the turn "body") gets the
+    // snippet, not a second row.
+    await box.fill("body");
+    await expect
+      .poll(
+        () => page.locator(`[data-cs-nav-hit="${chat}"] [data-cs-nav-hit-snippet]`).count(),
+        step,
+      )
+      .toBe(1);
+    expect(await page.locator(`[data-cs-nav-hit="${chat}"]`).count()).toBe(1);
+    await page.locator(`[data-cs-nav-hit="${chat}"]`).click();
+    await page.locator("[data-cs-nav-results]").waitFor({ state: "detached", ...step });
+    expect(session.issues).toEqual([]);
+  });
 });
