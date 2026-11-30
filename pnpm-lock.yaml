@@ -209,6 +209,9 @@ importers:
       '@cs/ui-gallery':
         specifier: workspace:*
         version: link:../ui-gallery
+      '@cs/ui-generation':
+        specifier: workspace:*
+        version: link:../ui-generation
       '@cs/ui-history':
         specifier: workspace:*
         version: link:../ui-history
@@ -221,6 +224,9 @@ importers:
       '@cs/ui-shell':
         specifier: workspace:*
         version: link:../ui-shell
+      '@cs/ui-workflow':
+        specifier: workspace:*
+        version: link:../ui-workflow
       '@cs/web-search':
         specifier: workspace:*
         version: link:../web-search
@@ -772,6 +778,51 @@ importers:
         specifier: 18.3.32
         version: 18.3.32
 
+  packages/ui-generation:
+    devDependencies:
+      '@cs/api':
+        specifier: workspace:*
+        version: link:../api
+      '@cs/asset':
+        specifier: workspace:*
+        version: link:../asset
+      '@cs/catalog':
+        specifier: workspace:*
+        version: link:../catalog
+      '@cs/generation':
+        specifier: workspace:*
+        version: link:../generation
+      '@cs/project':
+        specifier: workspace:*
+        version: link:../project
+      '@cs/ui-kit':
+        specifier: workspace:*
+        version: link:../ui-kit
+      '@cs/ui-shell':
+        specifier: workspace:*
+        version: link:../ui-shell
+      '@cs/workflow':
+        specifier: workspace:*
+        version: link:../workflow
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/dsh-client-store':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-renderer':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-slots':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@types/react':
+        specifier: 18.3.32
+        version: 18.3.32
+
   packages/ui-history:
     devDependencies:
       '@cs/api':
@@ -999,6 +1050,54 @@ importers:
       '@deepseek-ai/dsh-workspace':
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-session-persistence@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-brand@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-session@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-timeout@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-session@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-storage-domain@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-storage@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-storage@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-typert-protocol@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
+      '@types/react':
+        specifier: 18.3.32
+        version: 18.3.32
+
+  packages/ui-workflow:
+    devDependencies:
+      '@cs/api':
+        specifier: workspace:*
+        version: link:../api
+      '@cs/asset':
+        specifier: workspace:*
+        version: link:../asset
+      '@cs/catalog':
+        specifier: workspace:*
+        version: link:../catalog
+      '@cs/comfy':
+        specifier: workspace:*
+        version: link:../comfy
+      '@cs/generation':
+        specifier: workspace:*
+        version: link:../generation
+      '@cs/project':
+        specifier: workspace:*
+        version: link:../project
+      '@cs/ui-kit':
+        specifier: workspace:*
+        version: link:../ui-kit
+      '@cs/ui-shell':
+        specifier: workspace:*
+        version: link:../ui-shell
+      '@cs/workflow':
+        specifier: workspace:*
+        version: link:../workflow
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/dsh-client-store':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-renderer':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-slots':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
       '@types/react':
         specifier: 18.3.32
         version: 18.3.32
