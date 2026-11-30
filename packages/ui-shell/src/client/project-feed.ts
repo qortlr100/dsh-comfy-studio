@@ -5,13 +5,14 @@
 // No `ctx`, `fetch` or `EventSource` here: the reads and the stream are handed in.
 
 import type { WireCatalogEntry, WireState } from "@cs/api/wire";
+import type { RecordProgress } from "@cs/project/types";
 import type { ShellState } from "./contract.ts";
 import { eventsUrl } from "./event-stream.ts";
 import type { OpenEvents, StreamEvent } from "./event-stream.ts";
 import type { HostSource } from "./host.ts";
 import { sessionOfProject } from "./navigation.ts";
 import type { WorkspaceRow } from "./navigation.ts";
-import type { Observable, OperationInfo, ProjectFeed } from "./service.ts";
+import type { Observable, OperationInfo, ProgressMap, ProjectFeed } from "./service.ts";
 import { strings } from "./strings.ts";
 import { labelsOf } from "./view-api.ts";
 import type { FeedReads } from "./view-api.ts";
@@ -36,6 +37,8 @@ export interface ProjectFeedHandle {
   readonly operationLabels: Observable<Readonly<Record<string, string>>>;
   /** Empty before the first read; the same read as `operationLabels`. */
   readonly operations: Observable<readonly OperationInfo[]>;
+  /** The progress of the open project's unfinished records; empty before the first read. */
+  readonly progress: Observable<ProgressMap>;
   /** Read the open project's state now. Does nothing on the home page. */
   refresh(this: void): void;
   /** Close the stream, stop the timer and the subscriptions; later answers are dropped. */
@@ -89,6 +92,56 @@ function messageOf(error: unknown): string {
 
 const NO_LABELS: Readonly<Record<string, string>> = Object.freeze({});
 const NO_OPERATIONS: readonly OperationInfo[] = Object.freeze([]);
+const NO_PROGRESS: ProgressMap = Object.freeze({});
+
+/** @returns the member of an object as an unknown value. */
+function member(value: object, key: string): unknown {
+  return Reflect.get(value, key);
+}
+
+/** @returns whether the value is an object with the two number members of a step or a run part. */
+function hasNumbers(value: unknown, first: string, second: string): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof member(value, first) === "number" &&
+    typeof member(value, second) === "number"
+  );
+}
+
+/** @returns whether the value has the shape of a record's progress. */
+function isRecordProgress(value: unknown): value is RecordProgress {
+  if (typeof value !== "object" || value === null) return false;
+  const label = member(value, "label");
+  const step = member(value, "step");
+  const part = member(value, "part");
+  return (
+    (label === null || typeof label === "string") &&
+    (step === null || hasNumbers(step, "value", "max")) &&
+    (part === null || hasNumbers(part, "index", "count"))
+  );
+}
+
+/**
+ * @param data - the data text of a `progress` event: the event as the stream sends it, `{ kind, record, progress }`.
+ * @returns the record and its progress; null when the text is not that.
+ */
+function parseProgress(
+  data: string | undefined,
+): { record: string; progress: RecordProgress } | null {
+  if (data === undefined) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null) return null;
+  const record = member(value, "record");
+  const progress = member(value, "progress");
+  if (typeof record !== "string" || !isRecordProgress(progress)) return null;
+  return { record, progress };
+}
 
 /** A subscriber threw while the feed published a read; the read itself is done. */
 function listenerFailed(error: unknown): void {
@@ -138,6 +191,8 @@ export function createProjectFeed(
   const catalog = cell<readonly WireCatalogEntry[] | null>(null, sameJson);
   const operationLabels = cell<Readonly<Record<string, string>>>(NO_LABELS, sameJson);
   const operations = cell<readonly OperationInfo[]>(NO_OPERATIONS, sameJson);
+  // Its own cell: a progress tick changes this and not the feed, so the views of the state stay as they are.
+  const progress = cell<ProgressMap>(NO_PROGRESS, sameJson);
   // One read of the operation list feeds both cells; each keeps its object while unchanged.
   const operationList: Cell<readonly OperationInfo[]> = {
     getSnapshot: operations.getSnapshot,
@@ -201,6 +256,8 @@ export function createProjectFeed(
       }
       if (!current()) return;
       landed = mine;
+      // The read holds the unfinished records only, so a record that ended drops out of the map here.
+      progress.set(state.progress);
       patch({ phase: "ready", state, error: null, revision: feed.getSnapshot().revision + 1 });
     };
     read().catch(listenerFailed);
@@ -244,9 +301,14 @@ export function createProjectFeed(
     readInto(operationReads, () => reads.operations(), operationList, "operation list");
   };
 
-  const onEvent = (at: number, event: StreamEvent): void => {
+  const onEvent = (at: number, event: StreamEvent, data?: string): void => {
     if (disposed || at !== epoch) return;
     if (event === "catalog") readCatalog();
+    // A tick of progress changes one record's value and reads nothing.
+    else if (event === "progress") {
+      const tick = parseProgress(data);
+      if (tick !== null) progress.set({ ...progress.getSnapshot(), [tick.record]: tick.progress });
+    }
     // `ready` comes on every (re)connection: what changed while the stream was away is read too.
     else schedule();
   };
@@ -257,6 +319,7 @@ export function createProjectFeed(
     following = null;
     stopStream();
     clearTimer();
+    progress.set(NO_PROGRESS);
   };
 
   const sync = (): void => {
@@ -291,8 +354,8 @@ export function createProjectFeed(
     }
     readState();
     const at = epoch;
-    closeStream = openEvents(eventsUrl(live), (event) => {
-      onEvent(at, event);
+    closeStream = openEvents(eventsUrl(live), (event, data) => {
+      onEvent(at, event, data);
     });
   };
 
@@ -307,6 +370,7 @@ export function createProjectFeed(
       subscribe: operationLabels.subscribe,
     },
     operations: { getSnapshot: operations.getSnapshot, subscribe: operations.subscribe },
+    progress: { getSnapshot: progress.getSnapshot, subscribe: progress.subscribe },
     refresh: readState,
     dispose() {
       if (disposed) return;

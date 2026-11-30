@@ -44,6 +44,10 @@ export const strings = {
     waiting: "대기 중",
     running: "실행 중",
     cancel: "멈추기",
+    /** The accessible name of the step bar. */
+    stepBar: "진행률",
+    /** Which run of a batch of several this is. */
+    part: (index: number, count: number): string => `실행 ${String(index)}/${String(count)}`,
   },
   /** The bar over the grid while two or more are chosen. */
   selection: {

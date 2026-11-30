@@ -87,6 +87,21 @@ export class ComfyError extends Error {
   }
 }
 
+/**
+ * A submission whose graph the server validated and found errors in, with the server's sentences
+ * as the message. `promptId` is set when the server queued the graph all the same: ComfyUI
+ * answers 200 with `node_errors` when only some output nodes fail validation, and runs the rest.
+ * A caller that takes such a graph as refused cancels that prompt.
+ */
+export class ComfyValidationError extends ComfyError {
+  promptId: string | null;
+
+  constructor(message: string, status?: number, promptId: string | null = null) {
+    super(message, status);
+    this.promptId = promptId;
+  }
+}
+
 export interface SystemStats {
   comfyuiVersion: string | null;
   pythonVersion: string | null;

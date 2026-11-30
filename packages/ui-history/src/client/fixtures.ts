@@ -137,6 +137,7 @@ export function stateAt(
         proposals: {},
       },
     },
+    progress: {},
     assets,
   };
 }

@@ -530,7 +530,7 @@ export class ApiHandlers {
   /**
    * The project's current state.
    * @param project - the raw project ID.
-   * @returns the wire state, with every asset the current state mentions.
+   * @returns the wire state, with every asset the current state mentions and the progress of the unfinished records.
    * @throws ApiRequestError when the project is unknown.
    */
   getState(project: unknown): WireState {
@@ -542,6 +542,7 @@ export class ApiHandlers {
       (id) => this.assetOrNull(id),
       (ref) => this.project.assetsOf(state, ref),
       this.project.mentionedAssets(state),
+      this.project.progressOf(projectId),
     );
   }
 

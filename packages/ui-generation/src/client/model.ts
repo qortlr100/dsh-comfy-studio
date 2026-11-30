@@ -7,7 +7,7 @@ import type { WireCatalogEntry, WireState } from "@cs/api/wire";
 import { kindOfMime } from "@cs/asset/types";
 import type { AssetReview } from "@cs/asset/types";
 import type { FieldValue } from "@cs/generation/types";
-import type { ProjectRecord } from "@cs/project/types";
+import type { ProjectRecord, RecordProgress } from "@cs/project/types";
 import type { WorkflowItem, WorkflowTarget } from "@cs/workflow/types";
 import type {
   Batch,
@@ -16,6 +16,7 @@ import type {
   BatchOutput,
   BatchRun,
   BatchStatus,
+  ProgressLine,
   RerunBlock,
   RerunCall,
 } from "./contract.ts";
@@ -322,6 +323,29 @@ export function batchesOf(state: WireState | null): Batch[] {
  */
 export function isUnfinished(batch: Batch): boolean {
   return batch.status === "pending" || batch.status === "running";
+}
+
+/**
+ * @param progress - what an unfinished batch last reported; undefined when it has reported none.
+ * @returns what to draw of it; null when there is nothing to show beyond the status (no label, no step, and no run
+ *   number of a batch of several).
+ */
+export function progressLineOf(progress: RecordProgress | undefined): ProgressLine | null {
+  if (progress === undefined) return null;
+  const step =
+    progress.step === null
+      ? null
+      : {
+          value: progress.step.value,
+          max: progress.step.max,
+          fraction:
+            progress.step.max > 0
+              ? Math.min(1, Math.max(0, progress.step.value / progress.step.max))
+              : null,
+        };
+  const part = progress.part !== null && progress.part.count > 1 ? progress.part : null;
+  if (progress.label === null && step === null && part === null) return null;
+  return { label: progress.label, step, part: part === null ? null : { ...part } };
 }
 
 /**

@@ -1172,7 +1172,13 @@ describe("Runner", () => {
       (id, record) => defined(holder.runner, "the runner").execute(id, record),
       { cpu: 1, gpu: 1 },
     );
-    holder.runner = new Runner({ store, reducers, scheduler, assets: m.assets });
+    holder.runner = new Runner({
+      store,
+      reducers,
+      scheduler,
+      assets: m.assets,
+      progress: m.progress,
+    });
     reducers.register("proj", projReducer);
     await holder.runner.recover();
     scheduler.dispose();
@@ -1386,7 +1392,7 @@ function startGated(
     },
     { cpu: 4, gpu: 1 },
   );
-  const runner = new Runner({ store, reducers, scheduler, assets: m.assets });
+  const runner = new Runner({ store, reducers, scheduler, assets: m.assets, progress: m.progress });
   for (const key of STAND_IN_COMPONENTS) runner.registerComponent(key);
   reducers.register("proj", projReducer);
   holder.scheduler = scheduler;

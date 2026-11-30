@@ -1,7 +1,8 @@
 /**
  * A project's changes as a server-sent event stream: one event per Project change, named by its kind (`record` for an
- * appended record, `update` for a record update, `line` for a move of the current position or the last step), a
- * `catalog` event with no data whenever the generation catalog changed, and a comment line every keep-alive interval
+ * appended record, `update` for a record update, `line` for a move of the current position or the last step,
+ * `progress` for the progress a running record's operation reported, throttled per record and never after the record's
+ * final `update`), a `catalog` event with no data whenever the generation catalog changed, and a comment line every keep-alive interval
  * so proxies keep the response open.
  *
  * @module @cs/api/events
