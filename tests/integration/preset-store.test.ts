@@ -214,14 +214,25 @@ test("presets reach the agent as skills and an inline section; an agent's change
       ?.messages.filter((message) => message.text.includes("Decisions on your preset proposals"));
     expect(later).toHaveLength(1);
 
-    // The built-in note presets are always loaded and open to automatic changes: the section marks
-    // them as the agent's own notes, apart from the user's rules.
+    // The built-in note presets are always loaded and start with automatic improvement off: no
+    // mark yet, and an agent's edit of one is a proposal. Once the user switches one on, the
+    // section marks it as the agent's own notes, apart from the user's rules.
     const templates = await postJson<WirePreset[]>(page, "/api/cs/preset/templates", {});
     expect(templates.status).toBe(200);
     expect(templates.body.map((made) => made.name)).toEqual(["사용자 메모", "작업 메모"]);
+    expect(templates.body.map((made) => made.auto_improve)).toEqual([false, false]);
     await turn("notes", "nothing to call");
-    const withNotes = textOf(agentRequests(llm, "notes").at(-1), "system");
     const [userNotes] = templates.body;
+    const plain = textOf(agentRequests(llm, "notes").at(-1), "system");
+    expect(plain).toContain(`## 사용자 메모 (preset-${String(userNotes?.id)}, rev `);
+    expect(plain).not.toContain("notes you maintain");
+    const notesOn = await postJson<WirePreset>(page, "/api/cs/preset/update", {
+      id: userNotes?.id,
+      auto_improve: true,
+    });
+    expect(notesOn).toMatchObject({ status: 200, body: { auto_improve: true } });
+    await turn("marked", "nothing to call");
+    const withNotes = textOf(agentRequests(llm, "marked").at(-1), "system");
     expect(withNotes).toContain(`## 사용자 메모 (preset-${String(userNotes?.id)}, rev `);
     expect(withNotes).toContain("notes you maintain");
     expect(withNotes).toContain(`## Memo (preset-${memo.body.id}, rev ${memo.body.rev})`);
