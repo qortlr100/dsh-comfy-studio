@@ -1,7 +1,7 @@
 /**
  * Text a place to run gave (node and class names, model file names, metadata, failure messages) is data: before it
  * goes into an answer the agent or a view reads, it is put on one line and cut short, so that it cannot start lines of
- * its own in what the agent reads. The design is `docs/PLAN_4-4.md`.
+ * its own in what the agent reads. The design is `docs/archive/PLAN_4-4.md`.
  *
  * @module @cs/workflow/server-text
  */

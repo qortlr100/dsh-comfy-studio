@@ -1,7 +1,7 @@
 /**
  * The server lookups of the workflow component (stage 4-4): choosing the place to run a lookup reads, calling the
  * lookups of that catalog `graph` entry under a wait, the in-memory cache of model file metadata, and what the
- * readiness check and the server-runs listing make of the answers. The design is `docs/PLAN_4-4.md`.
+ * readiness check and the server-runs listing make of the answers. The design is `docs/archive/PLAN_4-4.md`.
  *
  * Every server call goes through the entry's lookups (`nodeCatalog`, `listModelFiles`, `modelFileMetadata`,
  * `listRuns`); this module never sees a backend or a key. What an entry gives out is already scrubbed of secrets. It is

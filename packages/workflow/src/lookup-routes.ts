@@ -6,7 +6,7 @@
  *
  * A bad query answers 400 and an unknown project or workflow 404, with the error body every `/api/cs` route answers
  * (`{ error, code }`, which the shell's `csShell.api` turns into an `ApiFailure`). A place that cannot be chosen or
- * read is an answer, not a refusal: the request itself worked. The design is `docs/PLAN_4-4.md`.
+ * read is an answer, not a refusal: the request itself worked. The design is `docs/archive/PLAN_4-4.md`.
  *
  * @module @cs/workflow/lookup-routes
  */

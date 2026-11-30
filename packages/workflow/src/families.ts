@@ -2,7 +2,7 @@
  * The model families of the files a graph loads (stage 4-4): which base models and LoRAs a graph names, which family
  * each belongs to, and a family resolver (`FamilyResolver`) for the family warnings of `@cs/comfy/family-checks`. The
  * rules and every family value are the library's (`@cs/comfy/model-families`); this module only gathers the files and
- * their metadata. The design is `docs/PLAN_4-4.md`.
+ * their metadata. The design is `docs/archive/PLAN_4-4.md`.
  *
  * A file's family is told in the order the library fixes: what the user declared (no storage for that exists yet, so
  * that step is always empty), then the file's metadata when the place to run gives it, then the file name. Reading

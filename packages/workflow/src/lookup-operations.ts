@@ -2,7 +2,7 @@
  * The lookup operations of the workflow component (stage 4-4): six reads of a place to run (node search, a node's
  * definition, a workflow's readiness, model files, model families, the server's runs) and `workflow.import_run`, which
  * makes a template from a run the server remembers. The host registers them only while the catalog holds a `graph`
- * entry. The reads write no record; their answers are cut to fixed sizes. The design is `docs/PLAN_4-4.md`; the names,
+ * entry. The reads write no record; their answers are cut to fixed sizes. The design is `docs/archive/PLAN_4-4.md`; the names,
  * the limits and the readiness answer are `lookup-wire.ts`.
  *
  * A call names its place with `target`; without it the place is the workflow's default place (for a call about a

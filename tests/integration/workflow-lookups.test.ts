@@ -1,10 +1,14 @@
-// The workflow component's server lookups (stage 4-4, docs/PLAN_4-4.md) on a real dsh with our bundle,
+// The workflow component's server lookups (stage 4-4, docs/archive/PLAN_4-4.md) on a real dsh with our bundle,
 // the fake model for the agent's turns and the fake ComfyUI server (comfy-fake.ts), registered with a
 // key: the six read tools and the import tool reach the agent only once a server is registered, a read
 // answers in a turn, the agent's import of a server run is a proposal that makes a workflow once
 // accepted, the user's import makes one at once, the three view routes answer the shapes of
 // `lookup-wire.ts` (a missing node class and a family warning among them), a run's report carries its
 // family warnings, and the server's key shows up nowhere the agent or the page can read.
+//
+// One more case runs only with CS_TEST_COMFY_URL, the address of a real ComfyUI server (never written
+// here): the lookups read that server's node catalog, model file list and run history. It asserts the
+// shapes only and prints none of the server's file names.
 
 import { afterEach, expect, test } from "vitest";
 import type { FakeReply, FakeRequest, FakeScript } from "../harness/llm.ts";
@@ -31,12 +35,14 @@ import {
 } from "./chat-rig.ts";
 import { startFakeComfy } from "./comfy-fake.ts";
 import {
+  EMPTY_GRAPH,
   SAMPLER_GRAPH,
   SERVER_NAME,
   catalogOf,
   getJson,
   importWorkflow,
   postJson,
+  registerServer,
   startRun,
   stateOf,
   timingPatch,
@@ -45,6 +51,8 @@ import {
 import type { WireRecord } from "./comfy-provider-rig.ts";
 
 afterEach(removeTempFiles);
+
+const REAL_SERVER = process.env["CS_TEST_COMFY_URL"] ?? "";
 
 /** A made-up key the fake server wants; it must never reach the agent or the page. */
 const KEY = "cs-test-lookup-key-5f1d0c";
@@ -296,3 +304,95 @@ test("the agent and the views read a registered server through the workflow look
     await comfy.close();
   }
 }, 120_000);
+
+test.skipIf(REAL_SERVER === "")(
+  "the lookups read a real ComfyUI server's nodes, model files and run history",
+  async () => {
+    const script: FakeScript = (request): FakeReply => {
+      if (isTitleRequest(request)) return { text: "Real lookups" };
+      const turn = turnOf(request);
+      if (turn === "nodes") {
+        return calledTool(request)
+          ? { text: "searched the real nodes" }
+          : {
+              toolCalls: [
+                {
+                  name: "cs_workflow_node_search",
+                  arguments: { query: "EmptyImage", reason: "find the node" },
+                },
+              ],
+            };
+      }
+      if (turn === "files") {
+        return calledTool(request)
+          ? { text: "listed the real files" }
+          : {
+              toolCalls: [
+                {
+                  name: "cs_workflow_model_files",
+                  arguments: { folder: "checkpoints", limit: 5, reason: "see what is there" },
+                },
+              ],
+            };
+      }
+      return { text: "plain reply" };
+    };
+
+    await withChat(script, async ({ llm, page }) => {
+      const project = await createProject(page);
+      const chat = visibleChat(page);
+      await registerServer(page, REAL_SERVER, "Real server");
+      await expect.poll(async () => (await catalogOf(page)).length, { timeout: 15_000 }).toBe(1);
+
+      // The agent's reads. The results are checked by shape; the file names are not printed.
+      await send(page, "cs-turn:nodes find a node");
+      await seeText(chat, "searched the real nodes");
+      await waitIdle(page);
+      const nodes = agentRequests(llm, "nodes").at(-1)?.messages.at(-1)?.text ?? "";
+      expect(nodes.includes('"class":"EmptyImage"')).toBe(true);
+      await send(page, "cs-turn:files list the checkpoints");
+      await seeText(chat, "listed the real files");
+      await waitIdle(page);
+      const files = agentRequests(llm, "files").at(-1)?.messages.at(-1)?.text ?? "";
+      expect(/"folder":"checkpoints","total":\d+/.test(files)).toBe(true);
+
+      // A workflow of two built-in nodes is ready there, with its candidates told from the node catalog.
+      const workflow = await importWorkflow(page, project.id, EMPTY_GRAPH, "empty");
+      const readiness = await getJson<ReadinessAnswer>(
+        page,
+        `${LOOKUP_ROUTES.readiness}?project=${project.id}&workflow=${workflow}`,
+      );
+      expect(readiness.status).toBe(200);
+      expect(readiness.body).toMatchObject({ ok: true, ready: true, missing_nodes: [] });
+      const candidates = await getJson<CandidatesAnswer>(
+        page,
+        `${LOOKUP_ROUTES.candidates}?project=${project.id}&workflow=${workflow}`,
+      );
+      expect(candidates.body.catalog).toBe(true);
+      expect(
+        candidates.body.candidates.map((candidate) => `${candidate.node}.${candidate.input}`),
+      ).toEqual(expect.arrayContaining(["1.width", "1.height"]));
+
+      // The run it makes is in the server's history and becomes a workflow.
+      const started = await startRun(page, project.id, { workflow });
+      expect(started.status).toBe(200);
+      expect((await waitEnded(page, project.id, started.body.id)).status).toBe("done");
+      const listed = await getJson<ServerRunsAnswer>(
+        page,
+        `${LOOKUP_ROUTES.serverRuns}?project=${project.id}&limit=50`,
+      );
+      expect(listed.status).toBe(200);
+      if (!listed.body.supported || !listed.body.ok) throw new Error("The runs were not listed.");
+      const ours = listed.body.runs.find((item) => item.classes.includes("EmptyImage"));
+      if (ours === undefined) throw new Error("The server's history has no run of the graph.");
+      const imported = await postJson<WireRecord>(page, "/api/cs/operation", {
+        project: project.id,
+        operation: "workflow.import_run",
+        params: { run: ours.run, name: "From the real server" },
+        surface: "view",
+      });
+      expect(imported).toMatchObject({ status: 200, body: { status: "done", actor: "user" } });
+    });
+  },
+  120_000,
+);

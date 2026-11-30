@@ -1,4 +1,4 @@
-// The workflow view's three lookups (docs/PLAN_4-4.md "화면") on a real dsh with the fake ComfyUI
+// The workflow view's three lookups (docs/archive/PLAN_4-4.md "화면") on a real dsh with the fake ComfyUI
 // server (comfy-fake.ts) registered as the one place to run:
 //   (a) "필드 더하기": the candidates of a workflow's inputs, an exposed one shown but not pickable, a
 //       pick saved through `workflow.update`;
