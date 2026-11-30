@@ -54,6 +54,8 @@ function fakeShell(
     problems?: string[];
     staged?: unknown;
     answer?: unknown;
+    /** `get` rejects with this. */
+    getFails?: Error;
     /** Switch to this project while the check is out. */
     leaveDuringCheck?: string;
     /** Switch to this project while the upload is out. */
@@ -97,7 +99,9 @@ function fakeShell(
       history: () => Promise.reject(new Error("unused")),
       get(path, query) {
         gets.push({ path, query });
-        return Promise.resolve(options.answer);
+        return options.getFails === undefined
+          ? Promise.resolve(options.answer)
+          : Promise.reject(options.getFails);
       },
       text: () => Promise.reject(new Error("unused")),
       post: () => Promise.reject(new Error("unused")),
@@ -265,6 +269,82 @@ describe("createWorkflowActions", () => {
     const fake = fakeShell({ leaveDuringCheck: "other" });
     expect(await createWorkflowActions(fake.shell).startRun(request)).toBeNull();
     expect(fake.runs).toEqual([]);
+  });
+
+  it("reads the three lookup routes with the open project and the place, and parses the answers", async () => {
+    const readiness = fakeShell({
+      answer: {
+        target: { provider: "comfy", target: "one" },
+        ok: true,
+        ready: true,
+        missing_nodes: [],
+        missing_models: [],
+        unverifiable: [],
+        warnings: [],
+        families: [],
+      },
+    });
+    const read = await createWorkflowActions(readiness.shell).readiness("w1", {
+      provider: "comfy",
+      target: "one",
+    });
+    expect(read.ok && "ready" in read.value && read.value.ready).toBe(true);
+    expect(readiness.gets).toEqual([
+      {
+        path: "/api/cs/workflow/readiness",
+        query: { project: "p", workflow: "w1", provider: "comfy", target: "one" },
+      },
+    ]);
+
+    const runs = fakeShell({ answer: { supported: false, target: null, message: "none" } });
+    await createWorkflowActions(runs.shell).serverRuns(null);
+    expect(runs.gets).toEqual([{ path: "/api/cs/workflow/server-runs", query: { project: "p" } }]);
+
+    const candidates = fakeShell({ answer: { catalog: false, candidates: [] } });
+    expect(await createWorkflowActions(candidates.shell).candidates("w1")).toEqual({
+      ok: true,
+      value: { catalog: false, candidates: [] },
+    });
+    expect(candidates.gets).toEqual([
+      { path: "/api/cs/workflow/candidates", query: { project: "p", workflow: "w1" } },
+    ]);
+  });
+
+  it("answers a failed read quietly: no toast, no sentence for a host without the route", async () => {
+    const missing = fakeShell({
+      getFails: Object.assign(new Error("not found"), { status: 404 }),
+    });
+    const actions = createWorkflowActions(missing.shell);
+    expect(await actions.candidates("w1")).toEqual({ ok: false, message: null });
+    const refused = fakeShell({ getFails: Object.assign(new Error("bad"), { status: 400 }) });
+    expect(await createWorkflowActions(refused.shell).serverRuns(null)).toEqual({
+      ok: false,
+      message: "bad",
+    });
+    const odd = fakeShell({ answer: { surprise: true } });
+    expect(await createWorkflowActions(odd.shell).readiness("w1", null)).toEqual({
+      ok: false,
+      message: null,
+    });
+    expect(missing.failures).toEqual([]);
+    expect(refused.failures).toEqual([]);
+    expect(odd.failures).toEqual([]);
+  });
+
+  it("imports a server's run as the user through the operation", async () => {
+    const fake = fakeShell();
+    const params = { target: { provider: "comfy", target: "one" }, run: "abcdef123456" };
+    expect(await createWorkflowActions(fake.shell).importRun(params)).toBe("rec-1");
+    expect(fake.runs).toEqual([
+      {
+        operation: "workflow.import_run",
+        params,
+        intent: expect.stringContaining("abcdef12"),
+      },
+    ]);
+    const failing = fakeShell({ fail: true });
+    expect(await createWorkflowActions(failing.shell).importRun({ run: "r" })).toBeNull();
+    expect(failing.failures).toHaveLength(1);
   });
 
   it("reports a refused run and answers null", async () => {

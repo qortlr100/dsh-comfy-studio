@@ -5,8 +5,10 @@
 import { ASSET_ROUTES } from "@cs/asset/types";
 import { GEN_OPERATIONS } from "@cs/generation/types";
 import type { RunCall, ShellService } from "@cs/ui-shell/service";
+import { LOOKUP_OPERATIONS, LOOKUP_ROUTES } from "@cs/workflow/lookup-wire";
 import { WORKFLOW_OPERATIONS } from "@cs/workflow/types";
-import type { RunRequest, WorkflowActions } from "./contract.ts";
+import type { LookupResult, RunRequest, WorkflowActions } from "./contract.ts";
+import { parseCandidates, parseReadiness, parseServerRuns } from "./lookups.ts";
 import { foreignWorkflows, projectChoices } from "./model.ts";
 import { strings } from "./strings.ts";
 
@@ -41,6 +43,16 @@ function runCall(request: RunRequest): RunCall {
     inputs: request.inputs,
     intent: strings.intents.run(request.name),
   };
+}
+
+/**
+ * @param error - what a read threw.
+ * @returns the sentence to show; null when the host has no such route (404) or sent none.
+ */
+function lookupMessage(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  if ("status" in error && error.status === 404) return null;
+  return error instanceof Error && error.message !== "" ? error.message : null;
 }
 
 /**
@@ -183,5 +195,67 @@ export function createWorkflowActions(shell: WorkflowShell): WorkflowActions {
     }
   };
 
-  return { importFile, update, remove, copyFrom, projects, workflowsOf, startRun };
+  /**
+   * Read a lookup route of the open project. A failure is a result, not a toast.
+   * @param path - the route.
+   * @param query - its query besides the project.
+   * @param parse - reads the answer.
+   * @returns what the read came to.
+   */
+  const lookup = async <T>(
+    path: string,
+    query: Readonly<Record<string, string | undefined>>,
+    parse: (answer: unknown) => T | null,
+  ): Promise<LookupResult<T>> => {
+    const project = shell.project.getSnapshot().projectId;
+    if (project === null) return { ok: false, message: null };
+    try {
+      const value = parse(await shell.api.get(path, { project, ...query }));
+      return value === null ? { ok: false, message: null } : { ok: true, value };
+    } catch (error) {
+      return { ok: false, message: lookupMessage(error) };
+    }
+  };
+
+  const candidates: WorkflowActions["candidates"] = (workflow) =>
+    lookup(LOOKUP_ROUTES.candidates, { workflow }, parseCandidates);
+
+  const serverRuns: WorkflowActions["serverRuns"] = (target) =>
+    lookup(
+      LOOKUP_ROUTES.serverRuns,
+      target === null ? {} : { provider: target.provider, target: target.target },
+      parseServerRuns,
+    );
+
+  const readiness: WorkflowActions["readiness"] = (workflow, target) =>
+    lookup(
+      LOOKUP_ROUTES.readiness,
+      {
+        workflow,
+        ...(target === null ? {} : { provider: target.provider, target: target.target }),
+      },
+      parseReadiness,
+    );
+
+  const importRun: WorkflowActions["importRun"] = (params) =>
+    run({
+      operation: LOOKUP_OPERATIONS.importRun,
+      // The contract type is an interface: spread it into a plain record for the call.
+      params: { ...params },
+      intent: strings.intents.importRun(params.name ?? params.run.slice(0, 8)),
+    });
+
+  return {
+    importFile,
+    update,
+    remove,
+    copyFrom,
+    projects,
+    workflowsOf,
+    startRun,
+    candidates,
+    serverRuns,
+    readiness,
+    importRun,
+  };
 }

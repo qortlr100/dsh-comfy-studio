@@ -102,6 +102,7 @@ interface ReadReport {
   values: Record<string, FieldValue> | null;
   runs: { seeds: Record<string, number>; outputs: string[]; error: BatchRun["error"] }[];
   stopped: boolean;
+  warnings: string[];
 }
 
 /**
@@ -139,6 +140,12 @@ function readReport(report: Readonly<Record<string, unknown>> | undefined): Read
     values: isObject(report["values"]) ? fieldValues(report["values"]) : null,
     runs,
     stopped: report["stopped"] === true,
+    // New in 4-4 and optional: an older report has none.
+    warnings: Array.isArray(report["warnings"])
+      ? report["warnings"].filter(
+          (line): line is string => typeof line === "string" && line.trim() !== "",
+        )
+      : [],
   };
 }
 
@@ -284,6 +291,7 @@ function batchOf(record: ProjectRecord, source: OutputSource): Batch {
     actor: record.actor,
     errorMessage: record.error?.message ?? null,
     stopped: report?.stopped === true,
+    warnings: report?.warnings ?? [],
     runs,
     outputs: runs.flatMap((run) => run.outputs),
     values: report?.values ?? fieldValues(params["values"]),

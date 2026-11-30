@@ -54,7 +54,7 @@ export interface DetailProps {
   onLoad: () => void;
   /** Keep the draft over what changed. */
   onKeep: () => void;
-  actions: Pick<WorkflowActions, "remove">;
+  actions: Pick<WorkflowActions, "remove" | "candidates" | "readiness">;
   onDeleted: () => void;
 }
 
@@ -132,6 +132,7 @@ export function Detail({
             entry={entry}
             draft={draft}
             busy={saving || blocked}
+            actions={actions}
             onEdit={onEdit}
             onRevert={() => {
               onRevert("fields");
@@ -151,6 +152,7 @@ export function Detail({
             itemsFor={itemsFor}
             running={running}
             onRun={onRun}
+            actions={actions}
           />
         )}
       </div>

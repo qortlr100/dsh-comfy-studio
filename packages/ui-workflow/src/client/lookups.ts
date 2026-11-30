@@ -1,0 +1,517 @@
+// The workflow view's reading of the server lookups (stage 4-4): the three read routes of
+// `@cs/workflow/lookup-wire` and what the screen makes of their answers. No React, no fetch. An
+// answer is read defensively: a route this host does not have (an older host answers 404), or an
+// answer of another shape, is a failed read, never a thrown error.
+
+import type {
+  CandidatesAnswer,
+  FamilyEvidence,
+  FieldCandidate,
+  ImportRunParams,
+  LookupTarget,
+  ModelFileFamily,
+  ModelFileUse,
+  ReadinessAnswer,
+  ServerRunItem,
+  ServerRunsAnswer,
+} from "@cs/workflow/lookup-wire";
+import type { WorkflowParam } from "@cs/comfy/workflow";
+import type { LookupResult, TargetKey, WorkflowEntry } from "./contract.ts";
+import { isRecord, nameError } from "./model.ts";
+import { strings } from "./strings.ts";
+
+// ---------------------------------------------------------------------------------------------
+// What a read came to
+
+/** What a component keeps of a read. */
+export type Load<T> =
+  | { readonly phase: "loading" }
+  | { readonly phase: "failed"; readonly message: string | null }
+  | { readonly phase: "ready"; readonly value: T };
+
+/**
+ * @param result - what a read came to.
+ * @returns the state a component keeps.
+ */
+export function loadOf<T>(result: LookupResult<T>): Load<T> {
+  return result.ok
+    ? { phase: "ready", value: result.value }
+    : { phase: "failed", message: result.message };
+}
+
+/**
+ * A ticket counter for requests of which only the newest counts: the answer of an older request
+ * that arrives late is dropped.
+ * @returns `begin()` to start a request (it gives the ticket) and `current(ticket)` to ask whether the ticket is still the newest.
+ */
+export function createLatest(): {
+  begin(this: void): number;
+  current(this: void, ticket: number): boolean;
+} {
+  let newest = 0;
+  return {
+    begin: () => {
+      newest += 1;
+      return newest;
+    },
+    current: (ticket) => ticket === newest,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading the answers
+
+/**
+ * @param value - any value.
+ * @returns whether it is an array of strings.
+ */
+function isStrings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+/**
+ * @param value - any value.
+ * @returns the place it names; null when it is not one.
+ */
+function targetOf(value: unknown): LookupTarget | null {
+  if (!isRecord(value)) return null;
+  const { provider, target } = value;
+  return typeof provider === "string" && typeof target === "string" ? { provider, target } : null;
+}
+
+/**
+ * @param value - any value.
+ * @returns whether it is an exposed field as far as this screen needs to draw and send it.
+ */
+function isParam(value: unknown): value is WorkflowParam {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value["id"] === "string" &&
+    typeof value["nodeId"] === "string" &&
+    typeof value["input"] === "string" &&
+    typeof value["label"] === "string" &&
+    typeof value["type"] === "string" &&
+    (typeof value["default"] === "string" ||
+      typeof value["default"] === "number" ||
+      typeof value["default"] === "boolean")
+  );
+}
+
+/**
+ * @param value - the body of the candidates route.
+ * @returns the answer; null when it is not one. A malformed candidate is left out.
+ */
+export function parseCandidates(value: unknown): CandidatesAnswer | null {
+  if (!isRecord(value) || !Array.isArray(value["candidates"])) return null;
+  const candidates: FieldCandidate[] = [];
+  for (const item of value["candidates"]) {
+    if (!isRecord(item) || !isParam(item["field"])) continue;
+    const { node, input, class_type: classType, title, exposed } = item;
+    if (typeof node !== "string" || typeof input !== "string" || typeof classType !== "string") {
+      continue;
+    }
+    candidates.push({
+      node,
+      input,
+      class_type: classType,
+      title: typeof title === "string" && title !== "" ? title : null,
+      field: item["field"],
+      exposed: exposed === true,
+    });
+  }
+  return { catalog: value["catalog"] === true, candidates };
+}
+
+/**
+ * @param value - one item of a run list.
+ * @returns the run; null when it is not one.
+ */
+function runOf(value: unknown): ServerRunItem | null {
+  if (!isRecord(value) || typeof value["run"] !== "string" || value["run"] === "") return null;
+  const { queued_at: queuedAt, nodes, classes, imported } = value;
+  return {
+    run: value["run"],
+    queued_at: typeof queuedAt === "string" ? queuedAt : null,
+    nodes: typeof nodes === "number" ? nodes : 0,
+    classes: isStrings(classes) ? classes : [],
+    imported: typeof imported === "string" && imported !== "" ? imported : null,
+  };
+}
+
+/**
+ * @param value - the body of the server-runs route.
+ * @returns the answer; null when it is not one.
+ */
+export function parseServerRuns(value: unknown): ServerRunsAnswer | null {
+  if (!isRecord(value)) return null;
+  const target = targetOf(value["target"]);
+  const message = typeof value["message"] === "string" ? value["message"] : "";
+  if (value["supported"] === false) return { supported: false, target, message };
+  if (value["supported"] !== true || target === null) return null;
+  if (value["ok"] === false) return { supported: true, ok: false, target, message };
+  if (value["ok"] !== true || !Array.isArray(value["runs"])) return null;
+  const runs: ServerRunItem[] = [];
+  for (const item of value["runs"]) {
+    const run = runOf(item);
+    if (run !== null) runs.push(run);
+  }
+  return { supported: true, ok: true, target, runs };
+}
+
+/**
+ * @param value - any value.
+ * @returns the model file uses in it; a malformed one is left out.
+ */
+function usesOf(value: unknown): ModelFileUse[] {
+  if (!Array.isArray(value)) return [];
+  const uses: ModelFileUse[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const { node, input, file } = item;
+    if (typeof node === "string" && typeof input === "string" && typeof file === "string") {
+      uses.push({ node, input, file });
+    }
+  }
+  return uses;
+}
+
+const EVIDENCE: readonly FamilyEvidence[] = [
+  "declared",
+  "metadata",
+  "filename",
+  "unknown",
+  "conflict",
+];
+
+/**
+ * @param value - any value.
+ * @returns the evidence it names; "unknown" when it is none.
+ */
+function evidenceOf(value: unknown): FamilyEvidence {
+  return EVIDENCE.find((evidence) => evidence === value) ?? "unknown";
+}
+
+/**
+ * @param value - any value.
+ * @returns the files with their families; a malformed one is left out.
+ */
+function familiesOf(value: unknown): ModelFileFamily[] {
+  if (!Array.isArray(value)) return [];
+  const found: ModelFileFamily[] = [];
+  for (const item of value) {
+    const [use] = usesOf([item]);
+    if (use === undefined || !isRecord(item)) continue;
+    const { family, family_name: familyName } = item;
+    found.push({
+      ...use,
+      family: typeof family === "string" ? family : null,
+      family_name: typeof familyName === "string" && familyName !== "" ? familyName : null,
+      evidence: evidenceOf(item["evidence"]),
+    });
+  }
+  return found;
+}
+
+/**
+ * @param value - the body of the readiness route.
+ * @returns the answer; null when it is not one.
+ */
+export function parseReadiness(value: unknown): ReadinessAnswer | null {
+  if (!isRecord(value)) return null;
+  const message = typeof value["message"] === "string" ? value["message"] : "";
+  const target = targetOf(value["target"]);
+  if (value["target"] === null) return { target: null, message };
+  if (target === null) return null;
+  if (value["ok"] === false) return { target, ok: false, message };
+  if (value["ok"] !== true) return null;
+  return {
+    target,
+    ok: true,
+    ready: value["ready"] === true,
+    missing_nodes: isStrings(value["missing_nodes"]) ? value["missing_nodes"] : [],
+    missing_models: usesOf(value["missing_models"]),
+    unverifiable: usesOf(value["unverifiable"]),
+    warnings: isStrings(value["warnings"]) ? value["warnings"] : [],
+    families: familiesOf(value["families"]),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The candidates of a field
+
+/** More candidates than this get a filter box. */
+export const CANDIDATE_FILTER_FROM = 12;
+
+/** The longest value the candidate list shows. */
+const VALUE_CHARS = 60;
+
+/** Whether a candidate can be picked: it is not exposed yet and not already in the draft. */
+export type CandidateState = "free" | "exposed" | "picked";
+
+/** One candidate as the picker draws it. */
+export interface CandidateRow {
+  readonly candidate: FieldCandidate;
+  readonly state: CandidateState;
+  /** The current value, one line, cut. */
+  readonly value: string;
+}
+
+/** The candidates of one node. */
+export interface CandidateGroup {
+  readonly node: string;
+  readonly classType: string;
+  readonly title: string | null;
+  readonly rows: readonly CandidateRow[];
+}
+
+/**
+ * @param value - a field's current value.
+ * @returns it as one cut line.
+ */
+export function valueText(value: string | number | boolean): string {
+  const text = String(value).replace(/\s+/g, " ").trim();
+  const chars = Array.from(text);
+  return chars.length > VALUE_CHARS ? `${chars.slice(0, VALUE_CHARS).join("")}…` : text;
+}
+
+/**
+ * @param a - a node id.
+ * @param b - a node id.
+ * @returns the order of two node ids: numbers by value, the rest after them by text.
+ */
+function compareNodes(a: string, b: string): number {
+  const x = Number(a);
+  const y = Number(b);
+  const xNumber = a.trim() !== "" && Number.isFinite(x);
+  const yNumber = b.trim() !== "" && Number.isFinite(y);
+  if (xNumber && yNumber && x !== y) return x - y;
+  if (xNumber !== yNumber) return xNumber ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * @param candidate - a candidate.
+ * @param query - what the user typed.
+ * @returns whether the node's title or class, the input's name, the node id or the value contains it.
+ */
+function matches(candidate: FieldCandidate, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return true;
+  return [
+    candidate.title ?? "",
+    candidate.class_type,
+    candidate.input,
+    candidate.node,
+    String(candidate.field.default),
+  ].some((text) => text.toLowerCase().includes(needle));
+}
+
+/**
+ * @param candidate - a candidate.
+ * @param draft - the fields of the draft list.
+ * @returns whether the candidate's field is already in that list.
+ */
+function inDraft(candidate: FieldCandidate, draft: readonly WorkflowParam[]): boolean {
+  return draft.some(
+    (field) =>
+      field.id === candidate.field.id ||
+      (field.nodeId === candidate.node && field.input === candidate.input),
+  );
+}
+
+/**
+ * @param answer - the candidates of the workflow.
+ * @param draft - the fields of the draft list (what a pick would be added to).
+ * @param query - the filter text.
+ * @returns the candidates the filter keeps, grouped by node in node order; inputs stay in the order the host gave.
+ */
+export function candidateGroups(
+  answer: CandidatesAnswer,
+  draft: readonly WorkflowParam[],
+  query: string,
+): CandidateGroup[] {
+  const groups = new Map<string, CandidateRow[]>();
+  const first = new Map<string, FieldCandidate>();
+  for (const candidate of answer.candidates) {
+    if (!matches(candidate, query)) continue;
+    const state: CandidateState = candidate.exposed
+      ? "exposed"
+      : inDraft(candidate, draft)
+        ? "picked"
+        : "free";
+    const row: CandidateRow = { candidate, state, value: valueText(candidate.field.default) };
+    const rows = groups.get(candidate.node);
+    if (rows === undefined) {
+      groups.set(candidate.node, [row]);
+      first.set(candidate.node, candidate);
+    } else {
+      rows.push(row);
+    }
+  }
+  return [...groups.entries()]
+    .toSorted(([a], [b]) => compareNodes(a, b))
+    .map(([node, rows]) => ({
+      node,
+      classType: first.get(node)?.class_type ?? "",
+      title: first.get(node)?.title ?? null,
+      rows,
+    }));
+}
+
+/**
+ * @param answer - the candidates of the workflow.
+ * @param draft - the fields of the draft list.
+ * @returns how many candidates can still be picked.
+ */
+export function freeCount(answer: CandidatesAnswer, draft: readonly WorkflowParam[]): number {
+  return answer.candidates.filter((candidate) => !candidate.exposed && !inDraft(candidate, draft))
+    .length;
+}
+
+/**
+ * @param fields - the draft list.
+ * @param candidate - the candidate picked.
+ * @returns the list with the candidate's field at its end; the list itself when the field is in it already.
+ */
+export function addCandidate(
+  fields: readonly WorkflowParam[],
+  candidate: FieldCandidate,
+): readonly WorkflowParam[] {
+  return inDraft(candidate, fields) ? fields : [...fields, candidate.field];
+}
+
+// ---------------------------------------------------------------------------------------------
+// The runs a server remembers
+
+/** The most class names a run's line shows. */
+const CLASSES_SHOWN = 4;
+
+/**
+ * @param run - a run of the server's history.
+ * @returns the class names for its line: the first few, then how many more.
+ */
+export function classesLine(run: ServerRunItem): string {
+  const shown = run.classes.slice(0, CLASSES_SHOWN).join(", ");
+  const more = run.classes.length - CLASSES_SHOWN;
+  return more > 0 ? `${shown} ${strings.importRun.moreClasses(more)}` : shown;
+}
+
+/** One run as the import picker draws it. */
+export interface RunRow {
+  readonly run: ServerRunItem;
+  /** The name of the template made from this graph already; null when none (or when it is gone from the project). */
+  readonly importedName: string | null;
+}
+
+/**
+ * @param runs - the server's runs.
+ * @param workflows - the project's workflows.
+ * @returns the rows to draw; every run stays pickable, an imported one is marked.
+ */
+export function runRows(
+  runs: readonly ServerRunItem[],
+  workflows: readonly WorkflowEntry[],
+): RunRow[] {
+  return runs.map((run) => ({
+    run,
+    importedName:
+      run.imported === null
+        ? null
+        : (workflows.find((entry) => entry.id === run.imported)?.name ?? null),
+  }));
+}
+
+/**
+ * @param runs - the server's runs.
+ * @param wanted - a run id.
+ * @returns whether the list has the run.
+ */
+export function hasRun(runs: readonly ServerRunItem[], wanted: string | null): boolean {
+  return wanted !== null && runs.some((run) => run.run === wanted);
+}
+
+/**
+ * @param name - the name field as typed.
+ * @returns the reason the name is refused; null when it is fine or empty (the host names the template).
+ */
+export function importNameError(name: string): string | null {
+  return name.trim() === "" ? null : nameError(name);
+}
+
+/**
+ * @param target - the place chosen; null when the host picks (there is only one).
+ * @param run - the run id.
+ * @param name - the name field as typed.
+ * @returns the params of `workflow.import_run`.
+ */
+export function importRunParams(
+  target: TargetKey | null,
+  run: string,
+  name: string,
+): ImportRunParams {
+  const trimmed = name.trim();
+  return {
+    ...(target === null ? {} : { target: { provider: target.provider, target: target.target } }),
+    run,
+    ...(trimmed === "" ? {} : { name: trimmed }),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The readiness line
+
+/** What the readiness line shows. */
+export type ReadinessView =
+  /** Nothing: no place to run (the run section says so), or nothing was asked. */
+  | { readonly kind: "none" }
+  | { readonly kind: "failed"; readonly message: string }
+  | {
+      readonly kind: "checked";
+      /** "준비됨", or what is missing, joined. */
+      readonly headline: string;
+      readonly ready: boolean;
+      readonly missingNodes: readonly string[];
+      readonly missingModels: readonly ModelFileUse[];
+      readonly unverifiable: readonly ModelFileUse[];
+      readonly warnings: readonly string[];
+      /** The families found, file to family name; files whose family is not known are left out. */
+      readonly families: readonly { readonly file: string; readonly family: string }[];
+      /** Whether the line opens to the lists of what is missing. */
+      readonly expandable: boolean;
+    };
+
+/**
+ * @param answer - what the readiness read came to; null when none was asked.
+ * @returns what the line shows.
+ */
+export function readinessView(answer: ReadinessAnswer | null): ReadinessView {
+  if (answer === null || answer.target === null) return { kind: "none" };
+  if (!answer.ok) return { kind: "failed", message: answer.message };
+  const parts: string[] = [];
+  if (answer.missing_nodes.length > 0) {
+    parts.push(strings.readiness.missingNodes(answer.missing_nodes.length));
+  }
+  if (answer.missing_models.length > 0) {
+    parts.push(strings.readiness.missingModels(answer.missing_models.length));
+  }
+  if (answer.unverifiable.length > 0) {
+    parts.push(strings.readiness.unverifiable(answer.unverifiable.length));
+  }
+  const families = answer.families.flatMap((entry) =>
+    entry.family_name === null ? [] : [{ file: entry.file, family: entry.family_name }],
+  );
+  return {
+    kind: "checked",
+    headline: parts.length === 0 ? strings.readiness.ready : parts.join(" · "),
+    ready: parts.length === 0,
+    missingNodes: answer.missing_nodes,
+    missingModels: answer.missing_models,
+    unverifiable: answer.unverifiable,
+    warnings: answer.warnings,
+    families,
+    expandable:
+      answer.missing_nodes.length > 0 ||
+      answer.missing_models.length > 0 ||
+      answer.unverifiable.length > 0,
+  };
+}
