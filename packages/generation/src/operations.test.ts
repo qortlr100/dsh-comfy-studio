@@ -9,7 +9,7 @@ import { fakeGraphEntry, type FakeGraphEntry } from "@cs/catalog/testing/fake-pr
 import type { AssetId, OperationResult, RecordId, RecordProgress } from "@cs/project/types";
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { describe, expect, it, vi } from "vitest";
-import { mount, type Mounted } from "./testing/mount.ts";
+import { graphWithImage, mount, type Mounted } from "./testing/mount.ts";
 import {
   GEN_OPERATIONS,
   type GenGetReport,
@@ -302,6 +302,30 @@ describe("gen.run", () => {
     );
     const plain = await f.runToEnd({ workflow });
     expect(spec.summarize(plain)).toBe('ran "Flow": 2 outputs from 1 of 1 run');
+  });
+
+  it("reports the family warnings of the graph it ran, and none for a graph that has none", async () => {
+    const f = await mount();
+    f.register(fakeGraphEntry());
+    const graph = graphWithImage();
+    graph["4"] = {
+      class_type: "CheckpointLoaderSimple",
+      inputs: { ckpt_name: "cs-test-flux1-made-up.safetensors" },
+    };
+    const flux = await f.makeWorkflow({ graph, name: "Flux" });
+    const plain = await f.makeWorkflow();
+
+    const warned = await f.runToEnd({ workflow: flux });
+    expect(warned.status).toBe("done");
+    const warnings = reportOf(f, warned.id).warnings ?? [];
+    expect(
+      warnings.some((line) => line.startsWith("node 3.cfg: ") && line.includes("FLUX.1")),
+    ).toBe(true);
+    const got = await f.call(GEN_OPERATIONS.get, { record: warned.id });
+    expect(standIn<GenGetReport>(got.report).warnings).toEqual(warnings);
+
+    const quiet = await f.runToEnd({ workflow: plain });
+    expect(reportOf(f, quiet.id).warnings).toBeUndefined();
   });
 });
 

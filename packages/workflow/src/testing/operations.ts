@@ -21,6 +21,7 @@ import {
   startModules,
   userOrigin,
 } from "@cs/project/testing/support";
+import { tellFamilies } from "../families.ts";
 import { workflowOperations } from "../operations.ts";
 import { workflowReducer } from "../reducer.ts";
 import {
@@ -99,6 +100,9 @@ export async function mount(setup: { objectInfo?: ObjectInfo; withHas?: boolean 
       // Like the real service, an aborted wait answers nothing.
       return (state.hold ?? Promise.resolve()).then(() => state.objectInfo);
     },
+    // No place gives metadata here: families are told by file name, as the real service does without one.
+    familyOf: async (graphs) =>
+      (await tellFamilies(graphs, null, { maxFiles: 0, waitMs: 0 })).resolver,
   });
   m.runner.registerComponent("workflow");
   m.reducers.register("workflow", workflowReducer);

@@ -65,6 +65,11 @@ export interface OperationDeps {
   assets(): Pick<AssetStore, "get" | "read" | "url" | "has">;
   /** The media type of an asset; throws ProjectError `unknown_asset`. */
   mimeOf(asset: AssetId): string;
+  /**
+   * The values of a graph that do not suit the model family of its base model, one line each, for the report; empty
+   * for none. Never rejects and gives up after a few seconds.
+   */
+  familyWarnings(graph: Graph, target: WorkflowTarget, signal: AbortSignal): Promise<string[]>;
 }
 
 const BASE = {
@@ -347,7 +352,16 @@ export function runOperation(deps: OperationDeps): OperationSpec {
       if (context.checkpoint === null) {
         const entry = deps.entry(params.target, workflow.item.target);
         const key = { provider: entry.provider, target: entry.target };
-        return await runBatch(deps, context, plan, { entry, key }, workflow, assets, null);
+        const warnings = familyWarningsOf(deps, plan.graph, key, context.signal);
+        return await runBatch(
+          deps,
+          context,
+          plan,
+          { entry, key, warnings },
+          workflow,
+          assets,
+          null,
+        );
       }
       // A restart: the batch goes on from where the earlier process saved it. Starting it again from zero is no
       // answer to a checkpoint that cannot be read, since the runs that ended put their outputs in the project.
@@ -359,17 +373,38 @@ export function runOperation(deps: OperationDeps): OperationSpec {
       // state) unless the catalog changed meanwhile for a workflow without a target that ran on "the only entry"; the
       // run the server holds can only be followed where it was queued, so the checkpoint's entry is the one.
       const entry = entryAt(deps, saved.target);
+      // The warnings are not in the checkpoint: a resumed batch tells them again.
+      const warnings = familyWarningsOf(deps, plan.graph, saved.target, context.signal);
       return await runBatch(
         deps,
         context,
         plan,
-        { entry, key: saved.target },
+        { entry, key: saved.target, warnings },
         workflow,
         assets,
         saved,
       );
     },
   };
+}
+
+/**
+ * Start telling the family warnings of a batch's graph, alongside the runs.
+ * @param deps - the host.
+ * @param graph - the prepared graph.
+ * @param key - the place it runs on.
+ * @param signal - the record's signal.
+ * @returns the warnings; never rejects (a failure is no warnings).
+ */
+function familyWarningsOf(
+  deps: OperationDeps,
+  graph: Graph,
+  key: WorkflowTarget,
+  signal: AbortSignal,
+): Promise<string[]> {
+  return Promise.resolve()
+    .then(() => deps.familyWarnings(graph, key, signal))
+    .catch(() => []);
 }
 
 /** The failure of a resumed batch whose checkpoint cannot be read. */
@@ -418,6 +453,8 @@ interface BatchPlace {
   // oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- "graph" is the only primitive today; it is not the default by design.
   entry: CatalogEntry<"graph"> | null;
   key: WorkflowTarget;
+  /** The family warnings of the batch's graph, told while it runs. */
+  warnings: Promise<string[]>;
 }
 
 /**
@@ -430,7 +467,7 @@ interface BatchPlace {
  * @param deps - the host.
  * @param context - the running record.
  * @param plan - the plan.
- * @param place - the entry to run on and its key.
+ * @param place - the entry to run on, its key and the family warnings.
  * @param workflow - the workflow.
  * @param assets - the assets of the `media` inputs, in order.
  * @param saved - the checkpoint of a resumed batch; null for a first execution.
@@ -546,6 +583,7 @@ async function runBatch(
     mime: "application/json",
     name: `${plan.label}.graph.json`,
   });
+  const warnings = await place.warnings;
   const report: GenRunReport = {
     workflow: workflow.item.id,
     workflow_name: workflow.item.name,
@@ -553,6 +591,7 @@ async function runBatch(
     graph: graphBlob,
     values: plan.values,
     runs,
+    ...(warnings.length > 0 ? { warnings } : {}),
     ...(stopped ? { stopped: true } : {}),
   };
   return { outputs, report: { ...report } };

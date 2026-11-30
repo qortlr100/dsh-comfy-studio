@@ -93,6 +93,11 @@ export interface GenRunReport {
   values: Record<string, FieldValue>;
   /** The runs, in order; fewer than the requested count when the batch was stopped. */
   runs: GenRun[];
+  /**
+   * Values of the graph that do not suit the model family of its base model, one line each (`node <id>.<input>:
+   * <sentence>`). Advice only: they never stop a run. Absent for none.
+   */
+  warnings?: string[];
   /** True when a stop ended the batch before every run was done. */
   stopped?: boolean;
 }
@@ -161,6 +166,8 @@ export interface GenGetReport {
     outputs: GenOutput[];
     error?: { code: string; message: string };
   }>;
+  /** The family warnings of the batch's graph; absent for none. */
+  warnings?: string[];
   /** The record's error; absent unless it failed or was stopped. */
   error?: { code: string; message: string };
 }

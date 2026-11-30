@@ -1,0 +1,142 @@
+/**
+ * The lookup routes over the real project layer and catalog: the shapes of `lookup-wire.ts`, the refusals of a bad
+ * query, and the answers for a place that cannot be chosen or read. The places are fake catalog entries.
+ */
+import type { ConnectionFetchRoute } from "@deepseek-ai/dsh-client-connection";
+import { brandString } from "@deepseek-ai/dsh-brand";
+import type { ProjectId } from "@cs/project/types";
+import { standIn, tempRoot } from "@cs/project/testing/support";
+import { describe, expect, it } from "vitest";
+import { servesPrimitive } from "@cs/catalog";
+import { LOOKUP_ROUTES } from "./lookup-wire.ts";
+import { lookupRoutes } from "./lookup-routes.ts";
+import { Lookups } from "./lookups.ts";
+import { fluxGraph, lookupPlace, mountLookups, type MountedLookups } from "./testing/lookups.ts";
+import { sampleGraph } from "./testing/graphs.ts";
+
+/** @returns the routes over the mounted stack, by path. */
+function routesOf(f: MountedLookups): Map<string, ConnectionFetchRoute> {
+  const lookups = new Lookups(() =>
+    f.csCatalog
+      .list({ primitive: "graph" })
+      .flatMap((entry) => (servesPrimitive(entry, ["graph"]) ? [entry] : [])),
+  );
+  const routes = lookupRoutes({
+    lookups,
+    stateOf: (project) => f.csProject.getState(project),
+    read: (asset) => f.csProject.assets().read(asset),
+    objectInfo: (target, signal) => f.context.csWorkflow.objectInfo(target, signal),
+    onInternalError: (error) => {
+      throw error;
+    },
+  });
+  return new Map(routes.map((route) => [route.path, route]));
+}
+
+/** GET a route with a query; resolves with the status and the JSON body. */
+async function get(
+  routes: Map<string, ConnectionFetchRoute>,
+  path: string,
+  query: Record<string, string>,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const route = routes.get(path);
+  if (route === undefined) throw new Error(`no route ${path}`);
+  const url = `http://localhost${path}?${new URLSearchParams(query).toString()}`;
+  const response = await route.fetch(new Request(url));
+  return {
+    status: response.status,
+    body: standIn<Record<string, unknown>>(await response.json()),
+  };
+}
+
+describe("the lookup routes", () => {
+  it("answer the field candidates of a workflow, with the exposed ones marked", async () => {
+    const f = await mountLookups();
+    f.csCatalog.register(lookupPlace());
+    const workflow = await f.makeWorkflow(sampleGraph());
+    const routes = routesOf(f);
+    const { status, body } = await get(routes, LOOKUP_ROUTES.candidates, {
+      project: f.project,
+      workflow,
+    });
+    expect(status).toBe(200);
+    expect(body["catalog"]).toBe(true);
+    const candidates = standIn<Array<Record<string, unknown>>>(body["candidates"]);
+    const cfg = candidates.find((candidate) => candidate["input"] === "cfg");
+    expect(cfg).toMatchObject({ node: "3", class_type: "KSampler", title: null });
+    expect(candidates.some((candidate) => candidate["exposed"] === true)).toBe(true);
+  });
+
+  it("answer readiness with missing classes and a family warning, and no place as an answer", async () => {
+    const f = await mountLookups();
+    const workflow = await f.makeWorkflow(fluxGraph());
+    const routes = routesOf(f);
+    const none = await get(routes, LOOKUP_ROUTES.readiness, { project: f.project, workflow });
+    expect(none).toMatchObject({ status: 200, body: { target: null } });
+
+    f.csCatalog.register(lookupPlace());
+    const { status, body } = await get(routes, LOOKUP_ROUTES.readiness, {
+      project: f.project,
+      workflow,
+    });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      target: { provider: "fake", target: "local" },
+      ok: true,
+      ready: false,
+      missing_nodes: ["CsTestMissingNode"],
+    });
+    expect(standIn<string[]>(body["warnings"]).some((line) => line.includes("FLUX.1"))).toBe(true);
+    expect(body["families"]).toEqual([
+      expect.objectContaining({ family: "flux1", evidence: "filename" }),
+    ]);
+  });
+
+  it("answer the server's runs, and say when the place keeps none or fails", async () => {
+    const f = await mountLookups();
+    const entry = lookupPlace();
+    f.csCatalog.register(entry);
+    for await (const event of entry.run(
+      { graph: sampleGraph(), media: [] },
+      { dir: tempRoot(), assets: f.csProject.assets(), signal: new AbortController().signal },
+    )) {
+      if (event.kind === "queued") break;
+    }
+    const routes = routesOf(f);
+    const listed = await get(routes, LOOKUP_ROUTES.serverRuns, { project: f.project, limit: "5" });
+    expect(listed.body).toMatchObject({ supported: true, ok: true });
+    expect(standIn<unknown[]>(listed.body["runs"])).toHaveLength(1);
+
+    entry.listRuns = () => Promise.reject(new Error("down"));
+    const failed = await get(routes, LOOKUP_ROUTES.serverRuns, { project: f.project });
+    expect(failed.body).toMatchObject({ supported: true, ok: false });
+    expect(failed.body["message"]).toContain("down");
+
+    delete entry.listRuns;
+    const unsupported = await get(routes, LOOKUP_ROUTES.serverRuns, { project: f.project });
+    expect(unsupported.body).toMatchObject({ supported: false });
+  });
+
+  it("refuse a bad query with 400 and an unknown project or workflow with 404", async () => {
+    const f = await mountLookups();
+    f.csCatalog.register(lookupPlace());
+    const routes = routesOf(f);
+    const project = f.project;
+    expect(await get(routes, LOOKUP_ROUTES.serverRuns, { project, limit: "0" })).toMatchObject({
+      status: 400,
+      body: { code: "invalid_params" },
+    });
+    expect(
+      await get(routes, LOOKUP_ROUTES.serverRuns, { project, provider: "fake" }),
+    ).toMatchObject({ status: 400 });
+    expect(await get(routes, LOOKUP_ROUTES.readiness, { project, workflow: "nope" })).toMatchObject(
+      { status: 404, body: { code: "unknown_workflow" } },
+    );
+    expect(
+      await get(routes, LOOKUP_ROUTES.candidates, {
+        project: brandString<ProjectId>("no-such-project"),
+        workflow: "nope",
+      }),
+    ).toMatchObject({ status: 404, body: { code: "unknown_project" } });
+  });
+});

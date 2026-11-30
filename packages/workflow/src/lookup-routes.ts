@@ -1,0 +1,299 @@
+/**
+ * The read-only routes of the workflow component's lookups ({@link LOOKUP_ROUTES}), registered as dsh Connection Fetch
+ * routes (only the signed-in owner reaches them; no agent tool reaches them). A view cannot call a read operation, so
+ * these answer what the views need: the field candidates of a workflow, the runs a place remembers, and a workflow's
+ * readiness on a place. Each is a GET that changes nothing. The answers are the shapes of `lookup-wire.ts`.
+ *
+ * A bad query answers 400 and an unknown project or workflow 404, with the error body every `/api/cs` route answers
+ * (`{ error, code }`, which the shell's `csShell.api` turns into an `ApiFailure`). A place that cannot be chosen or
+ * read is an answer, not a refusal: the request itself worked. The design is `docs/PLAN_4-4.md`.
+ *
+ * @module @cs/workflow/lookup-routes
+ */
+import type { ConnectionFetchRoute } from "@deepseek-ai/dsh-client-connection";
+import { listInputCandidates, type ObjectInfo } from "@cs/comfy/workflow";
+import { ProjectError } from "@cs/project";
+import type { AssetId, ProjectId, ProjectState, RecordId } from "@cs/project/types";
+import { brandString } from "@deepseek-ai/dsh-brand";
+import { readGraph, storableField, trimField } from "./files.ts";
+import {
+  LOOKUP_LIMITS,
+  LOOKUP_ROUTES,
+  type CandidatesAnswer,
+  type LookupTarget,
+  type ReadinessAnswer,
+  type ServerRunsAnswer,
+} from "./lookup-wire.ts";
+import { LookupFailure, serverRunItems, unsupportedText, type Lookups } from "./lookups.ts";
+import type { WorkflowItem, WorkflowSlice, WorkflowTarget } from "./types.ts";
+
+/** What the routes ask of the host. */
+export interface LookupRouteDeps {
+  lookups: Lookups;
+  /** A project's current state; throws ProjectError `unknown_project`. */
+  stateOf(project: ProjectId): ProjectState;
+  /** The bytes of an asset the store holds; throws ProjectError `unknown_asset`. */
+  read(asset: AssetId): Uint8Array;
+  /** The node catalog of a place, or undefined when it has none or it did not answer in time. */
+  objectInfo(target: WorkflowTarget | null, signal?: AbortSignal): Promise<ObjectInfo | undefined>;
+  /** Told about a failure answered with 500. */
+  onInternalError(error: unknown): void;
+}
+
+/** The longest ID a query may give. */
+const ID_CHARS = 200;
+
+/** A refusal with its status and code. */
+class RouteError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, message: string, code: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.name = "RouteError";
+  }
+}
+
+/** The HTTP status of each refused Project call a query can cause; any other code answers 409. */
+const STATUS_OF: Partial<Record<ProjectError["code"], 400 | 404>> = {
+  unknown_project: 404,
+  unknown_asset: 404,
+  invalid_params: 400,
+};
+
+/**
+ * @param value - a JSON value.
+ * @param status - the HTTP status.
+ * @returns a JSON response that is not cached.
+ */
+function json(value: unknown, status = 200): Response {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+/**
+ * @param error - what a route threw.
+ * @param onInternalError - told about an unexpected failure.
+ * @returns the error response `{error, code}` of every `/api/cs` route.
+ */
+function failure(error: unknown, onInternalError: (error: unknown) => void): Response {
+  if (error instanceof RouteError)
+    return json({ error: error.message, code: error.code }, error.status);
+  if (error instanceof ProjectError) {
+    return json({ error: error.message, code: error.code }, STATUS_OF[error.code] ?? 409);
+  }
+  onInternalError(error);
+  return json({ error: "The workflow route failed.", code: "internal_error" }, 500);
+}
+
+/**
+ * @param query - the query.
+ * @param name - a parameter.
+ * @returns its value.
+ * @throws RouteError 400 `invalid_params` when it is missing, empty or too long.
+ */
+function required(query: URLSearchParams, name: string): string {
+  const value = query.get(name);
+  if (value === null || value === "" || value.length > ID_CHARS) {
+    throw new RouteError(400, `'${name}' must be given.`, "invalid_params");
+  }
+  return value;
+}
+
+/**
+ * @param query - the query.
+ * @returns the place `provider` and `target` name together; null when neither is given.
+ * @throws RouteError 400 `invalid_params` when only one is given, or one is empty or too long.
+ */
+function targetOf(query: URLSearchParams): LookupTarget | null {
+  const provider = query.get("provider");
+  const target = query.get("target");
+  if (provider === null && target === null) return null;
+  if (provider === null || target === null) {
+    throw new RouteError(400, "'provider' and 'target' go together.", "invalid_params");
+  }
+  return { provider: required(query, "provider"), target: required(query, "target") };
+}
+
+/**
+ * @param query - the query.
+ * @returns the `limit`, or the default when absent.
+ * @throws RouteError 400 `invalid_params` for a value that is not a whole number in range.
+ */
+function limitOf(query: URLSearchParams): number {
+  const raw = query.get("limit");
+  if (raw === null) return LOOKUP_LIMITS.serverRuns;
+  const value = /^\d{1,3}$/.test(raw) ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(value) || value < 1 || value > LOOKUP_LIMITS.serverRunsMax) {
+    throw new RouteError(
+      400,
+      `'limit' must be a whole number from 1 to ${String(LOOKUP_LIMITS.serverRunsMax)}.`,
+      "invalid_params",
+    );
+  }
+  return value;
+}
+
+/**
+ * @param deps - the routes' host.
+ * @param query - the query.
+ * @returns the project's state.
+ * @throws RouteError 400, or ProjectError `unknown_project` (404).
+ */
+function stateOfQuery(deps: LookupRouteDeps, query: URLSearchParams): ProjectState {
+  return deps.stateOf(brandString<ProjectId>(required(query, "project")));
+}
+
+/**
+ * @param state - a project's state.
+ * @param query - the query.
+ * @returns the workflow the query names.
+ * @throws RouteError 400 without one, 404 `unknown_workflow` for one the project does not have.
+ */
+function workflowOfQuery(state: ProjectState, query: URLSearchParams): WorkflowItem {
+  const id = required(query, "workflow");
+  const items = state.components.workflow?.items ?? {};
+  const item = Object.hasOwn(items, id) ? items[brandString<RecordId>(id)] : undefined;
+  if (item === undefined) {
+    throw new RouteError(404, "The project has no such workflow.", "unknown_workflow");
+  }
+  return item;
+}
+
+/** `GET` {@link LOOKUP_ROUTES.candidates}. */
+async function candidates(deps: LookupRouteDeps, request: Request): Promise<Response> {
+  const query = new URL(request.url).searchParams;
+  const state = stateOfQuery(deps, query);
+  const item = workflowOfQuery(state, query);
+  const graph = readGraph(deps.read(item.graph));
+  const info = await deps.objectInfo(item.target, request.signal);
+  const exposed = new Set(item.fields.map((field) => field.id));
+  const answer: CandidatesAnswer = {
+    catalog: info !== undefined,
+    candidates: listInputCandidates(graph, info).flatMap((candidate) => {
+      const field = trimField(candidate.param);
+      if (!storableField(field)) return [];
+      const title = graph[candidate.nodeId]?._meta?.title;
+      return [
+        {
+          node: candidate.nodeId,
+          input: candidate.input,
+          class_type: candidate.classType,
+          title: typeof title === "string" && title !== "" ? title : null,
+          field,
+          exposed: exposed.has(field.id),
+        },
+      ];
+    }),
+  };
+  return json(answer);
+}
+
+/** `GET` {@link LOOKUP_ROUTES.serverRuns}. */
+async function serverRuns(deps: LookupRouteDeps, request: Request): Promise<Response> {
+  const query = new URL(request.url).searchParams;
+  const target = targetOf(query);
+  const limit = limitOf(query);
+  const state = stateOfQuery(deps, query);
+  const choice = deps.lookups.choose(target);
+  if (choice.entry === null) {
+    const answer: ServerRunsAnswer = { supported: false, target: null, message: choice.message };
+    return json(answer);
+  }
+  if (choice.entry.listRuns === undefined) {
+    const answer: ServerRunsAnswer = {
+      supported: false,
+      target: choice.target,
+      message: unsupportedText(choice.target, "listRuns"),
+    };
+    return json(answer);
+  }
+  let answer: ServerRunsAnswer;
+  try {
+    const runs = await deps.lookups.runs(choice.entry, limit, request.signal);
+    const slice: WorkflowSlice = state.components.workflow ?? { items: {} };
+    answer = {
+      supported: true,
+      ok: true,
+      target: choice.target,
+      runs: serverRunItems(runs.slice(0, limit), slice),
+    };
+  } catch (error) {
+    if (!(error instanceof LookupFailure)) throw error;
+    answer = { supported: true, ok: false, target: choice.target, message: error.message };
+  }
+  return json(answer);
+}
+
+/** `GET` {@link LOOKUP_ROUTES.readiness}. */
+async function readiness(deps: LookupRouteDeps, request: Request): Promise<Response> {
+  const query = new URL(request.url).searchParams;
+  const target = targetOf(query);
+  const state = stateOfQuery(deps, query);
+  const item = workflowOfQuery(state, query);
+  const choice = deps.lookups.choose(target, item.target);
+  if (choice.entry === null) {
+    const answer: ReadinessAnswer = { target: null, message: choice.message };
+    return json(answer);
+  }
+  if (choice.entry.nodeCatalog === undefined) {
+    const answer: ReadinessAnswer = {
+      target: choice.target,
+      ok: false,
+      message: unsupportedText(choice.target, "nodeCatalog"),
+    };
+    return json(answer);
+  }
+  const graph = readGraph(deps.read(item.graph));
+  let answer: ReadinessAnswer;
+  try {
+    const found = await deps.lookups.readiness(choice.entry, graph, request.signal);
+    answer = { target: choice.target, ok: true, ...found };
+  } catch (error) {
+    if (!(error instanceof LookupFailure)) throw error;
+    answer = { target: choice.target, ok: false, message: error.message };
+  }
+  return json(answer);
+}
+
+/**
+ * @param deps - what the routes need.
+ * @returns the Fetch routes of {@link LOOKUP_ROUTES}, for the Connection to register.
+ */
+export function lookupRoutes(deps: LookupRouteDeps): ConnectionFetchRoute[] {
+  const guarded =
+    (run: (request: Request) => Promise<Response>) =>
+    async (request: Request): Promise<Response> => {
+      try {
+        return await run(request);
+      } catch (error) {
+        return failure(error, (internal) => {
+          deps.onInternalError(internal);
+        });
+      }
+    };
+  return [
+    {
+      path: LOOKUP_ROUTES.candidates,
+      methods: ["GET"],
+      requestBody: "buffered",
+      fetch: guarded((request) => candidates(deps, request)),
+    },
+    {
+      path: LOOKUP_ROUTES.serverRuns,
+      methods: ["GET"],
+      requestBody: "buffered",
+      fetch: guarded((request) => serverRuns(deps, request)),
+    },
+    {
+      path: LOOKUP_ROUTES.readiness,
+      methods: ["GET"],
+      requestBody: "buffered",
+      fetch: guarded((request) => readiness(deps, request)),
+    },
+  ];
+}

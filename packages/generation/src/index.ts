@@ -96,6 +96,9 @@ export default class CsGeneration extends Service {
         }
         return assets.get(asset).mime;
       },
+      // The family check is the workflow component's (4-4).
+      familyWarnings: (graph, target, signal) =>
+        ctx.csWorkflow.familyWarnings(graph, target, signal),
     };
     for (const spec of otherOperations(deps)) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csGeneration ${spec.name}`);
