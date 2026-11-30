@@ -4,9 +4,12 @@
  * change subscriptions. Every change to a project's content goes through this service and is written as a record:
  * - operations of every component go through {@link CsProject.run}, the single change path;
  * - Project's own actions (`proj.*`) go through the methods named after them, which write `proj.*` records.
- * Reads (`getState`, `getRecord`, `listHistory`, `openProject`, `listProjects`, `progressOf`) write no record. The
- * progress a running record's operation reports (`OperationContext.progress`) is the one thing outside the records: it
- * lives in memory only (the `progress` module) and reaches subscribers as the `progress` event.
+ * Reads (`getState`, `getRecord`, `listHistory`, `openProject`, `listProjects`, `progressOf`) write no record. Two
+ * things about a running record live outside the records: the progress its operation reports
+ * (`OperationContext.progress`), in memory only (the `progress` module), which reaches subscribers as the `progress`
+ * event; and the checkpoint a `resumable` operation saves (`OperationContext.saveCheckpoint`), a file beside the
+ * records (the `checkpoints` module) from which the runner executes the record again after a restart. No state or
+ * view carries either.
  *
  * History, as in the History panel of an image editor. Each record is a step of the project's history list; the
  * current position is one step of it, and the project state is the state at that step. `undo`, `redo` and `moveTo`
@@ -40,8 +43,8 @@
  * asset or imports an output fails.
  *
  * The internal modules (`folders`, `record-store`, `runner`, `scheduler`, `history`, `reducers`, `subscriptions`,
- * `progress`, `proposals`, `sessions`, `agent-tools`, `proj-tools`, `agent-context`, `project-updates`) are private;
- * `CONTRACTS.md` in this package specifies each of them.
+ * `progress`, `checkpoints`, `proposals`, `sessions`, `agent-tools`, `proj-tools`, `agent-context`, `project-updates`)
+ * are private; `CONTRACTS.md` in this package specifies each of them.
  *
  * @module @cs/project
  */
@@ -69,7 +72,7 @@ import { RecordStore } from "./record-store.ts";
 import { Exporters } from "./exporters.ts";
 import { MentionKinds } from "./mention-kinds.ts";
 import { projReducer, ReducerRegistry } from "./reducers.ts";
-import { Runner } from "./runner.ts";
+import { RESUME_GRACE_MS, Runner } from "./runner.ts";
 import { Scheduler } from "./scheduler.ts";
 import { ProjectError } from "./shared.ts";
 import { Sessions } from "./sessions.ts";
@@ -107,6 +110,7 @@ export * from "./types.ts";
 export * from "./operation-types.ts";
 export { agentCallOf, OperationFailure, ProjectError } from "./shared.ts";
 export { PROGRESS_INTERVAL_MS } from "./progress.ts";
+export { RESUME_GRACE_MS } from "./runner.ts";
 export {
   DECIDE_OPERATION,
   PROPOSE_OPERATION,
@@ -181,6 +185,12 @@ export interface Config {
   gpuConcurrency: number;
   /** Order of the `cs:project` section in the system prompt; before the tool SDK section at 5000. */
   promptSectionOrder: number;
+  /**
+   * How long, in milliseconds after start, a record that an earlier process left running with a checkpoint waits for
+   * its `resumable` operation to be registered before it ends `cancelled`; {@link RESUME_GRACE_MS} (two minutes)
+   * when unset.
+   */
+  resumeGraceMs?: number;
 }
 
 /** Loader validation. */
@@ -189,6 +199,7 @@ export const Config: z<Config> = z.object({
   cpuConcurrency: z.number().default(4),
   gpuConcurrency: z.number().default(1),
   promptSectionOrder: z.number().default(4900),
+  resumeGraceMs: z.number().min(0).default(RESUME_GRACE_MS),
 });
 
 /** The Project service. */
@@ -288,6 +299,10 @@ export default class CsProject extends Service {
         importAsset: (project, source, meta, createdBy) =>
           this.currentAssetStore().importAsset(project, source, meta, createdBy),
       },
+      warn: (message) => {
+        ctx.logger("csProject").warn(message);
+      },
+      resumeGraceMs: config.resumeGraceMs ?? RESUME_GRACE_MS,
     });
     this.proposals = new ProposalDecider({
       store: this.store,
@@ -361,8 +376,11 @@ export default class CsProject extends Service {
     ctx.inject(["sessionProjections"], (child) => {
       registerProjectUpdates(child, this, projToolDeps);
     });
+    // Executing operations are not aborted: the work they started goes on, and a resumable one is resumed at the
+    // next start.
     ctx.effect(
       () => () => {
+        this.runner.dispose();
         this.scheduler.dispose();
         this.progress.dispose();
       },

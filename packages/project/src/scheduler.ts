@@ -14,7 +14,7 @@
  *   whenever a scheduled run ends.
  *
  * Calls: reads record status through the record store and writes the `input_failed` update under the project lock;
- * runs ready records through the `execute` callback (the runner's `execute`). Called by the runner (`enqueue`, `cancel`) and by
+ * runs ready records through the `execute` callback (the runner's `execute`). Called by the runner (`enqueue`, `cancel`, `occupy`) and by
  * the service (`wait`, `recordFinished`, `dispose`).
  *
  * @module @cs/project/scheduler
@@ -186,6 +186,32 @@ export class Scheduler {
       this.waiters.delete(waiter);
     }
     this.pump();
+  }
+
+  /**
+   * Hold a resource class place for a record that runs without having been queued: a record that an earlier process
+   * left running and the runner executes again. It counts as a running record of its class, so queued records of
+   * that class wait for it, and {@link wait} without records waits for it, as for a record the scheduler started. It
+   * takes its place even when the class is full (it was running before the restart); the queue then waits until the
+   * class has room again.
+   * @param project - the project.
+   * @param record - the record.
+   * @param resource - its operation's resource class.
+   * @returns the release, to call once the record's final update is written (or could not be); a second call does
+   *   nothing.
+   */
+  occupy(project: ProjectId, record: RecordId, resource: OperationSpec["resource"]): () => void {
+    const item: ScheduledRecord = { project, record, resource, after: [], pendingInputRoles: [] };
+    if (resource !== "none") this.running[resource] += 1;
+    this.active.add(item);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (resource !== "none") this.running[resource] -= 1;
+      this.active.delete(item);
+      this.pump();
+    };
   }
 
   /** Stop starting queued records; records already running finish. Queued records stay `pending` on disk. */

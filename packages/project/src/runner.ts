@@ -7,16 +7,33 @@
  * while it writes each update line. It releases the lock while `execute` runs, so a long generation does not block other
  * edits, and an operation's `execute` may itself call `csProject.run`.
  *
+ * Resumable operations: a `resumable` operation's execution keeps a checkpoint file beside its record (the
+ * `checkpoints` module), which the runner removes once the record ends. At service start ({@link Runner.recover}) a
+ * `running` record with a readable checkpoint is not ended but waits; once its operation is registered the runner
+ * executes it again on the same record with that checkpoint, and one whose operation does not come within the grace
+ * period ends `cancelled` as any other unfinished record does.
+ *
  * Calls: the record store (lock, head, append, update, records), the reducer
- * registry (state at a record's parent, the reference assets of a version), the scheduler (`enqueue`), the
- * asset store, and record progress (`report` from an operation's `context.progress`, `drop`). Called by the service and by the scheduler (`execute`).
+ * registry (state at a record's parent, the reference assets of a version), the scheduler (`enqueue`, `occupy`), the
+ * asset store, the checkpoint files, and record progress (`report` from an operation's `context.progress`, `open`,
+ * `drop`). Called by the service and by the scheduler (`execute`).
  *
  * @module @cs/project/runner
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brandString } from "@deepseek-ai/dsh-brand";
 import { validateArgs } from "@deepseek-ai/dsh-tools";
+import type { JsonValue } from "@deepseek-ai/dsh-util-values";
+import {
+  checkpointDir,
+  checkpointFile,
+  readCheckpoint,
+  removeCheckpoint,
+  sweepCheckpoints,
+  writeCheckpoint,
+} from "./checkpoints.ts";
 import { discardedSteps } from "./history.ts";
 import type { OperationSpec } from "./operation-types.ts";
 import type { RecordProgresses } from "./progress.ts";
@@ -71,6 +88,22 @@ const DISCARDED: RecordFailure = {
   message: "A new step after an undo discarded this step before it finished.",
 };
 
+/** The failure of a record that an earlier process left unfinished and that is not executed again. */
+const RESTARTED: RecordFailure = {
+  code: "stopped",
+  message: "The server stopped before the call finished.",
+};
+
+/** How long a record that waits to be resumed waits for its operation by default, in milliseconds. */
+export const RESUME_GRACE_MS = 120_000;
+
+/**
+ * The checkpoint files of the records that a runner of this process executes with a checkpoint, by path. It is
+ * shared by every runner of the process: a service reloaded in the same process does not abort what the earlier
+ * instance executes, and the new instance's {@link Runner.recover} must not execute such a record a second time.
+ */
+const EXECUTING_HERE = new Set<string>();
+
 /** The modules and services the runner calls. */
 export interface RunnerDeps {
   store: RecordStore;
@@ -78,7 +111,36 @@ export interface RunnerDeps {
   assets: RunnerAssets;
   scheduler: Scheduler;
   /** Where an executing operation's `context.progress` goes. */
-  progress: Pick<RecordProgresses, "report" | "drop">;
+  progress: Pick<RecordProgresses, "report" | "drop" | "open">;
+  /** Logs what the runner cannot do but goes on without, such as a checkpoint that could not be written. */
+  warn?: (message: string) => void;
+  /**
+   * How long after {@link Runner.recover} a record waits for its operation to be registered before it ends
+   * `cancelled`; {@link RESUME_GRACE_MS} when omitted.
+   */
+  resumeGraceMs?: number;
+}
+
+/** A record that an earlier process left running with a checkpoint, waiting for its operation to be registered. */
+interface AwaitingRecord {
+  project: ProjectId;
+  record: RecordId;
+  /** The record's operation name. */
+  operation: string;
+  /** The record's `operation_version`. */
+  version: string | null;
+  /** The checkpoint the earlier process saved. */
+  checkpoint: JsonValue;
+  /** The checkpoint file. */
+  file: string;
+}
+
+/**
+ * @param spec - an operation.
+ * @returns whether its records keep checkpoints and can be resumed.
+ */
+function isResumable(spec: OperationSpec): boolean {
+  return spec.resumable === true && spec.readOnly !== true;
 }
 
 /**
@@ -232,6 +294,21 @@ export class Runner {
    * removes its entry once the record has finished, in case another path ended it.
    */
   private readonly stopped = new Set<RecordId>();
+  /**
+   * Records that an earlier process left running with a checkpoint, waiting for their operation ({@link recover}).
+   * A record leaves this map, under its project lock or with no `await` before its execution starts, exactly when
+   * it starts executing again or is ended: at every moment a resumed record is here or in {@link executing}.
+   */
+  private readonly awaiting = new Map<RecordId, AwaitingRecord>();
+  /**
+   * The checkpoint file of each executing record of a resumable operation, remembered when the execution starts, so
+   * that it can be written and removed after the project's folder was unregistered too.
+   */
+  private readonly checkpointFiles = new Map<RecordId, string>();
+  /** Ends the awaiting records whose operation did not come in time; null while none waits. */
+  private graceTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Set by {@link dispose}: nothing waits or resumes from here on. */
+  private disposed = false;
 
   private readonly deps: RunnerDeps;
 
@@ -267,7 +344,7 @@ export class Runner {
    * `component` is not a registered component key, when `name` does not start with `<component>.`, when a `readOnly`
    * operation has `agent: 'propose'` or an `agent` function (a read changes nothing to propose), or when a `readOnly`
    * or `outsideHistory` operation is `background` (a read writes no record to schedule, and a setting takes effect at
-   * once).
+   * once). The records of the operation that wait to be resumed ({@link recover}) are then resumed in a later task.
    * @param spec - the operation.
    * @returns a function that removes the registration (only if it is still this spec).
    */
@@ -301,6 +378,7 @@ export class Runner {
       );
     }
     this.operations.set(spec.name, spec);
+    this.scheduleResume(spec.name);
     return () => {
       if (this.operations.get(spec.name) === spec) this.operations.delete(spec.name);
     };
@@ -542,7 +620,7 @@ export class Runner {
     record: RecordId,
     signal?: AbortSignal,
   ): Promise<ProjectRecord> {
-    const { store, reducers, assets } = this.deps;
+    const { store } = this.deps;
     if (this.discarded.delete(record))
       return await this.finish(project, record, "cancelled", DISCARDED);
     if (this.stopped.delete(record))
@@ -584,7 +662,32 @@ export class Runner {
         cost: { wall_seconds: 0, reused: true },
       });
     }
+    return await this.executeOperation(project, pending, spec, null, signal);
+  }
 
+  /**
+   * Call a record's operation and write its final update: the part of {@link execute} after the checks, shared with
+   * the execution of a resumed record ({@link resumeAwaiting}). A first execution updates the record to `running`; a
+   * resumed one is `running` already, so it writes no such update, opens the record in record progress, and holds its
+   * resource class in the scheduler until it ends. Its `context.checkpoint` is the checkpoint it resumes from.
+   * Everything up to the first `await` runs at once, so a resumed record is in {@link executing} as soon as it has
+   * left {@link awaiting}.
+   * @param project - the project.
+   * @param pending - the record: `pending` on a first execution, `running` for a resumed one.
+   * @param spec - its operation.
+   * @param resumed - the checkpoint and its file, for a resumed record; null for a first execution.
+   * @param signal - the run request's signal; scheduled and resumed records run without one.
+   * @returns the record in its final status.
+   */
+  private async executeOperation(
+    project: ProjectId,
+    pending: ProjectRecord,
+    spec: OperationSpec,
+    resumed: { checkpoint: JsonValue; file: string } | null,
+    signal?: AbortSignal,
+  ): Promise<ProjectRecord> {
+    const { reducers, assets } = this.deps;
+    const record = pending.id;
     // The run request's signal stops the call ('stopped'); a write that discards the step aborts it too ('discarded'),
     // and so does the user's `cancel` (USER_STOP).
     const controller = new AbortController();
@@ -595,12 +698,27 @@ export class Runner {
     signal?.addEventListener("abort", stop, { once: true });
     this.executing.set(record, controller);
     this.executingIn.set(record, project);
-    const running = await this.update(project, {
-      update: record,
-      status: "running",
-      started_at: new Date().toISOString(),
-    });
+    let running: ProjectRecord;
+    let release: (() => void) | null = null;
+    if (resumed === null) {
+      running = await this.update(project, {
+        update: record,
+        status: "running",
+        started_at: new Date().toISOString(),
+      });
+    } else {
+      running = pending;
+      release = this.deps.scheduler.occupy(project, record, spec.resource);
+      this.deps.progress.open(project, record);
+    }
+    const file = resumed?.file ?? (isResumable(spec) ? this.checkpointPath(project, record) : null);
+    if (file !== null) {
+      this.checkpointFiles.set(record, file);
+      EXECUTING_HERE.add(file);
+    }
     let scratchDir: string | null = null;
+    // Set when the record is left `running` with its checkpoint for the next start (see the catch below).
+    let left = false;
     try {
       // `parents[0]` always exists: an operation record follows at least the project's `proj.create` record.
       const state = reducers.stateAt(project, running.parents[0] ?? running.id);
@@ -626,6 +744,10 @@ export class Runner {
             // The value was malformed or a subscriber failed; the operation goes on.
           }
         },
+        checkpoint: resumed?.checkpoint ?? null,
+        saveCheckpoint: (value) => {
+          this.saveCheckpoint(record, value);
+        },
       });
       const wallSeconds = Math.round(performance.now() - started) / 1000;
       return await this.update(project, {
@@ -647,6 +769,16 @@ export class Runner {
           message: `The turn was stopped while ${spec.name} ran: ${messageOf(error)}`,
         });
       }
+      // The service is going away and nobody stopped this execution: what failed is most likely something the
+      // shutdown took from under it (a service, a connection), not the work, which goes on where it runs. The record
+      // stays `running` with its checkpoint, and the next start resumes it.
+      if (this.disposed && file !== null && readCheckpoint(file) !== null) {
+        left = true;
+        this.warn(
+          `record ${record} failed while the service stopped and waits for the next start: ${messageOf(error)}`,
+        );
+        return running;
+      }
       return await this.finish(project, record, "failed", {
         code: error instanceof OperationFailure ? error.code : "operation_failed",
         message: messageOf(error),
@@ -656,9 +788,73 @@ export class Runner {
       this.executingIn.delete(record);
       // The final update dropped the progress already; this ends it too when that update could not be written.
       this.deps.progress.drop(project, record);
+      // The same for the checkpoint: the execution has ended, so nothing resumes from it (for a removed project
+      // too, whose record can no longer be ended). A record left for the next start keeps its file.
+      if (left) this.checkpointFiles.delete(record);
+      else this.dropCheckpoint(record);
+      if (file !== null) EXECUTING_HERE.delete(file);
+      release?.();
       signal?.removeEventListener("abort", stop);
       if (scratchDir !== null) await rm(scratchDir, { recursive: true, force: true });
     }
+  }
+
+  /**
+   * @param project - the project.
+   * @param record - a record of it.
+   * @returns the record's checkpoint file; null, with a warning, when the project's folder cannot be read.
+   */
+  private checkpointPath(project: ProjectId, record: RecordId): string | null {
+    try {
+      return checkpointFile(this.deps.store.getProject(project).path, record);
+    } catch (error: unknown) {
+      this.warn(`record ${record} keeps no checkpoint: ${messageOf(error)}`);
+      return null;
+    }
+  }
+
+  /**
+   * Save an executing record's checkpoint ({@link OperationContext.saveCheckpoint}). Does nothing for a record that
+   * keeps none (an operation that is not resumable) and once the record has ended; a failed write is logged.
+   * @param record - the record.
+   * @param value - the checkpoint.
+   */
+  private saveCheckpoint(record: RecordId, value: JsonValue): void {
+    const file = this.checkpointFiles.get(record);
+    if (file === undefined) return;
+    try {
+      writeCheckpoint(file, value);
+    } catch (error: unknown) {
+      this.warn(`could not save the checkpoint of record ${record}: ${messageOf(error)}`);
+    }
+  }
+
+  /**
+   * Remove an executing record's checkpoint file, once the record has ended; a record that keeps none is skipped.
+   * @param record - the record.
+   */
+  private dropCheckpoint(record: RecordId): void {
+    const file = this.checkpointFiles.get(record);
+    if (file === undefined) return;
+    this.checkpointFiles.delete(record);
+    this.removeCheckpointFile(file);
+  }
+
+  /**
+   * Remove a checkpoint file; a failure is logged.
+   * @param file - the file.
+   */
+  private removeCheckpointFile(file: string): void {
+    try {
+      removeCheckpoint(file);
+    } catch (error: unknown) {
+      this.warn(`could not remove the checkpoint ${file}: ${messageOf(error)}`);
+    }
+  }
+
+  /** @param message - what the runner could not do. */
+  private warn(message: string): void {
+    this.deps.warn?.(message);
   }
 
   /**
@@ -770,9 +966,10 @@ export class Runner {
 
   /**
    * Stop a record that has not finished; the rules are in `CONTRACTS.md` ("Runner: cancel"). Under the project lock: a
-   * finished record is returned as it is; a queued record leaves the queue and is updated to `cancelled` at once; an
-   * executing record's signal is aborted; a pending record that is neither (between its append and the start of its
-   * execution) is marked, and its execution ends it as soon as it starts. Every stopped record ends `cancelled` with
+   * finished record is returned as it is; a queued record, and a record that waits to be resumed ({@link recover}),
+   * is updated to `cancelled` at once (a queued one leaves the queue); an executing record's signal is aborted; a
+   * pending record that is neither (between its append and the start of its execution) is marked, and its execution
+   * ends it as soon as it starts. Every stopped record ends `cancelled` with
    * `error {code: 'stopped', message: 'Stopped by the user.'}`, unless the operation finished first. Writes no record of
    * its own and moves no history position.
    * @param project - the project.
@@ -793,6 +990,8 @@ export class Runner {
     const ended = await store.lock(project, () => {
       const current = store.getRecord(project, record);
       if (current.status !== "pending" && current.status !== "running") return current;
+      const waiting = this.awaiting.get(record);
+      if (waiting !== undefined) return this.endAwaiting(waiting, STOPPED_BY_USER);
       const controller = this.executing.get(record);
       if (controller !== undefined) {
         controller.abort(USER_STOP);
@@ -821,36 +1020,224 @@ export class Runner {
 
   /**
    * Abort the executing records of a project that was removed. Their final update cannot be written any more; the
-   * abort only stops the work (a generation on a server) from going on for nothing.
+   * abort only stops the work (a generation on a server) from going on for nothing. The project's records that wait
+   * to be resumed end `cancelled` instead, and their checkpoint files are removed.
    * @param project - the removed project.
    */
   forgetProject(project: ProjectId): void {
     for (const [record, owner] of this.executingIn) {
       if (owner === project) this.executing.get(record)?.abort("stopped");
     }
+    // The project's records that wait to be resumed never will be. They leave the map now, so that no resume starts
+    // them. Their final update is queued on the lock before the removal's `store.forget`, so the store still holds
+    // the project in memory and writes it; when it cannot, the checkpoint files go all the same, and a later start
+    // that finds the folder a project again ends the records as any other the restart left.
+    const waiting = [...this.awaiting.values()].filter((entry) => entry.project === project);
+    for (const entry of waiting) this.awaiting.delete(entry.record);
+    if (waiting.length === 0) return;
+    void this.deps.store.lock(project, () => {
+      for (const entry of waiting) this.endAwaitingOrWarn(entry);
+    });
   }
 
   /**
-   * At service start, end the records an earlier process left unfinished: every `pending` or `running` operation
-   * record is updated to `cancelled` with `error {code: 'stopped', message}`, so no record stays unfinished forever.
+   * At service start, end the records an earlier process left unfinished, except those that can be resumed. Under
+   * each project's lock: a `running` record with a readable checkpoint file waits for its operation (unless a runner
+   * of this process still executes it); every other `pending` or `running` record is updated to `cancelled` with
+   * `error {code: 'stopped', message}`, so no record stays unfinished forever; and the checkpoint files of records
+   * that do not wait are removed. Then the waiting records of operations already registered are resumed in a later
+   * task, and the others wait at most the grace period ({@link RunnerDeps.resumeGraceMs}).
    */
   async recover(): Promise<void> {
     const { store } = this.deps;
-    await Promise.all(
+    const results = await Promise.allSettled(
       store.listProjects().map((info) =>
         store.lock(info.id, () => {
+          if (this.disposed) return;
           for (const record of store.listRecords(info.id)) {
             if (record.status !== "pending" && record.status !== "running") continue;
+            const waiting = record.status === "running" ? this.waiter(info.path, record) : null;
+            if (waiting !== null) {
+              this.awaiting.set(record.id, { ...waiting, project: info.id });
+              continue;
+            }
             store.update(info.id, {
               update: record.id,
               status: "cancelled",
               finished_at: new Date().toISOString(),
-              error: { code: "stopped", message: "The server stopped before the call finished." },
+              error: RESTARTED,
             });
           }
+          sweepCheckpoints(checkpointDir(info.path), (name) => {
+            const record = brandString<RecordId>(name);
+            return (
+              this.awaiting.has(record) || EXECUTING_HERE.has(checkpointFile(info.path, record))
+            );
+          });
         }),
       ),
     );
+    if (!this.disposed && this.awaiting.size > 0) {
+      for (const operation of new Set([...this.awaiting.values()].map((entry) => entry.operation)))
+        this.scheduleResume(operation);
+      this.graceTimer = setTimeout(() => {
+        this.graceTimer = null;
+        this.expireAwaiting();
+      }, this.deps.resumeGraceMs ?? RESUME_GRACE_MS);
+      // A waiting record never keeps the process alive.
+      this.graceTimer.unref();
+    }
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure !== undefined) throw failure.reason;
+  }
+
+  /**
+   * Stop for good when the service goes away: clear the grace timer, and resume or end no waiting record from here
+   * on (they stay `running` with their checkpoints for the next start). Executing operations are not aborted: when
+   * the host stops, the work they started (a generation on a server) goes on, and the next start resumes it. For the
+   * same reason an execution with a checkpoint that fails after this, without having been stopped, is not ended:
+   * its record stays `running` with the checkpoint.
+   */
+  dispose(): void {
+    this.disposed = true;
+    if (this.graceTimer !== null) clearTimeout(this.graceTimer);
+    this.graceTimer = null;
+  }
+
+  /**
+   * @param folder - the record's project folder.
+   * @param record - a `running` record that an earlier process left.
+   * @returns what the record waits with when it can be resumed: it has an operation and a readable checkpoint, and
+   *   no runner of this process executes it; null when it cannot.
+   */
+  private waiter(folder: string, record: ProjectRecord): Omit<AwaitingRecord, "project"> | null {
+    if (record.operation === null) return null;
+    const file = checkpointFile(folder, record.id);
+    // An earlier instance of the service in this process still follows it: executing it again would follow the same
+    // work twice. It ends as any other record the restart left.
+    if (EXECUTING_HERE.has(file)) return null;
+    const checkpoint = readCheckpoint(file);
+    if (checkpoint === null) return null;
+    return {
+      record: record.id,
+      operation: record.operation,
+      version: record.operation_version,
+      checkpoint,
+      file,
+    };
+  }
+
+  /**
+   * Resume, in a later task, the waiting records of an operation. Started in a later task, so that a plugin that
+   * registers several operations, reducers and services in one go has registered them all before its record runs.
+   * @param operation - an operation name.
+   */
+  private scheduleResume(operation: string): void {
+    if (this.disposed || ![...this.awaiting.values()].some((e) => e.operation === operation))
+      return;
+    setTimeout(() => {
+      this.resumeAwaiting(operation);
+    }, 0);
+  }
+
+  /**
+   * Execute again the waiting records of an operation, with the spec registered under its name now. Each record
+   * leaves {@link awaiting} and enters {@link executing} with no `await` between. An operation that is not registered
+   * now leaves its records waiting; one that is not resumable, or whose version is not the record's, ends them
+   * `cancelled` as the restart would have.
+   * @param operation - an operation name.
+   */
+  private resumeAwaiting(operation: string): void {
+    if (this.disposed) return;
+    const spec = this.operations.get(operation);
+    if (spec === undefined) return;
+    const entries = [...this.awaiting.values()].filter((entry) => entry.operation === operation);
+    if (!isResumable(spec)) {
+      this.endAwaitingLater(entries);
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.version !== spec.version) {
+        this.endAwaitingLater([entry]);
+        continue;
+      }
+      this.awaiting.delete(entry.record);
+      let record: ProjectRecord;
+      try {
+        record = this.deps.store.getRecord(entry.project, entry.record);
+      } catch (error: unknown) {
+        this.warn(`could not resume record ${entry.record}: ${messageOf(error)}`);
+        this.removeCheckpointFile(entry.file);
+        continue;
+      }
+      // Every path that ends a waiting record takes it out of the map first; this only guards that rule.
+      if (record.status !== "running") {
+        this.removeCheckpointFile(entry.file);
+        continue;
+      }
+      this.executeOperation(entry.project, record, spec, {
+        checkpoint: entry.checkpoint,
+        file: entry.file,
+      }).catch((error: unknown) => {
+        this.warn(`could not end resumed record ${entry.record}: ${messageOf(error)}`);
+      });
+    }
+  }
+
+  /** End every waiting record: the grace period has passed and their operations did not come. */
+  private expireAwaiting(): void {
+    if (this.disposed) return;
+    this.endAwaitingLater([...this.awaiting.values()]);
+  }
+
+  /**
+   * End waiting records `cancelled` as the restart would have, each under its project's lock; a record that left
+   * {@link awaiting} meanwhile (resumed or ended) is skipped.
+   * @param entries - the waiting records.
+   */
+  private endAwaitingLater(entries: AwaitingRecord[]): void {
+    for (const project of new Set(entries.map((entry) => entry.project))) {
+      void this.deps.store.lock(project, () => {
+        for (const entry of entries) {
+          if (entry.project === project && this.awaiting.get(entry.record) === entry)
+            this.endAwaitingOrWarn(entry);
+        }
+      });
+    }
+  }
+
+  /**
+   * {@link endAwaiting} with the restart's failure, logging an update that cannot be written instead of throwing, so
+   * the other records of a loop still end. The caller holds the project lock.
+   * @param entry - the waiting record.
+   */
+  private endAwaitingOrWarn(entry: AwaitingRecord): void {
+    try {
+      this.endAwaiting(entry, RESTARTED);
+    } catch (error: unknown) {
+      this.warn(`could not end waiting record ${entry.record}: ${messageOf(error)}`);
+    }
+  }
+
+  /**
+   * End a waiting record `cancelled`, and remove it from {@link awaiting} and its checkpoint file, whether or not the
+   * update could be written. The caller holds the project lock.
+   * @param entry - the waiting record.
+   * @param error - why it ends.
+   * @returns the record after the update.
+   */
+  private endAwaiting(entry: AwaitingRecord, error: RecordFailure): ProjectRecord {
+    this.awaiting.delete(entry.record);
+    try {
+      return this.deps.store.update(entry.project, {
+        update: entry.record,
+        status: "cancelled",
+        finished_at: new Date().toISOString(),
+        error,
+      });
+    } finally {
+      this.removeCheckpointFile(entry.file);
+    }
   }
 
   /**
@@ -949,8 +1336,10 @@ export class Runner {
         scratchDir,
         signal: request.signal ?? new AbortController().signal,
         importAsset: (source, meta) => assets.importAsset(request.project, source, meta, null),
-        // A read writes no record, so it has no progress to report.
+        // A read writes no record, so it has no progress to report and nothing to resume.
         progress: () => undefined,
+        checkpoint: null,
+        saveCheckpoint: () => undefined,
       });
       return {
         record: null,
@@ -1088,6 +1477,11 @@ export class Runner {
     const appended = store.append(project, line);
     for (const record of dropped) {
       if (record.status !== "pending" && record.status !== "running") continue;
+      const waiting = this.awaiting.get(record.id);
+      if (waiting !== undefined) {
+        this.endAwaiting(waiting, DISCARDED);
+        continue;
+      }
       const controller = this.executing.get(record.id);
       if (controller !== undefined) controller.abort("discarded");
       else if (scheduler.cancel(project, record.id))
@@ -1106,13 +1500,19 @@ export class Runner {
   }
 
   /**
-   * Write an update line under the project lock.
+   * Write an update line under the project lock. An update to a final status removes the record's checkpoint, under
+   * the same lock, so from then on a save of the operation writes nothing.
    * @param project - the project.
    * @param update - the update line.
    * @returns the record after the update.
    */
   private update(project: ProjectId, update: RecordUpdate): Promise<ProjectRecord> {
-    return this.deps.store.lock(project, () => this.deps.store.update(project, update));
+    return this.deps.store.lock(project, () => {
+      const updated = this.deps.store.update(project, update);
+      if (updated.status !== "pending" && updated.status !== "running")
+        this.dropCheckpoint(updated.id);
+      return updated;
+    });
   }
 
   /**

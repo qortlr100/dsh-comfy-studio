@@ -278,14 +278,31 @@ export interface ProjectModules {
 /** The component keys that the fake operations of the Project tests use. */
 export const STAND_IN_COMPONENTS = ["asset", "library", "image", "batch", "inspect"];
 
+/** What {@link startModules} builds besides the defaults. */
+export interface StartOptions {
+  /**
+   * The module set of an earlier "process": the new set reads the same root, folders and assets, as a service that
+   * starts again on the same projects does.
+   */
+  after?: ProjectModules;
+  /** The runner's `resumeGraceMs`. */
+  resumeGraceMs?: number;
+  /** The runner's `warn`. */
+  warn?: (message: string) => void;
+}
+
 /**
  * Build the module set on a temporary root, load it, and register the `proj` reducer.
  * @param limits - the scheduler limits; defaults to one `gpu` and four `cpu`.
+ * @param options - an earlier module set to start again after, and runner settings.
  * @returns the modules.
  */
-export function startModules(limits = { cpu: 4, gpu: 1 }): ProjectModules {
-  const root = tempRoot();
-  const folders = new TestFolders(root);
+export function startModules(
+  limits = { cpu: 4, gpu: 1 },
+  options: StartOptions = {},
+): ProjectModules {
+  const root = options.after?.root ?? tempRoot();
+  const folders = options.after?.folders ?? new TestFolders(root);
   const events: ProjectModules["events"] = [];
   const subscriptions = new Subscriptions();
   // Scheduler and store refer to each other through callbacks, read at call time.
@@ -309,7 +326,7 @@ export function startModules(limits = { cpu: 4, gpu: 1 }): ProjectModules {
     (record) => holder.runner?.isOutsideHistory(record) ?? false,
   );
   const history = new History(store);
-  const assets = new FakeAssets();
+  const assets = options.after?.assets ?? new FakeAssets();
   const scheduler = new Scheduler(
     store,
     (project, record) => {
@@ -318,13 +335,22 @@ export function startModules(limits = { cpu: 4, gpu: 1 }): ProjectModules {
     },
     limits,
   );
-  const runner = new Runner({ store, reducers, scheduler, assets, progress });
+  const runner = new Runner({
+    store,
+    reducers,
+    scheduler,
+    assets,
+    progress,
+    ...(options.resumeGraceMs === undefined ? {} : { resumeGraceMs: options.resumeGraceMs }),
+    ...(options.warn === undefined ? {} : { warn: options.warn }),
+  });
   // The fake operations of these tests stand in for the components that plugins register.
   for (const key of STAND_IN_COMPONENTS) runner.registerComponent(key);
   holder.scheduler = scheduler;
   holder.runner = runner;
   reducers.register("proj", projReducer);
   onTestFinished(() => {
+    runner.dispose();
     scheduler.dispose();
     progress.dispose();
   });
