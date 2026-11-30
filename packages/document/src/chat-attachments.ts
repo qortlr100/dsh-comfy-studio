@@ -234,10 +234,15 @@ async function boundedWait(
   }
 }
 
-/** The imports of chat attachments, one chain per session. */
+/** The imports of chat attachments, one chain per project. */
 export class ChatDocuments {
-  /** The session → its import that has not settled yet; a later message's import chains after it. Never rejects. */
-  private readonly pending = new Map<SessionId, Promise<unknown>>();
+  /**
+   * The project → its import that has not settled yet; a later import of the project, from any of its chats, chains
+   * after it. The chain is per project, not per session, because "does the project already have this document" and
+   * the import that follows must not interleave with another chat's: two chats that attach the same file at the same
+   * moment would both find no such document and make two. Never rejects.
+   */
+  private readonly pending = new Map<ProjectId, Promise<unknown>>();
 
   private readonly deps: ChatDocumentDeps;
 
@@ -246,7 +251,7 @@ export class ChatDocuments {
   }
 
   /**
-   * Start taking in the text files of a step's user messages, after any import of the session that has not settled,
+   * Start taking in the text files of a step's user messages, after any import of the project that has not settled,
    * and make the session's tool calls wait for it. Nothing happens for a session without a project or messages
    * without text files.
    * @param session - the chat session.
@@ -259,7 +264,7 @@ export class ChatDocuments {
       if (taken.length === 0) return null;
       const project = this.deps.sessionProject(session);
       if (project === null) return null;
-      const previous = this.pending.get(session) ?? Promise.resolve();
+      const previous = this.pending.get(project) ?? Promise.resolve();
       const work = previous
         .then(() => this.importAll(session, project, taken))
         .catch((error: unknown): AttachmentOutcome[] => {
@@ -268,10 +273,10 @@ export class ChatDocuments {
           );
           return [];
         });
-      this.pending.set(session, work);
+      this.pending.set(project, work);
       // `work` never rejects, so the promise `finally` returns never rejects either.
       void work.finally(() => {
-        if (this.pending.get(session) === work) this.pending.delete(session);
+        if (this.pending.get(project) === work) this.pending.delete(project);
       });
       this.deps.holdToolCalls(session, work);
       return work;

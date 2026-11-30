@@ -21,10 +21,17 @@ import {
 } from "@deepseek-ai/dsh-llm";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import CsProject from "@cs/project";
-import type { ProjectId } from "@cs/project/types";
+import type { ProjectId, SessionId } from "@cs/project/types";
+import { brandString } from "@deepseek-ai/dsh-brand";
 import { MemoryAssets, standIn, tempRoot, userOrigin } from "@cs/project/testing/support";
 import { chatProject, provideChatServices } from "@cs/project/testing/workspaces";
-import { ATTACHMENTS_KIND, isTextAttachment, NOTE_HEAD, noteText } from "./chat-attachments.ts";
+import {
+  ATTACHMENTS_KIND,
+  ChatDocuments,
+  isTextAttachment,
+  NOTE_HEAD,
+  noteText,
+} from "./chat-attachments.ts";
 import CsDocument from "./index.ts";
 import { DOC_LIMITS, DOC_OPERATIONS } from "./types.ts";
 
@@ -93,6 +100,8 @@ async function mount(withAsset = true) {
     csProject,
     project,
     staged,
+    assets,
+    attachments,
     /** Register bytes as an attachment; returns its block. */
     file(name: string, content: string | Uint8Array, declared?: number): FileBlock {
       counter += 1;
@@ -212,6 +221,35 @@ describe("chat attachments as documents", () => {
     const block = f.file("two.md", "twice");
     await f.step([typed(block, block)]);
     expect(f.documents()).toHaveLength(2);
+  });
+
+  it("makes one document when two chats of the project attach the same file at the same moment", async () => {
+    const f = await mount();
+    // An intake of its own, so that two sessions can be the project's chats; the rest is the real project layer.
+    const held: Array<Promise<unknown>> = [];
+    const intake = new ChatDocuments({
+      sessionProject: () => f.project,
+      holdToolCalls: (_session, work) => {
+        held.push(work);
+      },
+      run: (request) => f.csProject.run(request),
+      state: (project) => f.csProject.getState(project),
+      readText: (item) => f.context.csDocument.readText(item),
+      attachments: () => f.attachments,
+      stage: (project, bytes, meta) => f.assets.importAsset(project, bytes, meta),
+      warn: () => undefined,
+    });
+    const first = intake.begin(brandString<SessionId>("chat-a"), [
+      typed(f.file("shots.md", "the same shots")),
+    ]);
+    const second = intake.begin(brandString<SessionId>("chat-b"), [
+      typed(f.file("shots.md", "the same shots")),
+    ]);
+    const outcomes = await Promise.all([first, second]);
+    expect(f.documents()).toHaveLength(1);
+    expect(f.importRecords()).toHaveLength(1);
+    expect(outcomes.map((list) => list?.[0]?.kind)).toEqual(["imported", "existing"]);
+    expect(held).toHaveLength(2);
   });
 
   it("makes another document of the same name with other text, or of the same text with another name", async () => {
