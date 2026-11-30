@@ -5,7 +5,7 @@
 import type { WireCatalogEntry, WireHistory, WireProposalDecision, WireState } from "@cs/api/wire";
 import type { ProjectRecord } from "@cs/project/types";
 import { ApiError, failureOf, isRecord, malformed } from "./api.ts";
-import type { OperationInfo, RunCall, ViewApi } from "./service.ts";
+import type { GlobalApi, OperationInfo, RunCall, ViewApi } from "./service.ts";
 import { strings } from "./strings.ts";
 
 /** The open project and the session the calls are made in, as the feed holds them now. */
@@ -300,6 +300,21 @@ export function createViewApi(fetchImpl: typeof fetch, open: () => OpenProject):
       // No content type of our own: the browser sends the blob's, and the route reads the
       // media type from the query.
       return send(fetchImpl, full, { method: "POST", body });
+    },
+  };
+}
+
+/**
+ * @param fetchImpl - `fetch`, or a fake in tests.
+ * @returns the calls of the routes that belong to no project: they ask for no open project.
+ */
+export function createGlobalApi(fetchImpl: typeof fetch): GlobalApi {
+  return {
+    get(path, query = {}) {
+      return send(fetchImpl, withQuery(path, query));
+    },
+    post(path, body) {
+      return postJson(fetchImpl, path, body);
     },
   };
 }

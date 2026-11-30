@@ -7,7 +7,13 @@
 // that needs no key); the address is never written here.
 
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import {
+  FAKE_DEVICE,
+  FAKE_MODELS,
+  FAKE_VERSION,
+  closedAddress,
+  startFakeComfy,
+} from "./comfy-fake.ts";
 import { dirname, join } from "node:path";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
@@ -18,9 +24,9 @@ import { createTestHome, launchDsh } from "../harness/dsh.ts";
 const KEY = "cs-test-comfy-key-0123456789";
 const BROKEN_KEY = "cs-test-comfy-broken-key-9876543210";
 const ENV_KEY = "cs-test-comfy-env-key-5555555555";
-const VERSION = "0.3.99-cs-test";
-const DEVICE = "cuda:0 CS Test GPU";
-const LORAS = ["style/cs-test-a.safetensors", "cs-test-b.safetensors"];
+const VERSION = FAKE_VERSION;
+const DEVICE = FAKE_DEVICE;
+const LORAS = FAKE_MODELS["loras"] ?? [];
 const REAL_SERVER = process.env["CS_TEST_COMFY_URL"] ?? "";
 
 interface Answer<T> {
@@ -40,76 +46,6 @@ interface WireServer {
 interface Refusal {
   error: string;
   code: string;
-}
-
-/** A fake ComfyUI server: `/system_stats` and `/models/loras`, with an optional bearer key. */
-interface FakeComfy {
-  readonly url: string;
-  /** The bearer key the server wants; null takes every request. */
-  key: string | null;
-  /** The headers of every request it got. */
-  readonly seen: IncomingHttpHeaders[];
-  close(): Promise<void>;
-}
-
-async function listen(server: Server): Promise<number> {
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("No port.");
-  return address.port;
-}
-
-async function startFakeComfy(): Promise<FakeComfy> {
-  const seen: IncomingHttpHeaders[] = [];
-  let key: string | null = null;
-  const server = createServer((request, response) => {
-    seen.push(request.headers);
-    const send = (status: number, body: unknown): void => {
-      response.writeHead(status, { "content-type": "application/json" });
-      response.end(JSON.stringify(body));
-    };
-    if (key !== null && request.headers.authorization !== `Bearer ${key}`) {
-      send(401, { error: "unauthorized" });
-      return;
-    }
-    if (request.url === "/system_stats") {
-      send(200, {
-        system: { os: "posix", python_version: "3.12.3", comfyui_version: VERSION },
-        devices: [{ name: DEVICE, type: "cuda", vram_total: 1, vram_free: 1 }],
-      });
-      return;
-    }
-    if (request.url === "/models/loras") {
-      send(200, LORAS);
-      return;
-    }
-    send(404, { error: "not found" });
-  });
-  const port = await listen(server);
-  return {
-    url: `http://127.0.0.1:${port}/`,
-    get key() {
-      return key;
-    },
-    set key(value) {
-      key = value;
-    },
-    seen,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-      }),
-  };
-}
-
-/** An address nothing listens on: a port that was free a moment ago. */
-async function closedAddress(): Promise<string> {
-  const server = createServer();
-  const port = await listen(server);
-  await new Promise<void>((resolve) => {
-    server.close(() => resolve());
-  });
-  return `http://127.0.0.1:${port}`;
 }
 
 /** Every file under `dir` that holds `needle`. */

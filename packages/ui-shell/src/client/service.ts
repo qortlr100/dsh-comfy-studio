@@ -113,6 +113,18 @@ export interface ViewApi {
   ): Promise<unknown>;
 }
 
+/**
+ * Calls of the routes that belong to no project (the ComfyUI server registry of the settings
+ * screen). Unlike {@link ViewApi}, these do not need a project to be open: dsh's settings open
+ * from the home screen too. Failures are the same `ApiFailure`.
+ */
+export interface GlobalApi {
+  /** `GET` a route. Values are URL-encoded; undefined ones are left out. */
+  get(path: string, query?: Readonly<Record<string, string | undefined>>): Promise<unknown>;
+  /** `POST` JSON to a route. */
+  post(path: string, body: unknown): Promise<unknown>;
+}
+
 /** One registered operation, as much as a view needs to name it and to know how an agent calls it. */
 export interface OperationInfo {
   /** The operation name, such as `asset.delete`. Its agent tool is `cs_asset_delete`. */
@@ -143,6 +155,8 @@ export interface ShellService {
    */
   readonly operations: Observable<readonly OperationInfo[]>;
   readonly api: ViewApi;
+  /** The routes of no project; they work with no project open. */
+  readonly globalApi: GlobalApi;
   /** Re-read the open project's state now, for a change no stream event reports. */
   refresh(this: void): void;
   /** Show a failure in the shell's toast. An `Error` shows its message. */
