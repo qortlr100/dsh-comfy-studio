@@ -566,7 +566,8 @@ DreamVerse의 서버 쪽 패키지가 dsh에서 가져다 쓰는 것이다. 전�
 - `unset(ref)`: 저장된 값을 지운다. 없는 이름을 지워도 오류가 아니다. 환경 변수로 준 값이 있으면 지운 뒤에 그것이 다시 보인다고 소스에 있다(**소스 확인**. 해 보지 않았다).
 - **값은 `$DSH_HOME/.credentials.yaml` 한 파일에만 남는다.** 시험이 임시 home 전체에서 값을 찾아 그 파일 하나만 나오는 것, 지운 뒤에는 어디에도 없는 것을 본다.
 - 쓰고 지울 때 `credentials/reference-updated` 이벤트가 난다(**소스 확인**). 이름 하나가 아니라 레코드로 두는 절반(`readRecord`, `modifyRecord`, `deleteRecord`, `listRecords`, `credentialKey(scope, id)`)도 있다(**소스 확인**. 쓰지 않았다).
-- `@deepseek-ai/dsh-credentials`는 그것을 `dependencies`에 적은 패키지에서만 import된다(`@cs/media`, `@cs/storage`가 그렇다). `tests/`의 픽스처에서는 풀리지 않아 서비스의 모양을 그 파일에 선언해 썼다.
+- 우리 플러그인이 실제로 쓴다: `@cs/comfy-servers`가 서버의 키를 여기에 쓰고 지운다(**띄워 확인**, 조합 시험 `comfy-servers`, 2026-11-30).
+- `@deepseek-ai/dsh-credentials`는 그것을 `dependencies`에 적은 패키지에서만 import된다(`@cs/media`, `@cs/storage`, `@cs/comfy-servers`가 그렇다). `tests/`의 픽스처에서는 풀리지 않아 서비스의 모양을 그 파일에 선언해 썼다.
 
 ## 에이전트 프리셋
 
@@ -811,6 +812,8 @@ span[class$="_brandMark"]:has(> [data-slot="sidebar.brand.mark"]:empty) { displa
 
 ## 띄워서 확인하는 법
 
+**같은 home으로 다시 띄우기**(4-1에서 썼다, **띄워 확인**, 2026-11-30): `launchDsh({ home })`에 앞서 띄운 dsh의 `home`을 주면 그 home으로 다시 뜬다(저장소 도메인의 레코드와 자격 증명이 남아 있다). 그 home은 첫 실행 창을 닫은 것을 기억하므로 두 번째 `openPage`에는 `{ dismissFirstRun: false }`를 준다.
+
 화면이 걸린 변경은 dsh를 실제로 띄워 확인한다. 1-2에서 그 절차를 조합 시험으로 만들었다(**띄워 확인**, 2026-11-27. 명세와 확인 결과는 `docs/archive/PLAN_1-2.md`).
 
 ```sh
@@ -967,6 +970,6 @@ const session = await openPage(dsh.url, { modelConfigured: true });
 - 프로젝트 계층이 에이전트의 실제 턴에서 하는 일 가운데 남은 것: 실행 취소·다시 실행·stale을 에이전트가 도구로 다루는 턴, 연산이 오래 걸릴 때의 `cs_proj_wait`, 턴을 중지했을 때 돌던 연산의 기록(`stopped`). 도구 목록·상태와 갱신 메시지·턴 번호는 1-3에서 확인했다.
 - 가운데에 입력창을 끼운 첫 화면, `@` 메뉴에 우리 항목 추가.
 - 설정 화면에서 남은 것(3-5의 준비): 절의 아이콘(`settings.section.icon`), General 절의 행(`settings.general.item`), 좁은 창에서의 절 목록, 플러그인 설정(행의 `config`)을 우리 화면에서 쓰는 길과 그때 플러그인이 다시 실리는지.
-- 첫 실행 창을 설정으로 끄는 것, 같은 home으로 dsh를 다시 띄웠을 때의 화면(조합 시험은 늘 새 home이다).
+- 첫 실행 창을 설정으로 끄는 것.
 - **dsh의 기능에서 남은 것**(1-4): DeepSeek 계정이 있을 때의 `web-search-deepseek`와 `web_search`, MCP 서버를 설정 화면(Plugins 페이지의 설정 편집)에서 더할 수 있는지, `list_agents`·`send_message`·`wait_agent`를 실제로 부르는 것, 실제 오디오·영상 파일의 첨부(크기와 형식의 한도), `uiSession.sessionStatus`를 우리 플러그인에서 읽는 것, 메시지 재생성·편집이 단축키로도 없는지.
 - Chrome 이외의 브라우저.

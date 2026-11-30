@@ -96,6 +96,17 @@ export interface SystemStats {
   note?: string;
 }
 
+/**
+ * Whether a status is a redirect. A call that carries a key in a custom header is sent with
+ * `redirect: "manual"` and fails on one of these instead of following it: `fetch` drops only
+ * `Authorization` (and cookies) on a redirect to another origin, so it would forward `X-API-Key`,
+ * `Modal-Key`, `Modal-Secret`, and on a 307/308 the request body, to wherever the server points
+ * (checked on Node 24, 2026-11-30).
+ */
+export function isRedirect(status: number): boolean {
+  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+}
+
 /** Upper bound for one output file pulled from a backend. */
 export const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
 

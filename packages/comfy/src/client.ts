@@ -6,6 +6,7 @@ import {
   ComfyError,
   MAX_OUTPUT_BYTES,
   HISTORY_SERVER_KINDS,
+  isRedirect,
   MODEL_META_SERVER_KINDS,
   type CancelOutcome,
   type ComfyBackend,
@@ -104,9 +105,17 @@ export class ComfyClient implements ComfyBackend {
   readonly listModels?: (folder: string) => Promise<string[]>;
   readonly modelMetadata?: (folder: string, file: string) => Promise<Record<string, string> | null>;
   private readonly cfg: ComfyConfig;
+  /** The `fetch` of every HTTP call; the global one, read at call time, when none was given. */
+  private readonly fetchImpl: typeof fetch | undefined;
 
-  constructor(cfg: ComfyConfig) {
+  /**
+   * @param cfg - the server.
+   * @param fetchImpl - the `fetch` to use, like the other backends take (a caller can add an
+   *   abort signal to every call this way); default the global one.
+   */
+  constructor(cfg: ComfyConfig, fetchImpl?: typeof fetch) {
     this.cfg = cfg;
+    this.fetchImpl = fetchImpl;
     this.root = cfg.baseUrl.replace(/\/+$/, "");
     if (cfg.kind === "cloud") this.root = this.root.replace(/\/api$/, "");
     this.prefix = cfg.kind === "cloud" ? "/api" : "";
@@ -136,17 +145,27 @@ export class ComfyClient implements ComfyBackend {
     init: RequestInit & { query?: Record<string, string>; timeoutMs?: number } = {},
   ): Promise<Response> {
     const { query, timeoutMs = DEFAULT_TIMEOUT_MS, ...rest } = init;
+    // With a key, a redirect is not followed (`isRedirect`); `view` follows its own, by origin.
+    const refuseRedirects = Boolean(this.cfg.apiKey) && rest.redirect === undefined;
     let res: Response;
     try {
-      res = await fetch(this.url(path, query), {
+      res = await (this.fetchImpl ?? fetch)(this.url(path, query), {
         ...rest,
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every caller passes a plain object literal; a Headers instance or tuple array would not spread correctly either way
         headers: { ...this.headers(), ...(rest.headers as Record<string, string> | undefined) },
         signal: rest.signal ?? AbortSignal.timeout(timeoutMs),
         cache: "no-store",
+        ...(refuseRedirects ? { redirect: "manual" as const } : {}),
       });
     } catch (err) {
       throw networkError(err);
+    }
+    if (refuseRedirects && isRedirect(res.status)) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new ComfyError(
+        "ComfyUI 서버가 다른 주소로 보냈습니다(리다이렉트). 키를 보내지 않았습니다. 서버 주소를 확인하세요",
+        res.status,
+      );
     }
     if (res.status === 401 || res.status === 403)
       throw new ComfyError("ComfyUI 인증에 실패했습니다. API 키를 확인하세요", res.status);
@@ -486,7 +505,7 @@ export class ComfyClient implements ComfyBackend {
       const next = new URL(location, res.url || this.root);
       const sameOrigin = next.origin === new URL(this.root).origin;
       try {
-        res = await fetch(next, {
+        res = await (this.fetchImpl ?? fetch)(next, {
           headers: sameOrigin ? this.headers() : {},
           redirect: "manual",
           signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),

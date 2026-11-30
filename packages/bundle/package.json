@@ -22,6 +22,7 @@
     "@cs/catalog": "workspace:*",
     "@cs/character": "workspace:*",
     "@cs/chat-references": "workspace:*",
+    "@cs/comfy-servers": "workspace:*",
     "@cs/document": "workspace:*",
     "@cs/export": "workspace:*",
     "@cs/ffmpeg": "workspace:*",

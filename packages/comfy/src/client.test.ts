@@ -307,6 +307,48 @@ describe("ComfyClient", () => {
     expect(calls[1]!.headers["X-API-Key"]).toBeUndefined();
   });
 
+  it("sends every call through the fetch it was given", async () => {
+    const urls: string[] = [];
+    const fetchImpl = standIn<typeof fetch>(async (input: string | URL) => {
+      urls.push(String(input));
+      return Response.json({ system: { comfyui_version: "0.3.61" } });
+    });
+    const global = mockFetch(() => new Response("unused", { status: 500 }));
+    const client = new ComfyClient(
+      { kind: "local", baseUrl: "http://gpu:8188", apiKey: null },
+      fetchImpl,
+    );
+    expect((await client.systemStats()).comfyuiVersion).toBe("0.3.61");
+    expect(urls).toEqual(["http://gpu:8188/system_stats"]);
+    expect(global).toHaveLength(0);
+  });
+
+  it("does not follow a redirect with the key, but does without one", async () => {
+    const redirects: (string | undefined)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: string | URL, init?: RequestInit) => {
+        redirects.push(init?.redirect);
+        return new Response(null, { status: 307, headers: { location: "https://elsewhere/x" } });
+      }),
+    );
+    const keyed = new ComfyClient({ kind: "cloud", baseUrl: "https://c.example", apiKey: "k1" });
+    const err = await keyed.systemStats().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ComfyError);
+    expect(err instanceof ComfyError ? err.status : null).toBe(307);
+    await expect(keyed.queuePrompt({}, "c1")).rejects.toThrow("리다이렉트");
+    // A local server with a key (sent as a bearer token) is refused the same way.
+    const local = new ComfyClient({ kind: "local", baseUrl: "http://gpu:8188", apiKey: "k2" });
+    await expect(local.systemStats()).rejects.toThrow("리다이렉트");
+    expect(redirects).toEqual(["manual", "manual", "manual"]);
+
+    // Without a key there is nothing to leak: fetch follows as it always did.
+    redirects.length = 0;
+    const open = new ComfyClient({ kind: "local", baseUrl: "http://gpu:8188", apiKey: null });
+    await open.systemStats().catch(() => undefined);
+    expect(redirects).toEqual([undefined]);
+  });
+
   it("fails the output stream once it exceeds the size cap", async () => {
     // Content-Length is absent, so only the streamed byte count can catch it.
     const big = new ReadableStream<Uint8Array>({

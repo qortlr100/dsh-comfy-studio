@@ -3,7 +3,13 @@ import { ComfyError } from "../backend.ts";
 import { standIn } from "../testing/support.ts";
 import { ModalClient, parseProxyToken } from "./client.ts";
 
-type Call = { url: string; method: string; headers: Record<string, string>; body?: unknown };
+type Call = {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: unknown;
+  redirect?: RequestInit["redirect"];
+};
 
 const BASE = "https://example--gateway-api.modal.run";
 
@@ -18,6 +24,7 @@ function harness(handler: (url: URL, init: RequestInit) => Response, baseUrl = `
         method: init?.method ?? "GET",
         headers: { ...standIn<Record<string, string>>(init?.headers) },
         body: init?.body,
+        redirect: init?.redirect,
       });
       return handler(url, init ?? {});
     }),
@@ -276,6 +283,17 @@ describe("ModalClient files", () => {
     await expect(client.view({ filename: "a.png", subfolder: "x", type: "input" })).rejects.toThrow(
       ComfyError,
     );
+  });
+
+  it("treats a redirect as a failure and never follows it with the token", async () => {
+    const { client, calls } = harness(
+      () => new Response(null, { status: 302, headers: { location: "https://elsewhere/x" } }),
+    );
+    const err = await client.systemStats().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ComfyError);
+    expect(err instanceof ComfyError ? err.status : null).toBe(302);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.redirect).toBe("manual");
   });
 
   it("releases outputs, then the job record", async () => {

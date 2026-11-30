@@ -1,0 +1,32 @@
+{
+  "name": "@cs/comfy-servers",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "The ComfyUI server registry: the servers the user registered, kept in the dsh home's storage, with their keys in dsh's credential store; the settings screen's routes (list, save, delete, connection test, model listing) and the service other plugins build a server's backend with. No agent tool.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@cs/comfy": "workspace:*",
+    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-storage-domain": "0.2.2-rc.5",
+    "zod": "4.6.6"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "@types/node": "24.19.2"
+  }
+}
