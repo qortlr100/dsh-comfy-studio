@@ -160,6 +160,19 @@ describe("batchesOf", () => {
     expect(batches[0]?.values).toEqual({ "1.text": "hi", "2.steps": 4, "3.flag": true });
   });
 
+  it("reads the report's warnings defensively", () => {
+    const withWarnings = record("r1", "done", "2026-01-01T00:00:01.000Z", {
+      report: report([], { warnings: ["a", 3, "", "b"] }),
+    });
+    const without = record("r2", "done", "2026-01-01T00:00:02.000Z", { report: report([]) });
+    const malformed = record("r3", "done", "2026-01-01T00:00:03.000Z", {
+      report: report([], { warnings: "nope" }),
+    });
+    const early = record("r4", "pending", "2026-01-01T00:00:04.000Z");
+    const batches = batchesOf(stateOf([withWarnings, without, malformed, early]));
+    expect(batches.map((batch) => batch.warnings)).toEqual([[], [], [], ["a", "b"]]);
+  });
+
   it("joins media inputs with their fields and builds the call to run again", () => {
     const withMedia = record("r1", "done", "2026-01-01T00:00:01.000Z", {
       params: {

@@ -3,6 +3,12 @@
 // React components draw the shapes and call the actions.
 
 import type { WorkflowParam } from "@cs/comfy/workflow";
+import type {
+  CandidatesAnswer,
+  ImportRunParams,
+  ReadinessAnswer,
+  ServerRunsAnswer,
+} from "@cs/workflow/lookup-wire";
 import type { Observable, ProjectFeed } from "@cs/ui-shell/service";
 import type { WireCatalogEntry } from "@cs/api/wire";
 
@@ -142,6 +148,15 @@ export interface AssetView {
 }
 
 /**
+ * What a read of a lookup route came to. A failure is quiet (no toast): the host may not have the
+ * route (an older host answers 404), and the component says what it could not show where it sits.
+ */
+export type LookupResult<T> =
+  | { readonly ok: true; readonly value: T }
+  /** `message` is null when the host has no such route or gave no sentence. */
+  | { readonly ok: false; readonly message: string | null };
+
+/**
  * What the React components may do. Every action returns at once; a failure ends up in the
  * shell's toast (`csShell.reportFailure`), so a component never has to catch. A promise settles
  * when the request did.
@@ -166,6 +181,21 @@ export interface WorkflowActions {
    * @returns what came of it; null when a call failed (reported) or the user left the project.
    */
   startRun(this: void, request: RunRequest): Promise<RunOutcome | null>;
+  /** The inputs of the workflow that could become exposed fields (`GET` candidates). */
+  candidates(this: void, workflow: string): Promise<LookupResult<CandidatesAnswer>>;
+  /** The runs a place remembers (`GET` server runs); `target` null lets the host pick the only place. */
+  serverRuns(this: void, target: TargetKey | null): Promise<LookupResult<ServerRunsAnswer>>;
+  /** What the workflow lacks on a place (`GET` readiness). */
+  readiness(
+    this: void,
+    workflow: string,
+    target: TargetKey | null,
+  ): Promise<LookupResult<ReadinessAnswer>>;
+  /**
+   * Make a workflow from a run a server remembers (`workflow.import_run`, as the user).
+   * @returns the workflow's id; null on failure (reported).
+   */
+  importRun(this: void, params: ImportRunParams): Promise<string | null>;
 }
 
 /** What this view's registration hands its React components. Built once in `apply`. */

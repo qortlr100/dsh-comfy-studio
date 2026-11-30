@@ -69,6 +69,19 @@ export const GEN_TOOLS = ["cs_gen_get", "cs_gen_list", "cs_gen_targets"];
 /** The run tool, which is there only while the catalog lists a place to run on. */
 export const GEN_RUN_TOOL = "cs_gen_run";
 
+/** The workflow component's server reads (4-4); like the run tool, there only while a place to run is listed. */
+export const WORKFLOW_LOOKUP_TOOLS = [
+  "cs_workflow_model_family",
+  "cs_workflow_model_files",
+  "cs_workflow_node",
+  "cs_workflow_node_search",
+  "cs_workflow_readiness",
+  "cs_workflow_server_runs",
+];
+
+/** The import of a server's run as a workflow (a proposal for the agent); there only while a place to run is listed. */
+export const WORKFLOW_IMPORT_RUN_TOOL = "cs_workflow_import_run";
+
 /**
  * The tools of the character component's operations (@cs/character). What only the user does
  * (delete, copy, the roles, changing a reference) has no tool.

@@ -8,6 +8,7 @@
 import { compareNodeIds } from "@cs/comfy/graph-diff";
 import { hasErrors } from "@cs/comfy/graph-patch";
 import { graphSummary, graphToText, nodeLine } from "@cs/comfy/graph-text";
+import type { FamilyResolver } from "@cs/comfy/model-families";
 import type { ApiGraph, ObjectInfo } from "@cs/comfy/workflow";
 import { ProjectError } from "@cs/project";
 import type { RecordId } from "@cs/project/types";
@@ -157,6 +158,8 @@ export function graphReport(
  * @param template - its graph.
  * @param ops - the patch as a caller gave it.
  * @param objectInfo - a server's node catalog, when one answered.
+ * @param familyOf - the family rules of the model files; with it `problems` also holds the family warnings the patch
+ *   newly makes.
  * @returns the report; a patch that does not parse or apply gives `ok: false` with `error`, never a throw.
  */
 export function patchReport(
@@ -164,10 +167,11 @@ export function patchReport(
   template: ApiGraph,
   ops: unknown,
   objectInfo?: ObjectInfo,
+  familyOf?: FamilyResolver,
 ): WorkflowPatchReport {
   const checked = objectInfo !== undefined;
   try {
-    const { result, problems } = applyPatch(template, parsePatch(ops), objectInfo);
+    const { result, problems } = applyPatch(template, parsePatch(ops), objectInfo, familyOf);
     const patched = result.graph;
     const shown = Object.keys(patched)
       .filter((nodeId) => {

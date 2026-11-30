@@ -61,6 +61,7 @@ export const strings = {
     seeds: "시드",
     runFailed: "이 실행은 끝나지 못했습니다",
     runNoOutput: "출력이 없습니다.",
+    warningsTitle: "실행 전 경고",
     stoppedNote: "멈춤: 요청한 횟수를 다 돌지 못하고 끝났습니다.",
     unfinished: "아직 끝나지 않았습니다. 출력은 끝난 뒤에 나타납니다.",
     noRuns: "실행의 기록이 없습니다.",

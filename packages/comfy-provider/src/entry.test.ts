@@ -261,6 +261,49 @@ describe("lookups", () => {
     expect("listRuns" in entry).toBe(false);
   });
 
+  it("scrubs what a server repeats of its key in the answers of its lookups", async () => {
+    const f = setup();
+    f.backend.catalog = {
+      ...CATALOG,
+      [`Leaky${SECRET}`]: {
+        input: { required: { text: ["STRING", { default: `two  spaces ${SECRET}` }] } },
+        output: [],
+        display_name: `Leaky ${SECRET}`,
+        description: "two  spaces, no secret",
+      },
+    };
+    f.backend.listModels = () =>
+      Promise.resolve([`a  b.safetensors`, `leak-${SECRET}.safetensors`]);
+    f.backend.modelMetadata = () => Promise.resolve({ [`k${SECRET}`]: `v ${SECRET}` });
+    f.backend.listHistory = () =>
+      Promise.resolve([
+        {
+          promptId: "run-1",
+          graph: { "1": { class_type: "SaveImage", inputs: { filename_prefix: SECRET } } },
+          outputs: [],
+          status: "succeeded",
+        },
+      ]);
+    const catalog = await f.entry.nodeCatalog?.();
+    const files = await f.entry.listModelFiles?.("loras");
+    const metadata = await f.entry.modelFileMetadata?.("loras", "a.safetensors");
+    const runs = await f.entry.listRuns?.(5);
+    for (const answer of [catalog, files, metadata, runs]) {
+      expect(JSON.stringify(answer)).not.toContain(SECRET);
+    }
+    // Only the strings that held the secret changed: the rest is as the server gave it.
+    expect(files).toEqual(["a  b.safetensors", "leak-[redacted].safetensors"]);
+    expect(metadata).toEqual({ "k[redacted]": "v [redacted]" });
+    expect(runs?.[0]?.graph["1"]?.inputs).toEqual({ filename_prefix: "[redacted]" });
+    expect(catalog?.["Leaky[redacted]"]).toMatchObject({
+      display_name: "Leaky [redacted]",
+      description: "two  spaces, no secret",
+    });
+    expect(catalog?.["LoadImage"]).toEqual(CATALOG["LoadImage"]);
+    // `validate` reads the same scrubbed catalog.
+    expect(JSON.stringify(await f.entry.validate({ graph: {}, media: [] }))).not.toContain(SECRET);
+  });
+
   it("scrubs a lookup's failure", async () => {
     const f = setup();
     f.backend.listModels = () => Promise.reject(new ComfyError(`no models ${SECRET}`));

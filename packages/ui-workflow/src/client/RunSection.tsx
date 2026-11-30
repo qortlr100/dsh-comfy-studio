@@ -6,7 +6,14 @@ import { Button, Input } from "@deepseek-ai/dsh-client-ui-primitives";
 import { Field, MediaPickerDialog, NumberField, Select, Spinner } from "@cs/ui-kit";
 import type { MediaPickerItem, SelectOption } from "@cs/ui-kit";
 import { useState } from "react";
-import type { AssetView, FormState, RunRequest, TargetChoice, WorkflowEntry } from "./contract.ts";
+import type {
+  AssetView,
+  FormState,
+  RunRequest,
+  TargetChoice,
+  WorkflowActions,
+  WorkflowEntry,
+} from "./contract.ts";
 import {
   COUNT_MAX,
   EMPTY_FORM,
@@ -16,6 +23,7 @@ import {
   isMedia,
   unusablePicks,
 } from "./model.ts";
+import { ReadinessLine } from "./ReadinessLine.tsx";
 import { RunField } from "./RunField.tsx";
 import styles from "./Sections.module.css";
 import { strings } from "./strings.ts";
@@ -34,6 +42,8 @@ export interface RunSectionProps {
   /** A run of this workflow is out. */
   running: boolean;
   onRun: (request: RunRequest) => void;
+  /** The read of the readiness line. */
+  actions: Pick<WorkflowActions, "readiness">;
 }
 
 /**
@@ -51,6 +61,7 @@ export function RunSection({
   itemsFor,
   running,
   onRun,
+  actions,
 }: RunSectionProps) {
   /** The media field whose picker is open. */
   const [picking, setPicking] = useState<string | null>(null);
@@ -103,6 +114,15 @@ export function RunSection({
             </p>
           )}
         </Field>
+      )}
+
+      {!noPlace && !loadingCatalog && (
+        <ReadinessLine
+          workflow={entry.id}
+          version={entry.updatedAt}
+          target={target?.key ?? null}
+          actions={actions}
+        />
       )}
 
       {entry.fields.length === 0 ? (

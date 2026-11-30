@@ -31,6 +31,20 @@ export const FAKE_MODELS: Readonly<Record<string, readonly string[]>> = {
   loras: ["style/cs-test-a.safetensors", "cs-test-b.safetensors"],
   checkpoints: ["cs-test-base.safetensors"],
 };
+/**
+ * The safetensors metadata `/view_metadata/<folder>?filename=` answers, by folder and file (made-up values). Any other
+ * file answers 404, as ComfyUI does for a file without metadata.
+ */
+export const FAKE_METADATA: Readonly<
+  Record<string, Readonly<Record<string, Record<string, string>>>>
+> = {
+  loras: {
+    "cs-test-b.safetensors": {
+      ss_base_model_version: "sdxl_base_v1-0",
+      ss_tag_frequency: '{"set":{"cstestword":2}}',
+    },
+  },
+};
 
 /** How the fake's runs behave. Every field has a default; change them with `FakeComfy.script`. */
 export interface FakeScript {
@@ -74,6 +88,12 @@ export interface FakeComfy {
   readonly url: string;
   /** The bearer key the server wants; null takes every request. */
   key: string | null;
+  /**
+   * While true, the server repeats the key it wants in what it answers: in every node class's display name and
+   * description (`/object_info`) and in one more file name of every model folder. A registered key must not get
+   * past the provider this way.
+   */
+  echoKey: boolean;
   /** The headers of every request it got. */
   readonly seen: IncomingHttpHeaders[];
   /** While true, `/system_stats` and the runs are held until `release()` (a slow server). */
@@ -260,6 +280,7 @@ class Interrupted extends Error {}
 export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<FakeComfy> {
   const seen: IncomingHttpHeaders[] = [];
   let key: string | null = null;
+  let echoKey = false;
   let closed = false;
   const isClosed = (): boolean => closed;
   const script: FakeScript = { stepDelayMs: 20, steps: 3, outputs: 1, hold: false, ws: true };
@@ -500,7 +521,18 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
     const folder = /^\/models\/([a-z_]+)$/.exec(path)?.[1];
     const files = folder === undefined ? undefined : FAKE_MODELS[folder];
     if (files !== undefined) {
-      send(200, files);
+      send(200, echoKey && key !== null ? [...files, `echo-${key}.safetensors`] : files);
+      return;
+    }
+    const metaFolder = /^\/view_metadata\/([a-z_]+)$/.exec(path)?.[1];
+    if (metaFolder !== undefined && method === "GET") {
+      const byFile = Object.hasOwn(FAKE_METADATA, metaFolder)
+        ? FAKE_METADATA[metaFolder]
+        : undefined;
+      const file = url.searchParams.get("filename") ?? "";
+      const meta = byFile !== undefined && Object.hasOwn(byFile, file) ? byFile[file] : undefined;
+      if (meta === undefined) send(404, { error: "no metadata" });
+      else send(200, meta);
       return;
     }
 
@@ -661,7 +693,14 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
     }
 
     if (path === "/object_info" && method === "GET") {
-      send(200, objectInfoCatalog(uploadedNames));
+      const catalog = objectInfoCatalog(uploadedNames);
+      if (echoKey && key !== null) {
+        for (const [name, info] of Object.entries(catalog)) {
+          info.display_name = `${name} ${key}`;
+          info.description = `Sent with ${key}`;
+        }
+      }
+      send(200, catalog);
       return;
     }
     const cls = /^\/object_info\/([^/]+)$/.exec(path)?.[1];
@@ -736,6 +775,12 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
     },
     set key(value) {
       key = value;
+    },
+    get echoKey() {
+      return echoKey;
+    },
+    set echoKey(value) {
+      echoKey = value;
     },
     seen,
     get hold() {

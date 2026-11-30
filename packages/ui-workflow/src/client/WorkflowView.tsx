@@ -21,6 +21,7 @@ import { CopyDialog } from "./CopyDialog.tsx";
 import { Detail } from "./Detail.tsx";
 import type { Tab } from "./Detail.tsx";
 import { VIEW_ID } from "./ids.ts";
+import { ImportRunDialog } from "./ImportRunDialog.tsx";
 import { ListPane } from "./ListPane.tsx";
 import {
   EMPTY_FORM,
@@ -100,7 +101,7 @@ function WorkflowBody({ projectId, actions, useProject, useCatalog }: WorkflowVi
   /** The workflows with a save out, and the ones with a run out. */
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
-  const [dialog, setDialog] = useState<"copy" | null>(null);
+  const [dialog, setDialog] = useState<"copy" | "run" | null>(null);
   const [importing, setImporting] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -291,6 +292,9 @@ function WorkflowBody({ projectId, actions, useProject, useCatalog }: WorkflowVi
           onImport={() => {
             fileInput.current?.click();
           }}
+          onImportRun={() => {
+            setDialog("run");
+          }}
           onCopy={() => {
             setDialog("copy");
           }}
@@ -350,6 +354,18 @@ function WorkflowBody({ projectId, actions, useProject, useCatalog }: WorkflowVi
           </>
         )}
       </section>
+      {dialog === "run" && (
+        <ImportRunDialog
+          choices={choices}
+          loadingCatalog={catalog === null}
+          workflows={workflows}
+          actions={actions}
+          onImported={setSelectedId}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      )}
       {dialog === "copy" && (
         <CopyDialog
           actions={actions}

@@ -1,12 +1,16 @@
 // The exposed-fields section: the fields as an editable list. The whole list is saved at once
-// (`workflow.update` takes the whole list); "되돌리기" drops the draft. New fields are not added
-// here: they are chosen when the workflow is made.
+// (`workflow.update` takes the whole list); "되돌리기" drops the draft. "필드 더하기" opens the
+// picker of the workflow's other inputs (`CandidateDialog`); a pick joins the draft list and is
+// saved with the rest. Test handles: `data-cs-wf-fields-add` (the button), `-fields-note`.
 
 import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
 import { EmptyState } from "@cs/ui-kit";
-import type { Draft, WorkflowEntry } from "./contract.ts";
+import { useState } from "react";
+import { CandidateDialog } from "./CandidateDialog.tsx";
+import type { Draft, WorkflowActions, WorkflowEntry } from "./contract.ts";
 import { FieldEditor } from "./FieldEditor.tsx";
 import styles from "./Sections.module.css";
+import { addCandidate } from "./lookups.ts";
 import { listProblem, moveField, removeField, replaceField } from "./model.ts";
 import type { DraftEdit } from "./model.ts";
 import { strings } from "./strings.ts";
@@ -16,6 +20,7 @@ export interface FieldsSectionProps {
   draft: Draft | null;
   /** A save is out: the save button waits, the fields stay editable. */
   busy: boolean;
+  actions: Pick<WorkflowActions, "candidates">;
   onEdit: (edit: DraftEdit) => void;
   onRevert: () => void;
   onSave: () => void;
@@ -30,10 +35,12 @@ export function FieldsSection({
   entry,
   draft,
   busy,
+  actions,
   onEdit,
   onRevert,
   onSave,
 }: FieldsSectionProps) {
+  const [adding, setAdding] = useState(false);
   const fields = draft?.fields ?? entry.fields;
   const dirty = draft?.fields != null;
   const problem = dirty ? listProblem(fields) : null;
@@ -78,6 +85,17 @@ export function FieldsSection({
           <Button
             variant="outline"
             size="sm"
+            disabled={busy}
+            data-cs-wf-fields-add=""
+            onClick={() => {
+              setAdding(true);
+            }}
+          >
+            {strings.fields.add}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             disabled={!dirty}
             data-cs-wf-fields-revert=""
             onClick={onRevert}
@@ -95,6 +113,19 @@ export function FieldsSection({
           </Button>
         </div>
       </div>
+      {adding && (
+        <CandidateDialog
+          workflow={entry.id}
+          fields={fields}
+          actions={actions}
+          onPick={(candidate) => {
+            onEdit({ fields: addCandidate(fields, candidate) });
+          }}
+          onClose={() => {
+            setAdding(false);
+          }}
+        />
+      )}
     </div>
   );
 }

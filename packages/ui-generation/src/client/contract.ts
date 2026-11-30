@@ -88,6 +88,8 @@ export interface Batch {
   readonly errorMessage: string | null;
   /** True when a stop ended the batch before every run was done. */
   readonly stopped: boolean;
+  /** What the report warned about before the batch ran (values that do not suit a model's family); never blocks. */
+  readonly warnings: readonly string[];
   readonly runs: readonly BatchRun[];
   /** Every output of every run, in order. */
   readonly outputs: readonly BatchOutput[];

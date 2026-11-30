@@ -3,7 +3,8 @@
 // again. It draws the batch it is handed; what it shows changes when the project is read again.
 // Test handles: `data-cs-gen-detail="<record>"`, `-status`, `-error`, `-run="<n>"`, `-run-error`,
 // `-seeds`, `-adopt-all`, `-hold-all`, `-values`, `-media`, `-rerun`, `-rerun-note`, `-stop`,
-// `-stopped`, `-progress` (the step as `value/max`).
+// `-stopped`, `-progress` (the step as `value/max`), `-warnings` (the report's warning box) with
+// one `-warning` per line.
 
 import { Button, Tag } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { TagTone } from "@deepseek-ai/dsh-client-ui-primitives";
@@ -156,6 +157,18 @@ export function DetailPane({
         <p className={styles.note} data-cs-gen-detail-stopped="">
           {strings.detail.stoppedNote}
         </p>
+      )}
+      {batch.warnings.length > 0 && (
+        <div className={styles.warning} role="status" data-cs-gen-detail-warnings="">
+          <strong>{strings.detail.warningsTitle}</strong>
+          <ul className={styles.warningList}>
+            {batch.warnings.map((text, at) => (
+              <li key={`${String(at)}:${text}`} data-cs-gen-detail-warning="">
+                {text}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {line !== null && <ProgressText line={line} bar handle="data-cs-gen-detail-progress" />}
       {unfinished && <p className={styles.note}>{strings.detail.unfinished}</p>}
