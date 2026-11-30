@@ -518,7 +518,7 @@ DreamVerse처럼 기본 dsh 화면을 교체한다. 3-0에서 셸을 만들었�
 | 우측 패널의 다른 탭               | 우리      | `ctx.sidebarRightTabs.register` + 슬롯 `sidebar.right.pane.tab`                        | 띄워 확인                                |
 | 실패 알림                         | 우리      | 슬롯 `shell.overlay`에 dsh의 `Toast`                                                    | 띄워 확인(조합 시험: 화면용 API의 거절)  |
 | 채팅 안의 카드(도구 결과, 제안)   | `@cs/ui-chat-cards` | 슬롯 `tool.call.toolview`(도구 이름마다 하나)와 `conversation.chat.turnTail`(아래 "채팅 안의 카드") | 띄워 확인(조합 시험, 가짜 LLM, 2026-11-29) |
-| 설정 항목(ComfyUI 서버 등록 등)   | 우리      | 슬롯 `settings.section` 등                                                             | 소스 확인(슬롯이 있다). 그려 보지 않았다(3-5) |
+| 설정 항목(ComfyUI 서버 등록 등)   | 우리      | 슬롯 `settings.section` 등                                                             | 띄워 확인(견본의 절로 그려 보았다, 2026-11-30. `docs/DSH.md` "설정 화면의 절"). 화면은 아직 없다(3-5) |
 
 셸의 규칙(3-0. 사용자가 정한 것과 Claude가 고른 것은 `docs/DECISIONS.md`에 나눠 적었다):
 
@@ -647,8 +647,8 @@ packages/ui-gallery/src/client/
 | 프로젝트 자체                                             | dsh 작업공간(등록된 폴더) 하나가 프로젝트 하나다. 기록 디렉터리가 있는 작업공간이 프로젝트다. 새 프로젝트의 폴더는 `<사용자 홈>/comfy-studio-projects/<이름>`(`CS_PROJECTS_FOLDER`로 바꾼다) | 2-0에서 만들었다. 목록은 dsh 작업공간 등록부(home 안)에 있고 파일은 home 밖에 있다 |
 | 대화(세션 로그)                                           | dsh(`$DSH_HOME`)                                                                                                  | dsh. 프로젝트 하나에 세션을 여럿 둔다(3-0) |
 | LLM 프로바이더·모델 설정                                  | dsh(프로필의 `cordis.patch.yml`)                                                                                  | dsh                                    |
-| 비밀값                                                    | dsh 자격 증명 저장소(`$DSH_HOME/.credentials.yaml`). 설정에는 참조만 둔다.                                         | dsh. 플러그인에서 쓰는 법은 미확인(4-1) |
-| ComfyUI 서버 목록, 서버별 모델 파일 목록                  | 미정                                                                                                              | 설계 과제(4-1)                         |
+| 비밀값                                                    | dsh 자격 증명 저장소(`$DSH_HOME/.credentials.yaml`). 설정에는 참조만 둔다.                                         | dsh. 플러그인이 쓰고·풀고·지우는 것을 띄워 확인했다(2026-11-30. `docs/DSH.md` "자격 증명 저장소를 플러그인에서 쓰기") |
+| ComfyUI 서버 목록, 서버별 모델 파일 목록                  | 미정. 안은 `docs/PLAN_3-5.md` "안: 서버 목록의 자리"에 있다(dsh 저장소 도메인을 권한다)                          | 사용자가 정한다(4-1)                   |
 | 워크플로 템플릿, 캐릭터                                   | 프로젝트의 기록이다(프로젝트마다 따로). 다른 프로젝트의 것을 복사해 오는 연산을 둔다. 워크플로의 그래프는 에셋 저장소의 JSON 블롭이다 | 사용자가 정했다(2026-11-28). 워크플로는 2-3c에서, 캐릭터는 2-3e에서 만들었다 |
 | 프리셋(에이전트의 규칙과 메모)                            | 프로젝트 밖, dsh home의 저장소. 모든 프로젝트에 적용된다                                                          | 사용자가 정했다(2026-11-28). 저장소의 모양은 2-3f |
 

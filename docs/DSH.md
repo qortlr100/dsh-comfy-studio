@@ -347,6 +347,16 @@ ctx.slots.inject("sidebar.workspaces", () =>
 | 채팅 본문      | `conversation.chat.node`(keyed), `conversation.chat.turnTail`(list/session), `conversation.chat.markdown.fence`(hoc/session), `conversation.chat.assistant-actions`(list/session), `tool.call.toolview`(keyed), `tool.call.images`(single/session)                                                                       |
 | 설정           | `settings.section`(list/root), `settings.general.item`(list/root), `settings.models.provider-card`(keyed/root), `settings.action`(list/root)                                                                                                                                                                             |
 
+### 설정 화면의 절 (3-5의 준비에서 확인한 것)
+
+**띄워 확인**(견본 플러그인 `@cs/ui-kit-showcase`의 "부품 견본" 절, 조합 시험 `tests/integration/settings-section.test.ts`, 2026-11-30).
+
+- 등록: `ctx.slots.inject("settings.section", () => ctx.slots.register({ name: "settings.section", id, order, label: () => 글 }, 컴포넌트))`. 등록한 React 컴포넌트가 절의 본문 전체이고 owner props `{ close }`를 받는다(`close()`는 설정 창을 닫는다). dsh는 제목을 그리지 않는다. 제목은 우리가 그린다.
+- 절 목록에는 `label()`의 글이 뜬다. 아이콘을 주지 않으면 톱니 모양이 든다. 순서는 `order`다: General, Models, Built-in plugins, Agent presets 다음에 `order: 900`인 우리 절이 왔다.
+- 설정 창은 1400×900 창에서 800×800의 가운데 대화상자이고, 절의 본문은 약 470 px 폭이다.
+- 슬롯의 타입은 설정 패키지(`@deepseek-ai/dsh-client-ui-settings`)가 선언한다. 그 패키지를 의존성에 두지 않은 견본은 `SlotMap`에 `"settings.section": { kind: "list"; scope: "root"; owner: { close(): void } }`를 직접 선언했다. 3-5의 화면 패키지는 타입을 그 패키지에서 얻을지(의존성 하나)를 정한다.
+- **우리 셸에서 설정을 여는 길**: 사이드바 아래의 계정 버튼(`aria-label="Account menu"`) → 메뉴의 "Settings". 창은 `[role="dialog"][data-shortcut-modal="settings"]`이고 절 목록은 그 안의 `nav button`이다.
+
 ### 채팅 안의 슬롯 (3-4에서 쓴 것)
 
 - **`tool.call.toolview`는 열쇠가 도구 이름 그대로인 keyed 슬롯이다**(와일드카드가 없다). 도구마다 `ctx.slots.register({ name: "tool.call.toolview", key: <도구 이름>, inject }, Component)`로 등록한다. props는 `ToolCallViewProps`(`@deepseek-ai/dsh-client-ui-tool/client`)이고 `phase`가 `preparing`·`start`·`result`다. 호스트 도구의 `output.presentationMeta`가 돌려준 값이 `result`의 `block.meta`(`unknown`)로 온다(**띄워 확인**, 2026-11-29: 우리 연산 도구의 메타로 카드를 그린다).
@@ -430,7 +440,11 @@ ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () =>
 - 겹침: `Modal`, `Menu`·`MenuGroup`·`MenuItemButton`·`MenuSurface`, `Tooltip`, `HoverCard`, `Toast`, `ImageLightbox`
 - 표시: `Tag`, `Pill`, `StateDot`, `TextShimmer`, `ShortcutKeys`, `PathLabel`, `FileTypeIcon`(색은 `--dsh-file-type-icon-color`로 덮을 수 있다고 그 JSDoc이 적는다. **소스 확인**, 2026-11-29), `ConnectionIndicator`, 아이콘 모음(실행 취소·다시 실행, 이미지, 오디오 아이콘은 없다. **소스 확인**, 2026-11-29)
 - 에이전트 출력: `MarkdownText`, `CodeBlock`, `DiffBlock`, `TerminalBlock`, `JsonBlock`·`JsonTree`, `ReadBlock`, `SearchBlock`, `WebBlock`
-- 설정: `SettingsForm`, `SettingsValueField`, `SettingsSecretField`
+- 설정: `SettingsForm`, `SettingsValueField`, `SettingsSecretField`(**띄워 확인**, 견본 플러그인의 설정 절과 조합 시험 `settings-section`, 2026-11-30)
+  - `SettingsForm({ labels: { unavailable, readOnly, saveFailed, save, saving }, state: { available, writable, dirty, invalid, saving, failed }, onSave, onDiscard, children })`는 저장 버튼 하나만 그린다(`dirty && !invalid && !saving`일 때 켜진다). 버리기 버튼은 없고 `onDiscard`는 절을 떠날 때(언마운트) 불린다. `available`이 거짓이면 자식 대신 `unavailable`의 글을 그린다.
+  - `SettingsValueField({ id, label, hint?, text, overridden, invalid, overriddenLabel, resetLabel, invalidLabel, disabled, onEdit, onReset, placeholder?, numeric?, help? })`. 쓰지 않아도 `overridden`·`invalid`와 세 이름표는 필수다.
+  - `SettingsSecretField({ id, label, hint, text, disabled, onEdit, configured, stateLabel })`는 `type="password"`, `autocomplete="new-password"`인 입력과 `stateLabel`을 적은 표지를 그린다. 저장된 값을 보여 주는 길은 없다.
+  - 부품이 그린 입력에는 준 `id`가 그대로 붙는다. 감싸는 요소에는 CSS 모듈 클래스뿐이라 시험은 `id`로 찾는다.
 - 훅: `useClipboardCopy`, `useModalLayer`, `useDismissOnOutsidePointer`, `useAnchoredMaxHeight` 등
 
 **없는 것**: 표, 슬라이더, 셀렉트·콤보박스, 트리, 카드, 일반 여러 줄 입력(`InlineEditor`는 textarea지만 자동 포커스·Enter 저장·최대 여섯 줄인 짧은 초안용이다). 3-1에서 `@cs/ui-kit`으로 만들었다(목록과 쓰는 법은 `docs/DESIGN.md`). 부품 목록은 업스트림 `packages/client/ui-primitives/README.md`의 "component catalog"가 기준이다.
@@ -506,7 +520,7 @@ DreamVerse의 서버 쪽 패키지가 dsh에서 가져다 쓰는 것이다. 전�
 | 스킬 등록                       | `@deepseek-ai/dsh-skill`                                                                                            | `docs/subsystems/skills.md`                                |
 | 작업공간 읽기                   | `@deepseek-ai/dsh-workspace`(`ctx.workspaceRegistry`)                                                               | `docs/subsystems/workspace.md`                             |
 | 브라우저가 부를 HTTP 라우트     | `@deepseek-ai/dsh-client-connection`(`ConnectionFetchRoute`), `@deepseek-ai/dsh-host-webserver`(`ctx.webServer.register`) | `docs/cookbook/adding-a-remote-api.md`, `docs/subsystems/web-server.md` |
-| 비밀값                          | `ctx.credentials` — 설정에는 참조(환경 변수 이름 모양)만 두고 쓸 때마다 `resolve(ref)`로 읽는다                     | `docs/subsystems/credentials.md`                           |
+| 비밀값                          | `ctx.credentials` — 설정에는 참조(환경 변수 이름 모양)만 두고 쓸 때마다 `resolve(ref)`로 읽는다. 플러그인이 쓰고 지울 수도 있다(아래 "자격 증명 저장소를 플러그인에서 쓰기") | `docs/subsystems/credentials.md`                           |
 | 세션 로그가 아닌 데이터 저장    | `ctx.storage`, `ctx.storageDomain` — zod 스키마로 도메인을 선언하고 연다(`defineDomain`, `domainTable`, `ctx.storageDomain.open(spec)`). 파일은 `$DSH_HOME/storages/<도메인>/<테이블>/<열쇠>.json`이다(`per-record` 레이아웃. **띄워 확인**, 2026-11-29, `@cs/preset`) | `docs/subsystems/storage.md`                               |
 | 설정 화면에 카드 추가           | —                                                                                                                   | `docs/cookbook/adding-a-settings-card.md`                  |
 
@@ -540,6 +554,19 @@ DreamVerse의 서버 쪽 패키지가 dsh에서 가져다 쓰는 것이다. 전�
 - **이벤트 스트림**: 로그인한 페이지의 `new EventSource("/cs/events?…")`가 열리고 이벤트가 실시간으로 온다(**띄워 확인**: 연산을 실행하자 `record`·`update`·`line`이 도착했다). 헤더는 `content-type: text/event-stream`, `cache-control: no-store, no-transform`, `x-accel-buffering: no`이고 조용할 때 주석 줄을 보낸다. 리버스 프록시 뒤에서도 바로 흐른다(1-5, "리버스 프록시와 로그인").
 - **조합 시험에 시험용 기능 컴포넌트를 얹는 법**: 호스트 플러그인 파일(`tests/integration/fixtures/memo-component.ts`)을 패치 행의 `name`에 절대 경로로 적어 `launchDsh({ patches })`로 띄운다. 모듈의 `inject`와 `apply`가 번들의 플러그인과 같게 돈다.
 - **페이지 안에서 부르기**: 시험 프로그램은 DOM 타입 없이 검사되므로(`lib`가 ES2024뿐이다) 페이지에서 돌릴 코드는 문자열로 써서 `page.evaluate<결과 타입>(문자열)`로 넘긴다.
+
+### 자격 증명 저장소를 플러그인에서 쓰기
+
+3-5의 준비로 확인했다(**띄워 확인**, 조합 시험 `tests/integration/credentials.test.ts`와 그 픽스처 `fixtures/credential-probe.ts`, 2026-11-30). 서비스는 `ctx.credentials`(`@deepseek-ai/dsh-credentials`의 `CredentialProvider`. 기본 구성에서는 파일 프로바이더 `dsh-credentials-local`)다.
+
+- **참조**는 이름 하나다. `credentialRef(이름)`이 모양(`/^[A-Za-z_][A-Za-z0-9_]*$/`)만 검사해 `CredentialRef`(표시가 붙은 문자열)를 준다. 모양이 아니면 `TypeError`다(**소스 확인**).
+- `set(ref, value)`: 값을 저장한다. 저장된 값이 환경 변수와 `.env`보다 앞선다(**소스 확인**). 빈 값은 오류로 거절한다(지우려면 `unset`).
+- `describe(ref)`: `{ configured, source?, writable, masked? }`. 값을 읽지 않고 설정됐는지를 안다. 쓰기 전에는 `configured: false, writable: true`, 쓴 뒤에는 `configured: true, source: "file"`이고 답에 값이 없다. `masked`에 무엇이 드는지는 보지 않았다.
+- `resolve(ref)`: `{ value, source }`. 없는 이름은 던지지 않고 `undefined`다.
+- `unset(ref)`: 저장된 값을 지운다. 없는 이름을 지워도 오류가 아니다. 환경 변수로 준 값이 있으면 지운 뒤에 그것이 다시 보인다고 소스에 있다(**소스 확인**. 해 보지 않았다).
+- **값은 `$DSH_HOME/.credentials.yaml` 한 파일에만 남는다.** 시험이 임시 home 전체에서 값을 찾아 그 파일 하나만 나오는 것, 지운 뒤에는 어디에도 없는 것을 본다.
+- 쓰고 지울 때 `credentials/reference-updated` 이벤트가 난다(**소스 확인**). 이름 하나가 아니라 레코드로 두는 절반(`readRecord`, `modifyRecord`, `deleteRecord`, `listRecords`, `credentialKey(scope, id)`)도 있다(**소스 확인**. 쓰지 않았다).
+- `@deepseek-ai/dsh-credentials`는 그것을 `dependencies`에 적은 패키지에서만 import된다(`@cs/media`, `@cs/storage`가 그렇다). `tests/`의 픽스처에서는 풀리지 않아 서비스의 모양을 그 파일에 선언해 썼다.
 
 ## 에이전트 프리셋
 
@@ -939,7 +966,7 @@ const session = await openPage(dsh.url, { modelConfigured: true });
 - **접속에서 남은 것**(1-5): 실제 인증서를 쓰는 nginx·Caddy, 그 둘의 Basic 인증과 forward auth, 경로 접두사 아래에 올리는 것, 큰 본문(수십 MB의 첨부)을 프록시로 보내는 것, 오래 조용하던 WebSocket의 시간 초과와 다시 잇기, `printUrl: false`, 서명 비밀을 지워 쿠키를 한꺼번에 무효로 만드는 것, 평문 HTTP(보안 컨텍스트가 아닌 출처)에서 클립보드처럼 보안 컨텍스트가 필요한 브라우저 기능.
 - 프로젝트 계층이 에이전트의 실제 턴에서 하는 일 가운데 남은 것: 실행 취소·다시 실행·stale을 에이전트가 도구로 다루는 턴, 연산이 오래 걸릴 때의 `cs_proj_wait`, 턴을 중지했을 때 돌던 연산의 기록(`stopped`). 도구 목록·상태와 갱신 메시지·턴 번호는 1-3에서 확인했다.
 - 가운데에 입력창을 끼운 첫 화면, `@` 메뉴에 우리 항목 추가.
-- `ctx.credentials`를 저장소 밖 플러그인에서 쓰는 것(`ctx.tools`를 읽는 것은 1-2에서, `ctx.storageDomain`은 2-3f에서 확인했다).
+- 설정 화면에서 남은 것(3-5의 준비): 절의 아이콘(`settings.section.icon`), General 절의 행(`settings.general.item`), 좁은 창에서의 절 목록, 플러그인 설정(행의 `config`)을 우리 화면에서 쓰는 길과 그때 플러그인이 다시 실리는지.
 - 첫 실행 창을 설정으로 끄는 것, 같은 home으로 dsh를 다시 띄웠을 때의 화면(조합 시험은 늘 새 home이다).
 - **dsh의 기능에서 남은 것**(1-4): DeepSeek 계정이 있을 때의 `web-search-deepseek`와 `web_search`, MCP 서버를 설정 화면(Plugins 페이지의 설정 편집)에서 더할 수 있는지, `list_agents`·`send_message`·`wait_agent`를 실제로 부르는 것, 실제 오디오·영상 파일의 첨부(크기와 형식의 한도), `uiSession.sessionStatus`를 우리 플러그인에서 읽는 것, 메시지 재생성·편집이 단축키로도 없는지.
 - Chrome 이외의 브라우저.

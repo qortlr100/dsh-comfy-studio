@@ -174,7 +174,7 @@ ctx.slots.inject(CENTER_VIEW_SLOT, () =>
 pnpm dsh:start --patch packages/ui-kit-showcase/showcase.patch.yml
 ```
 
-프로젝트를 열면 위쪽 줄의 화면 탭에 "부품"이 생긴다. 라이트·다크 버튼으로 두 테마를 본다. dsh를 띄워 둔 채 `pnpm build`를 다시 돌리면 새로고침 없이 바뀐다.
+프로젝트를 열면 위쪽 줄의 화면 탭에 "부품"이 생긴다. 라이트·다크 버튼으로 두 테마를 본다. dsh의 설정 화면(사이드바 아래의 계정 버튼 → Settings)에는 "부품 견본" 절이 생긴다: dsh의 설정 부품(`SettingsForm`, 값 칸, 비밀 칸)을 우리 설정 화면이 쓸 모양으로 그린 것이고 아무것도 저장하지 않는다(3-5의 준비). dsh를 띄워 둔 채 `pnpm build`를 다시 돌리면 새로고침 없이 바뀐다.
 
 - 패치의 행은 견본의 호스트 진입점을 **파일 경로**로 가리킨다. `--patch`의 행은 패키지 이름을 프로필에서 찾는데 견본은 프로필에 설치돼 있지 않다. 경로로 실은 플러그인도 브라우저 절반까지 실린다(**띄워 확인**, 2026-11-29. `docs/DSH.md` "얹는 방법").
 - 구역마다 `data-cs-kit-section="<부품>"`, 조작하는 표본에 `data-cs-kit-sample`, 지금 값을 찍는 글에 `data-cs-kit-value`가 있다. 조합 시험(`tests/integration/ui-kit*.test.ts`, 틀은 `kit-rig.ts`)이 부품을 실제로 조작하고 그 글과 콘솔 오류 0건을 본다.
