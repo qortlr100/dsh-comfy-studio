@@ -2,7 +2,8 @@
 // chat message with a cs: mention reaches the model, once, as IDs with what the owning component
 // says about each (@cs/chat-references and the components' mention kinds); and an image the user
 // attaches in a project's chat becomes an asset of the project whose ID the model learns in the
-// same turn (@cs/asset).
+// same turn (@cs/asset); a Markdown file attached the same way becomes a document of the project, made
+// by the user, and the model is told its ID (@cs/document).
 
 import type { Page } from "playwright-core";
 import { afterEach, expect, test } from "vitest";
@@ -34,7 +35,7 @@ interface Answer<T> {
 interface WireStateBody {
   assets: { id: string; mime: string; name: string }[];
   components: {
-    doc: { items: Record<string, { id: string; name: string }> };
+    doc: { items: Record<string, { id: string; name: string; content: string | null }> };
     char: { items: Record<string, { id: string; name: string }> };
     asset: { items: Record<string, { origin: string; review: string }> };
   };
@@ -44,12 +45,17 @@ interface WireStateBody {
  * Attach a file through the composer's own file input, and wait until dsh stored it and the composer offers to send
  * (the send button stays disabled while an upload is on its way).
  */
-async function attach(page: Page, name: string, buffer: Buffer): Promise<void> {
+async function attach(
+  page: Page,
+  name: string,
+  buffer: Buffer,
+  mimeType = "image/png",
+): Promise<void> {
   const chat = visibleChat(page);
   const stored = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/session/uploadFileBinary",
   );
-  await chat.locator('input[type="file"]').setInputFiles({ name, mimeType: "image/png", buffer });
+  await chat.locator('input[type="file"]').setInputFiles({ name, mimeType, buffer });
   expect((await stored).status()).toBe(200);
   await expect
     .poll(() => chat.locator(DSH_CHAT.primary).isEnabled(), { timeout: TURN_TIMEOUT_MS })
@@ -210,6 +216,77 @@ test("an image attached in a project's chat becomes an asset, and the model lear
     await seeText(chat, "answered (third)");
     await waitIdle(page);
     expect(Object.keys((await stateOf(page, project)).components.asset.items)).toHaveLength(2);
+
+    expect(llm.requests.map((request) => request.state)).not.toContain("failed");
+    expect(session.issues).toEqual([]);
+  });
+});
+
+test("a Markdown file attached in a project's chat becomes a document made by the user, and the model is told its ID", async () => {
+  await withChat(script, async ({ llm, session, page }) => {
+    const project = await createProject(page);
+    const chat = visibleChat(page);
+    const text = "# Shot list\n\n1. A fox at the door.\n";
+
+    // A document file and an image in one message: the file becomes a document, the image an asset.
+    await attach(page, "shots.md", Buffer.from(text), "text/markdown");
+    await attach(page, "fox.png", solidPng(2, 2, [200, 80, 20]));
+    await send(page, "cs-turn:first please read the attached notes");
+    await seeText(chat, "answered (first)");
+    await waitIdle(page);
+
+    const state = await stateOf(page, project);
+    const documents = Object.values(state.components.doc.items);
+    expect(documents).toHaveLength(1);
+    const [document] = documents;
+    if (document === undefined) throw new Error("The project has no document.");
+    expect(document.name).toBe("shots.md");
+    const blob = state.assets.find((asset) => asset.name === "shots.md");
+    expect(blob).toMatchObject({ mime: "text/markdown" });
+    // The whole text is the document's text.
+    const stored = await page.evaluate<string>(
+      `fetch("/api/cs/asset?id=${document.content ?? ""}").then((response) => response.text())`,
+    );
+    expect(stored).toBe(text);
+    // The image is still an asset of the library.
+    expect(Object.values(state.components.asset.items)).toHaveLength(1);
+
+    // The record is the user's, made from the chat.
+    const history = await page.evaluate<{
+      entries: { record: { operation: string; actor: string; surface: string } }[];
+    }>(
+      `fetch("/api/cs/history", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: ${JSON.stringify(JSON.stringify({ project: project.id, limit: 50 }))},
+      }).then((response) => response.json())`,
+    );
+    const imported = history.entries.filter((entry) => entry.record.operation === "doc.import");
+    expect(imported).toHaveLength(1);
+    expect(imported[0]?.record).toMatchObject({ actor: "user", surface: "chat" });
+
+    // The model's request names the document and says how to cite and read it.
+    const [first] = agentRequests(llm, "first");
+    const firstText = userText(first);
+    expect(firstText).toContain("Text files the user attached to this message");
+    expect(firstText).toContain(`"shots.md": document ${document.id} (cs:document/${document.id})`);
+    expect(firstText).toContain(`imported document \\"shots.md\\"`);
+
+    // The same file again is the same document.
+    await attach(page, "shots.md", Buffer.from(text), "text/markdown");
+    await send(page, "cs-turn:second again");
+    // The fake model answered this turn under the first turn's name (the script finds the last prompt line), so
+    // the request is found by its place, not by its turn name.
+    await expect
+      .poll(() => llm.requests.filter((request) => !isTitleRequest(request)).length, {
+        timeout: TURN_TIMEOUT_MS,
+      })
+      .toBe(2);
+    await waitIdle(page);
+    expect(Object.keys((await stateOf(page, project)).components.doc.items)).toEqual([document.id]);
+    expect(userText(llm.requests.filter((request) => !isTitleRequest(request)).at(-1))).toContain(
+      `already the project's document ${document.id}`,
+    );
 
     expect(llm.requests.map((request) => request.state)).not.toContain("failed");
     expect(session.issues).toEqual([]);

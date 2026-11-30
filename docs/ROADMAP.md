@@ -147,7 +147,7 @@ DreamVerse의 서버 쪽 구조를 가져온다. 다시 쓰지 않고 DreamVerse
   - 미확인: 실제 모델이 맞는 절차를 골라 읽고 따르는지(모델의 판단이 걸린 것이다).
   - 후속: 웹 검색·Blender의 절차(그 도구가 생길 때), 모델 계열 안내를 대상에서 읽게 하는 것(4-x). 검수 절차는 2-6에서 더했다(`cs-check-media`).
 - [x] **2-5 채팅 참조** — 끝남(2026-11-29). 채팅에서 가리킨 것(`cs:` 인용)을 주인의 설명으로 풀어 에이전트에게 주고(`@cs/chat-references`, 종류의 등록 자리는 `@cs/project`, 종류는 `asset`·`workflow`·`character`·`document`·`record`), 채팅에 붙인 이미지·영상·오디오를 프로젝트의 에셋으로 들인다(`@cs/asset`). 상세는 `docs/archive/PLAN_2-5.md`.
-    - 후속: 채팅 입력창의 `@` 메뉴에 우리 항목을 넣는 것(계획 3. 넣을 수 있는지는 확인하지 못했다), 문서 파일 첨부를 문서로 들이는 것(들이기로 했다. 사용자가 정함, 2026-11-30. 아래 "결정으로 생긴 작업"), 첨부한 영상·오디오를 에이전트가 보는 것(2-6). 이미지 첨부는 dsh가 저장한 사본 그대로 둔다(같은 날).
+    - 후속: 채팅 입력창의 `@` 메뉴에 우리 항목을 넣는 것(계획 3. 넣을 수 있는지는 확인하지 못했다), 문서 파일 첨부를 문서로 들이는 것(했다. 사용자가 정함, 2026-11-30. 아래 "결정으로 생긴 작업"), 첨부한 영상·오디오를 에이전트가 보는 것(2-6). 이미지 첨부는 dsh가 저장한 사본 그대로 둔다(같은 날).
 - [x] **2-6 미디어 검수** — 끝남(2026-11-29). 미디어 검수 기능 컴포넌트 `@cs/media`: 읽기 도구 `cs_media_inspect`(사실과 분석), `cs_media_view`(이미지, 영상의 프레임, 오디오의 스펙트로그램과 파형), 설정된 때만 `cs_media_transcribe`(받아쓰기). 그림은 도구 결과에 실려 모델에게 가고 프로젝트에 남지 않는다. `@cs/ffmpeg`이 입력을 로컬의 미디어 파일로 좁힌다. 검수 절차 `cs-check-media`. 상세는 `docs/archive/PLAN_2-6.md`.
     - 후속: 실제 받아쓰기 서버로 확인, 영상 프레임이 모델에게 가는 것을 조합 시험으로, 화면에서 검수 결과를 보는 것(계획 3).
 - [x] **2-7 Blender 렌더** — 끝남(2026-11-29). `@cs/blender`: 에이전트가 쓴 Blender 스크립트를 따로 떠 있는 작업 서버에서 렌더하고 결과를 검토 대기 에셋으로 들인다. 에이전트의 렌더는 기본이 제안이고 프로젝트 설정으로 켠다. 작업 서버를 준 때만 도구가 있다(`CS_BLENDER_URL`). 실제 작업 서버로 확인했다. 코드는 옮기지 않고 새로 썼다. 상세는 `docs/archive/PLAN_2-7.md`.
@@ -253,7 +253,7 @@ ComfyUI 서버와 말하는 부분이다. 기존 `comfy-studio`의 `src/lib/comf
 - [x] **에이전트의 실행 취소를 자기 단계로 좁힌다** — 끝남(2026-11-30). `@cs/project`의 `refuseGuardedMove`(`proj-tools.ts`)가 `cs_proj_undo`·`cs_proj_redo`의 이동이 넘는 단계마다 기록의 `actor`가 `agent`이고 `session`이 부르는 세션인지도 본다. 사용자의 단계(화면, 화면용 API, 승인된 제안), 다른 채팅의 단계, `system` 단계는 넘지 못하고 `agent_not_allowed`로 거절된다. 사용자의 이동은 그대로다. 도구 설명과 프로젝트 규칙 절에 규칙을 적었다. 단위 시험 `proj-tools.test.ts`, 조합 시험 `tests/integration/chat.test.ts`. 구조는 `docs/ARCHITECTURE.md` "에이전트가 쓰는 도구".
 - [x] **기본 메모 프리셋을 자동 개선이 꺼진 채로 만든다** — `@cs/preset`의 `ensureTemplates`가 "사용자 메모"와 "작업 메모"를 `auto_improve: false`로 만든다(2026-11-30. 단위 시험과 조합 시험 `tests/integration/preset-store.test.ts`로 **띄워 확인**). 이미 만들어진 프리셋은 건드리지 않는다(Claude가 고른 기본값). 작업 절차 "배운 것 남기기"(`cs-remember.md`)에 기본 메모의 수정도 제안이라는 한 줄을 더했다.
 - [x] **대화의 본문 검색을 켠다** — 번들(`@cs/bundle`)에 `session-query-sqlite` 행(`openAt: "first-search"`, 색인 파일은 dsh home의 `session-search.db`)을 넣었고, 본문의 낱말(사용자의 글과 모델의 답, 한국어 낱말 포함)로 대화가 찾아지는 것과 꺼진 구성의 "쓸 수 없다" 한 줄을 `tests/integration/navigator.test.ts`로 띄워 확인했다(2026-11-30).
-- [ ] **채팅에 붙인 문서 파일을 프로젝트 문서로 들인다** — `.md`·`.txt` 같은 첨부가 지금은 에셋도 문서도 되지 않는다. 붙인 것은 사용자이므로 사용자의 이름으로 들인다(문서를 가져오는 연산은 사용자만 하는 연산이다).
+- [x] **채팅에 붙인 문서 파일을 프로젝트 문서로 들인다** — `@cs/document`의 `chat-attachments.ts`가 `.md`·`.markdown`·`.txt` 첨부를 붙인 사람의 이름으로 `doc.import` 한다(2026-11-30. 같은 이름·같은 본문은 다시 만들지 않고, 글이 아니거나 한도를 넘은 파일은 이유를 에이전트에게 알리고 건너뛴다. 단위 시험과 조합 시험 `tests/integration/chat-references.test.ts`로 **띄워 확인**. 구조는 `docs/ARCHITECTURE.md` "프로젝트 문서"). 바이트는 `ctx.csAsset.stage`로 둔다.
 - [x] **브라우저 탭 제목과 파비콘** — 셸(`@cs/ui-shell`)의 `chrome.ts`에 셋째 장치를 더했다(2026-11-30): 탭 제목은 홈과 dsh의 페이지에서 `ComfyStudio`, 프로젝트에서 `<프로젝트 이름> — ComfyStudio`(`tab-title.ts`), 아이콘은 브랜드 마크의 SVG data URL(`mark.ts`)이고, dsh가 제목을 다시 써도 `<head>`를 지켜보다 되돌린다. 조합 시험 `tests/integration/browser-tab.test.ts`(가짜 LLM으로 채팅에 제목을 붙여 dsh가 실제로 제목을 쓰게 한다, 라이트와 다크).
 
 ## 어느 계획에도 없는 것
