@@ -88,6 +88,13 @@
     - id: cs-comfy-servers
       name: "@cs/comfy-servers"
 
+    # The ComfyUI generation provider: each registered server that can run graphs is one `graph`
+    # entry of the generation catalog. It submits a graph, follows the run (polling decides the
+    # end; the server's socket only gives progress), collects the outputs and cancels. With no
+    # runnable server registered the catalog is empty and `cs_gen_run` does not exist.
+    - id: cs-comfy-provider
+      name: "@cs/comfy-provider"
+
     # The presets: the user's saved instructions, kept in the dsh home (not in a project). They
     # reach an agent as dsh skills and, for the ones marked so, as a system-prompt section. An
     # agent's change is a proposal the user accepts, except small edits of a preset the user
@@ -349,3 +356,13 @@
 # Office skills, written for the office tool that our preset does not give.
 - id: skill-office
   disabled: true
+
+# Body search of conversations (decided by the user, 2026-11-30). dsh's base composition mounts the
+# session search index with `openAt: never`, so the navigator's search box found titles only. The
+# index is a derived SQLite file in the dsh home (never in the repository or a project folder; it
+# can be deleted and is rebuilt from the session logs). `first-search` opens it at the first
+# search, not at startup. A patch replaces a row's whole config, so the path is restated.
+- id: session-query-sqlite
+  config:
+    path: !!js dshHomePath('session-search.db')
+    openAt: first-search

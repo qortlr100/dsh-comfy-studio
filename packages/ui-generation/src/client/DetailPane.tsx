@@ -3,7 +3,7 @@
 // again. It draws the batch it is handed; what it shows changes when the project is read again.
 // Test handles: `data-cs-gen-detail="<record>"`, `-status`, `-error`, `-run="<n>"`, `-run-error`,
 // `-seeds`, `-adopt-all`, `-hold-all`, `-values`, `-media`, `-rerun`, `-rerun-note`, `-stop`,
-// `-stopped`.
+// `-stopped`, `-progress` (the step as `value/max`).
 
 import { Button, Tag } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { TagTone } from "@deepseek-ai/dsh-client-ui-primitives";
@@ -16,18 +16,22 @@ import {
   formatRelativeTime,
 } from "@cs/ui-kit";
 import type { DataListItem } from "@cs/ui-kit";
+import type { RecordProgress } from "@cs/project/types";
 import { useState } from "react";
 import { useBusy } from "./busy.ts";
 import type { Batch, BatchStatus, GenerationActions, RerunBlock } from "./contract.ts";
 import styles from "./DetailPane.module.css";
 import { targetText, titleOf } from "./ListPane.tsx";
-import { isUnfinished, waitingOutputs } from "./model.ts";
+import { isUnfinished, progressLineOf, waitingOutputs } from "./model.ts";
 import { OutputTile } from "./OutputTile.tsx";
+import { ProgressText } from "./ProgressText.tsx";
 import { StopButton } from "./StopButton.tsx";
 import { strings } from "./strings.ts";
 
 export interface DetailPaneProps {
   batch: Batch;
+  /** What the batch last reported while it is unfinished; undefined when it has reported none. */
+  progress: RecordProgress | undefined;
   /** Field labels of the batch's workflow, by field id; empty when the workflow is gone. */
   fieldLabels: Readonly<Record<string, string>>;
   /** Why the batch cannot be run again now; null when it can. */
@@ -96,6 +100,7 @@ function seedText(seeds: Readonly<Record<string, number>>): string {
  */
 export function DetailPane({
   batch,
+  progress,
   fieldLabels,
   block,
   actions,
@@ -106,6 +111,7 @@ export function DetailPane({
   const [reviewing, startReview] = useBusy();
   const waiting = waitingOutputs(batch);
   const unfinished = isUnfinished(batch);
+  const line = unfinished ? progressLineOf(progress) : null;
 
   const facts: DataListItem[] = [
     { label: strings.detail.workflow, value: batch.workflowName ?? "" },
@@ -151,6 +157,7 @@ export function DetailPane({
           {strings.detail.stoppedNote}
         </p>
       )}
+      {line !== null && <ProgressText line={line} bar handle="data-cs-gen-detail-progress" />}
       {unfinished && <p className={styles.note}>{strings.detail.unfinished}</p>}
 
       {batch.runs.length > 0 && (

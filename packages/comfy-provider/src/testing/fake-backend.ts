@@ -1,0 +1,232 @@
+/**
+ * An in-memory `ComfyBackend` for tests: no network, a server whose runs the test settles by hand. It records every
+ * graph it was sent, every upload, cancel and release, and it can open a stand-in progress socket that the test
+ * sends frames through.
+ *
+ * @module @cs/comfy-provider/testing/fake-backend
+ */
+import {
+  ComfyError,
+  type CancelOutcome,
+  type ComfyBackend,
+  type SystemStats,
+  type ViewRef,
+} from "@cs/comfy/backend";
+import type { HistoryResult, OutputFile, ServerRun } from "@cs/comfy/protocol";
+import type { ApiGraph, ObjectInfo } from "@cs/comfy/workflow";
+import { standIn } from "./support.ts";
+
+/** A stand-in for the backend's progress socket. */
+export class FakeSocket extends EventTarget {
+  binaryType = "blob";
+  closed = false;
+
+  /**
+   * Deliver one text frame, as the server would.
+   * @param frame - the frame, encoded as JSON.
+   */
+  send(frame: unknown): void {
+    this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(frame) }));
+  }
+
+  /** Deliver an error, as a failing socket does. */
+  fail(): void {
+    this.dispatchEvent(new Event("error"));
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+}
+
+/** What the fake does; every field may be changed while a test runs. */
+export interface FakeBackendOptions {
+  /** Whether the backend has `openSocket`. */
+  socket?: boolean;
+  /** Whether `openSocket` throws. */
+  socketThrows?: boolean;
+  /** Whether the backend has `releaseOutputs`, `listHistory`, `listModels` and `modelMetadata`. */
+  extras?: boolean;
+}
+
+/** The fake backend and its records. */
+export class FakeBackend implements ComfyBackend {
+  /** What `systemStats()` answers; an Error is thrown. */
+  stats: SystemStats | Error = {
+    comfyuiVersion: "0.3.0",
+    pythonVersion: "3.12.1",
+    os: "posix",
+    devices: [{ name: "cuda:0 Fake GPU", type: "cuda", vramTotal: 8, vramFree: 4 }],
+  };
+  /** What `listNodeClasses()` answers; an Error is thrown. */
+  catalog: ObjectInfo | Error = {};
+  /** When set, `queuePrompt` throws it. */
+  refuse: Error | null = null;
+  /** When set, `uploadImage` throws it. */
+  uploadError: Error | null = null;
+  /** When set, `result()` throws it. */
+  pollError: Error | null = null;
+  /** What `cancel()` answers; an Error is thrown. */
+  cancelAnswer: CancelOutcome | Error = "canceled";
+  /** The bytes of each output file, by file name; a missing name fails `view`. */
+  files = new Map<string, Uint8Array>();
+  /** What `result()` answers for a run, by run ID; `pending` until the test settles it. */
+  readonly results = new Map<string, HistoryResult>();
+
+  /** Every graph that was submitted, with its client ID, in order. */
+  readonly queued: Array<{ graph: ApiGraph; clientId: string }> = [];
+  /** Every upload: the file name, the media type and the bytes. */
+  readonly uploads: Array<{ name: string; type: string; bytes: Uint8Array }> = [];
+  /** The run IDs `cancel` was called with, in order. */
+  readonly cancelled: string[] = [];
+  /** Every `releaseOutputs` call. */
+  readonly released: Array<{ run: string; files: OutputFile[] }> = [];
+  /** How many times `result()` was called. */
+  polls = 0;
+  /** The sockets `openSocket` opened, by client ID. */
+  readonly sockets = new Map<string, FakeSocket>();
+
+  openSocket?: (clientId: string) => WebSocket;
+  releaseOutputs?: (promptId: string, files: OutputFile[]) => Promise<void>;
+  listHistory?: (limit: number) => Promise<ServerRun[]>;
+  listModels?: (folder: string) => Promise<string[]>;
+  modelMetadata?: (folder: string, file: string) => Promise<Record<string, string> | null>;
+
+  /** Hooks a test sets to see a call as it happens. */
+  onQueued: ((run: string) => void) | null = null;
+  onPoll: ((run: string) => void) | null = null;
+
+  private counter = 0;
+  private readonly options: FakeBackendOptions;
+
+  /** @param options - what the fake has. */
+  constructor(options: FakeBackendOptions = {}) {
+    this.options = options;
+    if (options.socket === true) {
+      this.openSocket = (clientId) => {
+        if (this.options.socketThrows === true) throw new Error("no socket");
+        const socket = new FakeSocket();
+        this.sockets.set(clientId, socket);
+        return standIn<WebSocket>(socket);
+      };
+    }
+    if (options.extras === true) {
+      this.releaseOutputs = (promptId, files) => {
+        this.released.push({ run: promptId, files });
+        return Promise.resolve();
+      };
+      this.listHistory = (limit) =>
+        Promise.resolve(
+          this.queued
+            .map(({ graph }, index): ServerRun => ({
+              promptId: `run-${String(index + 1)}`,
+              queuedAt: new Date(Date.UTC(2026, 10, 30, 0, 0, index)),
+              graph,
+              outputs: [],
+              status: "succeeded",
+            }))
+            .toReversed()
+            .slice(0, limit),
+        );
+      this.listModels = (folder) => Promise.resolve([`${folder}/model.safetensors`]);
+      this.modelMetadata = () => Promise.resolve({ "modelspec.title": "Model" });
+    }
+  }
+
+  /**
+   * Settle a run: the next poll answers `result`.
+   * @param run - the run ID.
+   * @param result - what the server says about it.
+   */
+  settle(run: string, result: HistoryResult): void {
+    this.results.set(run, result);
+  }
+
+  /**
+   * Give an output file bytes, so that `view` serves it.
+   * @param name - the file name.
+   * @param bytes - the bytes.
+   */
+  serve(name: string, bytes: Uint8Array): void {
+    this.files.set(name, bytes);
+  }
+
+  /** @returns the socket of the last submission. */
+  lastSocket(): FakeSocket | undefined {
+    const clientId = this.queued.at(-1)?.clientId;
+    return clientId === undefined ? undefined : this.sockets.get(clientId);
+  }
+
+  systemStats(): Promise<SystemStats> {
+    return this.stats instanceof Error ? Promise.reject(this.stats) : Promise.resolve(this.stats);
+  }
+
+  objectInfo(classes: string[]): Promise<ObjectInfo> {
+    const catalog = this.catalog;
+    if (catalog instanceof Error) return Promise.reject(catalog);
+    return Promise.resolve(
+      Object.fromEntries(Object.entries(catalog).filter(([name]) => classes.includes(name))),
+    );
+  }
+
+  listNodeClasses(): Promise<ObjectInfo> {
+    return this.catalog instanceof Error
+      ? Promise.reject(this.catalog)
+      : Promise.resolve(this.catalog);
+  }
+
+  queuePrompt(graph: ApiGraph, clientId: string): Promise<string> {
+    if (this.refuse !== null) return Promise.reject(this.refuse);
+    this.counter += 1;
+    const run = `run-${String(this.counter)}`;
+    this.queued.push({ graph, clientId });
+    this.onQueued?.(run);
+    return Promise.resolve(run);
+  }
+
+  result(promptId: string): Promise<HistoryResult> {
+    this.polls += 1;
+    this.onPoll?.(promptId);
+    if (this.pollError !== null) return Promise.reject(this.pollError);
+    return Promise.resolve(this.results.get(promptId) ?? { state: "pending" });
+  }
+
+  cancel(promptId: string): Promise<CancelOutcome> {
+    this.cancelled.push(promptId);
+    const answer = this.cancelAnswer;
+    if (answer instanceof Error) return Promise.reject(answer);
+    if (answer === "canceled") this.results.set(promptId, { state: "interrupted" });
+    return Promise.resolve(answer);
+  }
+
+  async uploadImage(file: Blob, filename: string): Promise<string> {
+    if (this.uploadError !== null) throw this.uploadError;
+    this.uploads.push({
+      name: filename,
+      type: file.type,
+      bytes: new Uint8Array(await file.arrayBuffer()),
+    });
+    return `uploaded/${filename}`;
+  }
+
+  view(file: ViewRef): Promise<{ body: ReadableStream<Uint8Array>; contentType: string | null }> {
+    const bytes = this.files.get(file.filename);
+    if (bytes === undefined) {
+      return Promise.reject(new ComfyError(`출력 파일을 받지 못했습니다 (404)`, 404));
+    }
+    return Promise.resolve({
+      body: new Blob([Uint8Array.from(bytes)]).stream(),
+      contentType: null,
+    });
+  }
+}
+
+/**
+ * @param nodeId - the node that wrote the file.
+ * @param filename - the file name.
+ * @param type - `output` for a saved file, `temp` for a preview.
+ * @returns one output file as `result()` lists it.
+ */
+export function outputFile(nodeId: string, filename: string, type = "output"): OutputFile {
+  return { nodeId, filename, subfolder: "", type };
+}

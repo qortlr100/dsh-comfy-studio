@@ -119,4 +119,43 @@ describe("csComfyServers", () => {
     expect(changes).toBe(1);
     expect(await service().list()).toEqual([]);
   });
+
+  it("opens a server: its view, its backend and a scrubber of its resolved secrets", async () => {
+    const { service, post } = await start();
+    const key = "cs-test-k/+=";
+    const saved = await post(SERVER_ROUTES.save, {
+      draft: { name: "Desk", kind: "local", base_url: "http://gpu:8188", secrets: { key } },
+    });
+    const id = standIn<{ id: string }>(saved["server"]).id;
+
+    const opened = await service().open(id);
+
+    expect(opened.server).toMatchObject({
+      id,
+      name: "Desk",
+      kind: "local",
+      secrets: { key: true },
+    });
+    expect(opened.backend).toBeInstanceOf(ComfyClient);
+    const echoed = `failed at http://gpu:8188/ws?token=${encodeURIComponent(key)} with ${key}\nAuthorization: Bearer other`;
+    const clean = opened.scrub(echoed);
+    expect(clean).not.toContain(key);
+    expect(clean).not.toContain(encodeURIComponent(key));
+    expect(clean).not.toContain("other");
+    expect(clean).not.toContain("\n");
+    expect(opened.scrub("")).toBe("");
+    // The scrubber does not cut: the caller decides how long a text may be.
+    expect(opened.scrub("x".repeat(2000))).toHaveLength(2000);
+  });
+
+  it("refuses to open a server that is not stored", async () => {
+    const { service } = await start();
+    const missing = await service()
+      .open("nosuchserv")
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(asError(missing, ServerError).code).toBe("unknown_server");
+  });
 });

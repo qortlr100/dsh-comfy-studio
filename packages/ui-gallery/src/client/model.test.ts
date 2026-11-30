@@ -14,6 +14,7 @@ import {
   foldersOf,
   itemsOf,
   pendingGroups,
+  progressLineOf,
   reviewCounts,
   runningRecords,
   toggleSelection,
@@ -163,6 +164,7 @@ function stateOf(options: StateOptions = {}): WireState {
             },
           }),
     },
+    progress: {},
     assets: options.files ?? library.map(fileOf),
   };
 }
@@ -499,6 +501,45 @@ describe("pendingGroups", () => {
 
   it("is empty with nothing pending", () => {
     expect(pendingGroups([itemFor({ id: "a" })], [])).toEqual([]);
+  });
+});
+
+describe("progressLineOf", () => {
+  it("shows nothing for a record that reported nothing or only a single run's queueing", () => {
+    expect(progressLineOf(undefined)).toBeNull();
+    expect(progressLineOf({ label: null, step: null, part: { index: 1, count: 1 } })).toBeNull();
+  });
+
+  it("keeps the label, the step with its fraction, and the run number of a batch of several", () => {
+    expect(
+      progressLineOf({
+        label: "KSampler",
+        step: { value: 1, max: 4 },
+        part: { index: 2, count: 3 },
+      }),
+    ).toEqual({
+      label: "KSampler",
+      step: { value: 1, max: 4, fraction: 0.25 },
+      part: { index: 2, count: 3 },
+    });
+    expect(progressLineOf({ label: null, step: null, part: { index: 1, count: 2 } })).toEqual({
+      label: null,
+      step: null,
+      part: { index: 1, count: 2 },
+    });
+  });
+
+  it("has no fraction for a step without a size and clamps one that overshoots", () => {
+    expect(progressLineOf({ label: null, step: { value: 0, max: 0 }, part: null })?.step).toEqual({
+      value: 0,
+      max: 0,
+      fraction: null,
+    });
+    expect(progressLineOf({ label: null, step: { value: 9, max: 4 }, part: null })?.step).toEqual({
+      value: 9,
+      max: 4,
+      fraction: 1,
+    });
   });
 });
 

@@ -91,6 +91,7 @@ export function apply(ctx: Context): void {
     catalog: feed.catalog,
     operationLabels: feed.operationLabels,
     operations: feed.operations,
+    progress: feed.progress,
     api,
     globalApi: createGlobalApi(fetchImpl),
     refresh: feed.refresh,
