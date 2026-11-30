@@ -219,7 +219,8 @@ test("the frame's tab strip scrolls in an ordinary window, and the title and but
     const strip = page.locator(`${frame} [data-cs-view-tabs]`);
     await strip.waitFor(step);
     const tabs = strip.locator('[role="tab"]');
-    expect(await tabs.count()).toBe(6);
+    // The views of the bundle; more may come, and the strip has to hold them all.
+    expect(await tabs.count()).toBeGreaterThanOrEqual(8);
     // The chat panel is open: the center is narrow (about 590px in this window). The panel takes
     // a moment to settle after the resize: wait until two readings agree.
     await visibleChat(page).waitFor(step);
@@ -245,7 +246,7 @@ test("the frame's tab strip scrolls in an ordinary window, and the title and but
     };
     await buttonsInside();
 
-    // A long title ends in an ellipsis at 40% of the bar; the six views then outgrow the strip,
+    // A long title ends in an ellipsis at 40% of the bar; the views then outgrow the strip,
     // which scrolls instead of wrapping or pushing the buttons out of the frame.
     const title = page.locator(`${frame} [data-cs-project-title]`);
     const projectRow = page.locator(`[data-cs-navigator] [data-cs-project="${project.id}"]`);

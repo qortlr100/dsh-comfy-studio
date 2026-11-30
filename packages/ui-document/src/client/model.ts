@@ -211,36 +211,44 @@ export function editDraft(
 /**
  * @param draft - a draft.
  * @param doc - the document as it is now.
- * @returns whether the document was changed under the draft: it is newer than what the draft
- *   began from (`updated_at` is ISO-8601 UTC, so the strings order as the times do), or as new
- *   with another text blob. A document older than the draft's base is the state lagging behind a
- *   save of ours, not a change. A save of ours rebases the draft (`absorbSaved`), so it never
- *   shows here.
+ * @returns whether the document was changed under the draft: it is not the document the draft
+ *   began from, by its change time or its text blob. Older counts as much as newer: an undo
+ *   under a draft brings an older document back, and saving the draft would put the undone
+ *   change back without a word. A state that merely lags behind a save of ours never shows
+ *   here: until the state knows that save's record the view passes the document as the save
+ *   left it (`docAhead`), and the save rebases the draft (`absorbSaved`, `rebaseDraft`).
  */
 export function isDraftStale(draft: Draft, doc: DocEntry): boolean {
-  if (doc.updatedAt > draft.baseUpdatedAt) return true;
-  return doc.updatedAt === draft.baseUpdatedAt && doc.content !== draft.baseContent;
+  return doc.updatedAt !== draft.baseUpdatedAt || doc.content !== draft.baseContent;
 }
 
 /** What `stateKnows` reads of the project state. */
 export interface KnownRecords {
   readonly head: string;
   readonly tip: string;
-  readonly components: { readonly proj: { readonly records: readonly { readonly id: string }[] } };
+  readonly components: {
+    readonly proj: {
+      readonly records: readonly { readonly id: string; readonly status: string }[];
+    };
+  };
 }
 
 /**
- * Whether the project state has caught up with a record: the record is one of its records, or
- * its current position or the end of its history line is that record. A state that knows the
- * record and shows something older has moved back (undo): it is not a state lagging behind.
+ * Whether the project state has caught up with a record: the record is one of its records and
+ * has finished, or it is no longer among them and the end of the history line is that record
+ * (it was undone). A state that knows the record and shows something older has moved back
+ * (undo): it is not a state lagging behind. A record still pending or running does not count:
+ * the project writes the record, moves to it, and only then runs it, so a state read in between
+ * names the record and does not hold its change yet.
  * @param state - the project state; null before the first read.
  * @param record - a record a call of ours wrote.
  * @returns whether the state knows the record.
  */
 export function stateKnows(state: KnownRecords | null, record: string): boolean {
   if (state === null) return false;
-  if (state.head === record || state.tip === record) return true;
-  return state.components.proj.records.some((each) => each.id === record);
+  const found = state.components.proj.records.find((each) => each.id === record);
+  if (found !== undefined) return found.status !== "pending" && found.status !== "running";
+  return state.head === record || state.tip === record;
 }
 
 /**

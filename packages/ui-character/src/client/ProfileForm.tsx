@@ -90,12 +90,15 @@ export function ProfileForm({ item, slice, knows, actions }: ProfileFormProps) {
   const invalid = Object.keys(errors).length > 0;
 
   const change = (patch: Partial<ProfileDraft>): void => {
-    setEdit({
-      draft: { ...draft, ...patch },
-      base: live === null ? item : live.base,
-      pending: live === null ? null : live.pending,
-      record: live === null ? null : live.record,
-    });
+    // From the edit as it is when the key lands, not as it was when this handler was made: a key
+    // that lands in the frame a save was applied in would otherwise put the draft back on the
+    // base from before the save, and the save's own arrival would look like someone else's change.
+    setEdit((current) => ({
+      draft: { ...(current === null ? draftOf(item) : current.draft), ...patch },
+      base: current === null ? item : current.base,
+      pending: current === null ? null : current.pending,
+      record: current === null ? null : current.record,
+    }));
   };
 
   const save = (): void => {

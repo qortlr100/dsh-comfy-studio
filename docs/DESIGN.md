@@ -120,6 +120,7 @@ import { strings } from "./strings.ts";
 - **`MediaThumb`**: API를 모른다(주소는 쓰는 쪽이 준다). 이미지는 `loading="lazy"`로 읽고, 읽지 못하면 그 `src`를 기억해 종류의 아이콘으로 바꾼다(`src`가 바뀌면 다시 읽는다). dsh에 이미지·오디오 아이콘이 없어 `FileTypeIcon`과 재생·마이크 아이콘이 대신한다. `onClick`을 주면 버튼이 된다(`role="button"`, `aria-pressed`는 `selected`, Enter·Space는 타일 자신에 포커스가 있을 때만). `corner`에 넣은 것(체크박스 등)의 클릭과 키는 타일로 올라가지 않는다. 고른 표시는 안쪽 `outline`이라 자리를 밀지 않는다. 길이 배지는 영상·오디오에만 뜬다. 시험 손잡이는 `data-cs-media-placeholder="<종류>"`, `data-cs-media-duration`이다.
 - **`MediaPickerDialog`**: API를 모른다(고를 것의 목록은 쓰는 쪽이 준다). 열 때마다 새로 올라와 앞서 고른 것이 남지 않는다. 하나 고르기에서는 새로 고른 것이 앞의 것을 바꾸고, 여럿 고르기에서는 `max`에 닿으면 더 고르지 못한다. 확인을 눌러야 `onPick`이 불린다.
 - **`EmptyState`는 `data-*` 속성을 넘기지 않는다.** 시험의 손잡이는 감싸는 요소에 단다.
+- **`NumberField`는 `data-*` 속성을 뿌리 요소에 단다.** 시험은 그 안의 `input`을 채우고 Enter로 값을 넣는다. dsh의 `SegmentedControl`은 항목마다 DOM id `<id>-<값>`을 준다.
 - **`Spinner`**: `role="status"`이고 이름은 `label`(기본 "불러오는 중")이다. 기본 크기는 16이다.
 - **`DataList`**: `<dl>`이다. `row`의 이름 폭은 `--cs-data-list-label-width`(기본 96px)다.
 

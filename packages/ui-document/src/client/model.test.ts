@@ -235,14 +235,19 @@ describe("isDraftStale", () => {
 });
 
 describe("isDraftStale and docAhead after a save of ours", () => {
-  it("is not stale while the state still shows the document before our save", () => {
-    // The draft began from our save (t5); the state has not caught up (t1).
+  it("is not stale while the state lags behind our save, and is once the state moves on or back", () => {
+    // The draft began from our save (t5); the state has not caught up (t1). The view draws the
+    // document as the save left it, so the draft is on that document.
     const draft = { name: null, text: "more", baseContent: "blob-saved", baseUpdatedAt: "t5" };
-    expect(isDraftStale(draft, entry())).toBe(false);
+    const ahead = { record: "r5", name: null, content: "blob-saved", updatedAt: "t5" };
+    expect(isDraftStale(draft, docAhead(entry(), ahead))).toBe(false);
     // Our save arrives: still not stale.
     expect(isDraftStale(draft, entry({ content: "blob-saved", updatedAt: "t5" }))).toBe(false);
     // Someone else's change after it is.
     expect(isDraftStale(draft, entry({ content: "blob-c", updatedAt: "t6" }))).toBe(true);
+    // So is an undo of our save once the state knew it: the older document is back, and the
+    // save is no longer put over it.
+    expect(isDraftStale(draft, docAhead(entry(), null))).toBe(true);
   });
 
   it("is stale for another blob at the same time", () => {
@@ -309,7 +314,11 @@ describe("isDraftStale and docAhead after a save of ours", () => {
 
 /** A state whose history line is `records`, standing at `head`, ending at `tip`. */
 function stateWith(records: string[], head: string, tip: string): KnownRecords {
-  return { head, tip, components: { proj: { records: records.map((id) => ({ id })) } } };
+  return {
+    head,
+    tip,
+    components: { proj: { records: records.map((id) => ({ id, status: "done" })) } },
+  };
 }
 
 describe("stateKnows and pendingSaves", () => {
@@ -321,6 +330,15 @@ describe("stateKnows and pendingSaves", () => {
     expect(stateKnows(stateWith(["r1", "r5"], "r5", "r5"), "r5")).toBe(true);
     // Undone: the position is before the record, the line still ends at it.
     expect(stateKnows(stateWith(["r1"], "r1", "r5"), "r5")).toBe(true);
+    // Written and not finished: the state names the record before it holds its change.
+    for (const status of ["pending", "running"]) {
+      const early = {
+        head: "r5",
+        tip: "r5",
+        components: { proj: { records: [{ id: "r5", status }] } },
+      };
+      expect(stateKnows(early, "r5")).toBe(false);
+    }
   });
 
   it("keeps a save while the state lags and drops it once the state knows its record", () => {

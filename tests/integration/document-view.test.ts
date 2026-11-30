@@ -102,6 +102,18 @@ test("the document view: make, edit, save, versions, outside changes, link, impo
       await page.locator("[data-cs-redo]").click();
       await expect.poll(() => body.inputValue(), step).toBe("first");
 
+      // An undo under a draft is a change of the document too: the notice asks and the draft
+      // stays; "불러오기" shows the document as it is now.
+      await body.fill("first and a draft");
+      await page.locator("[data-cs-undo]").click();
+      await root.locator("[data-cs-doc-notice]").waitFor(step);
+      expect(await body.inputValue()).toBe("first and a draft");
+      await root.locator("[data-cs-doc-notice-load]").click();
+      await expect.poll(() => body.inputValue(), step).toBe("");
+      await page.locator("[data-cs-redo]").click();
+      await expect.poll(() => body.inputValue(), step).toBe("first");
+      await expect.poll(() => save.isDisabled(), step).toBe(true);
+
       // A second save keeps what it replaced as a version.
       await body.fill("second");
       await save.click();

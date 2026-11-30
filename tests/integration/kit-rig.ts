@@ -3,6 +3,7 @@
 
 import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "playwright-core";
+import { expect } from "vitest";
 
 /**
  * The patch that loads the showcase plugin: pass it to `launchDsh({ patches })`. It is the file
@@ -23,11 +24,24 @@ export const KIT_STEP_TIMEOUT_MS = 10_000;
 export async function openShowcase(page: Page): Promise<Locator> {
   await page.locator("[data-cs-new-project]").click();
   await page.locator("[data-cs-project-frame]").waitFor({ timeout: KIT_STEP_TIMEOUT_MS });
-  // With one registered view the frame draws no tabs; with more, the showcase has its own tab.
+  // The bundle has views of its own, so the showcase has a tab. The showcase comes from a later
+  // patch and may register a moment after the frame is drawn: wait for the tab instead of
+  // counting it once.
   const tab = page.locator('[data-cs-view-tab="cs-kit-showcase"]');
-  if ((await tab.count()) > 0) await tab.click();
+  await tab.waitFor({ timeout: KIT_STEP_TIMEOUT_MS });
+  // A click that lands in the first moment after the project is made was seen not to hold (once
+  // in some thirty runs of the suite: the tab was pressed and the first view stayed; the cause
+  // is not traced). Press until the tab is the selected one.
   const root = page.locator("[data-cs-kit-showcase]");
-  await root.waitFor({ timeout: KIT_STEP_TIMEOUT_MS });
+  await expect
+    .poll(
+      async () => {
+        if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+        return root.isVisible();
+      },
+      { timeout: KIT_STEP_TIMEOUT_MS },
+    )
+    .toBe(true);
   return root;
 }
 

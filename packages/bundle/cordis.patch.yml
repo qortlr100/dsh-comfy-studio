@@ -7,6 +7,10 @@
     # service (`csShell`) and registers itself in the slot `cs.center.view`.
     - id: cs-ui-gallery
       name: "@cs/ui-gallery"
+    - id: cs-ui-workflow
+      name: "@cs/ui-workflow"
+    - id: cs-ui-generation
+      name: "@cs/ui-generation"
     - id: cs-ui-character
       name: "@cs/ui-character"
     - id: cs-ui-document
