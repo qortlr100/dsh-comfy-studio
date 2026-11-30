@@ -9,7 +9,7 @@ Use this when a mistake was fixed or the user corrected you in a way that will a
 2. Look at the presets first. Each is a skill named `preset-<id>` in the skill list; always-loaded ones are in your system prompt. Read the fitting one with the `skill` tool.
 3. To add to one, call `cs_preset_update` with `edits`: short exact-match changes placed where they belong, each `old_text` copied from what you just read. Use `content` only when edits cannot say it. Give a one-line `note` saying why.
 4. Only when no preset fits, call `cs_preset_create` with a name, a one-line description saying when it applies, a short text, and a one-line `note` saying why.
-5. The call normally writes a proposal. Say what you proposed and go on; the decision reaches you later, and you do not repeat the call. Only a preset the user opened to automatic improvement changes at once, and only through `edits`, a few times per turn. The result's status says `applied` or `proposed`.
+5. The call normally writes a proposal. Say what you proposed and go on; the decision reaches you later, and you do not repeat the call. The built-in memos start with automatic improvement off, so an edit of one is a proposal too. Only a preset the user opened to automatic improvement changes at once, and only through `edits`, a few times per turn. The result's status says `applied` or `proposed`.
 6. After a rejection, do not propose the same thing again. After a failure, read the preset again first.
 7. One rule per line, in plain words: what to do and when. Correct an old line instead of adding a contradiction.
 
