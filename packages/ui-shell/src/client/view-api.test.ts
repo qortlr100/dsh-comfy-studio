@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api.ts";
 import { strings } from "./strings.ts";
-import { createFeedReads, createViewApi, labelsOf } from "./view-api.ts";
+import { createFeedReads, createGlobalApi, createViewApi, labelsOf } from "./view-api.ts";
 import type { OpenProject } from "./view-api.ts";
 
 interface Call {
@@ -304,6 +304,32 @@ describe("createViewApi", () => {
       if (result.status === "rejected") expect(result.reason).not.toBeInstanceOf(ApiError);
     }
     expect(calls).toEqual([]);
+  });
+});
+
+describe("createGlobalApi", () => {
+  it("calls the routes of no project, asking for no open project", async () => {
+    const { impl, calls } = fakeFetch(() => json({ servers: [] }));
+    const api = createGlobalApi(impl);
+    await expect(
+      api.get("/api/cs/comfy-server/models", { id: "a b", folder: undefined }),
+    ).resolves.toEqual({ servers: [] });
+    await expect(api.post("/api/cs/comfy-server/save", { draft: 1 })).resolves.toEqual({
+      servers: [],
+    });
+    expect(calls.map((call) => call.url)).toEqual([
+      "/api/cs/comfy-server/models?id=a+b",
+      "/api/cs/comfy-server/save",
+    ]);
+    expect(calls[1]?.init?.method).toBe("POST");
+    expect(bodyOf(calls[1])).toEqual({ draft: 1 });
+    // A refusal is the same failure the other calls give.
+    const refused = createGlobalApi(
+      fakeFetch(() => json({ error: "taken", code: "name_taken" }, 409)).impl,
+    );
+    await expect(refused.post("/api/cs/comfy-server/save", {})).rejects.toMatchObject({
+      code: "name_taken",
+    });
   });
 });
 

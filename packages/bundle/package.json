@@ -41,6 +41,7 @@
     "@cs/ui-history": "workspace:*",
     "@cs/ui-manage": "workspace:*",
     "@cs/ui-preset": "workspace:*",
+    "@cs/ui-settings": "workspace:*",
     "@cs/ui-shell": "workspace:*",
     "@cs/ui-workflow": "workspace:*",
     "@cs/web-search": "workspace:*",

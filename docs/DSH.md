@@ -354,7 +354,8 @@ ctx.slots.inject("sidebar.workspaces", () =>
 - 등록: `ctx.slots.inject("settings.section", () => ctx.slots.register({ name: "settings.section", id, order, label: () => 글 }, 컴포넌트))`. 등록한 React 컴포넌트가 절의 본문 전체이고 owner props `{ close }`를 받는다(`close()`는 설정 창을 닫는다). dsh는 제목을 그리지 않는다. 제목은 우리가 그린다.
 - 절 목록에는 `label()`의 글이 뜬다. 아이콘을 주지 않으면 톱니 모양이 든다. 순서는 `order`다: General, Models, Built-in plugins, Agent presets 다음에 `order: 900`인 우리 절이 왔다.
 - 설정 창은 1400×900 창에서 800×800의 가운데 대화상자이고, 절의 본문은 약 470 px 폭이다.
-- 슬롯의 타입은 설정 패키지(`@deepseek-ai/dsh-client-ui-settings`)가 선언한다. 그 패키지를 의존성에 두지 않은 견본은 `SlotMap`에 `"settings.section": { kind: "list"; scope: "root"; owner: { close(): void } }`를 직접 선언했다. 3-5의 화면 패키지는 타입을 그 패키지에서 얻을지(의존성 하나)를 정한다.
+- 슬롯의 타입은 설정 패키지(`@deepseek-ai/dsh-client-ui-settings`)가 선언한다. 그 패키지를 의존성에 두지 않은 견본은 `SlotMap`에 `"settings.section": { kind: "list"; scope: "root"; owner: { close(): void } }`를 직접 선언했다. 3-5의 화면 패키지(`@cs/ui-settings`)도 같은 선언을 직접 한다(`contract.ts`. 의존성을 더하지 않았다).
+- dsh의 절 순서(**소스 확인**): Account -10, General 0, Models 10, Built-in plugins 15, Agent presets 20. 우리 "ComfyUI 서버" 절은 12다(**띄워 확인**: Models 다음에 온다. 3-5).
 - **우리 셸에서 설정을 여는 길**: 사이드바 아래의 계정 버튼(`aria-label="Account menu"`) → 메뉴의 "Settings". 창은 `[role="dialog"][data-shortcut-modal="settings"]`이고 절 목록은 그 안의 `nav button`이다.
 
 ### 채팅 안의 슬롯 (3-4에서 쓴 것)
@@ -969,7 +970,7 @@ const session = await openPage(dsh.url, { modelConfigured: true });
 - **접속에서 남은 것**(1-5): 실제 인증서를 쓰는 nginx·Caddy, 그 둘의 Basic 인증과 forward auth, 경로 접두사 아래에 올리는 것, 큰 본문(수십 MB의 첨부)을 프록시로 보내는 것, 오래 조용하던 WebSocket의 시간 초과와 다시 잇기, `printUrl: false`, 서명 비밀을 지워 쿠키를 한꺼번에 무효로 만드는 것, 평문 HTTP(보안 컨텍스트가 아닌 출처)에서 클립보드처럼 보안 컨텍스트가 필요한 브라우저 기능.
 - 프로젝트 계층이 에이전트의 실제 턴에서 하는 일 가운데 남은 것: 실행 취소·다시 실행·stale을 에이전트가 도구로 다루는 턴, 연산이 오래 걸릴 때의 `cs_proj_wait`, 턴을 중지했을 때 돌던 연산의 기록(`stopped`). 도구 목록·상태와 갱신 메시지·턴 번호는 1-3에서 확인했다.
 - 가운데에 입력창을 끼운 첫 화면, `@` 메뉴에 우리 항목 추가.
-- 설정 화면에서 남은 것(3-5의 준비): 절의 아이콘(`settings.section.icon`), General 절의 행(`settings.general.item`), 좁은 창에서의 절 목록, 플러그인 설정(행의 `config`)을 우리 화면에서 쓰는 길과 그때 플러그인이 다시 실리는지.
+- 설정 화면에서 남은 것(3-5): 절의 아이콘(`settings.section.icon`), General 절의 행(`settings.general.item`), 좁은 창에서의 절 목록, 플러그인 설정(행의 `config`)을 우리 화면에서 쓰는 길과 그때 플러그인이 다시 실리는지.
 - 첫 실행 창을 설정으로 끄는 것.
 - **dsh의 기능에서 남은 것**(1-4): DeepSeek 계정이 있을 때의 `web-search-deepseek`와 `web_search`, MCP 서버를 설정 화면(Plugins 페이지의 설정 편집)에서 더할 수 있는지, `list_agents`·`send_message`·`wait_agent`를 실제로 부르는 것, 실제 오디오·영상 파일의 첨부(크기와 형식의 한도), `uiSession.sessionStatus`를 우리 플러그인에서 읽는 것, 메시지 재생성·편집이 단축키로도 없는지.
 - Chrome 이외의 브라우저.

@@ -22,6 +22,11 @@
     - id: cs-ui-manage
       name: "@cs/ui-manage"
 
+    # A section of dsh's settings screen (slot `settings.section`), not a project view: the
+    # registered ComfyUI servers. Waits for `csShell` like the views.
+    - id: cs-ui-settings
+      name: "@cs/ui-settings"
+
     # The cards in the chat: the results of our operation tools and the agent's proposals.
     # Waits for `csShell` like the views; registers in dsh's chat slots, not in the frame.
     - id: cs-ui-chat-cards

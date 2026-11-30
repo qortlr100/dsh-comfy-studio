@@ -36,7 +36,7 @@ import { createConversationSearch } from "./search.ts";
 import type { ShellService } from "./service.ts";
 import { createShellStore } from "./store.ts";
 import { strings } from "./strings.ts";
-import { createFeedReads, createViewApi } from "./view-api.ts";
+import { createFeedReads, createGlobalApi, createViewApi } from "./view-api.ts";
 import { followCenterViews } from "./views.ts";
 
 export const inject = [
@@ -92,6 +92,7 @@ export function apply(ctx: Context): void {
     operationLabels: feed.operationLabels,
     operations: feed.operations,
     api,
+    globalApi: createGlobalApi(fetchImpl),
     refresh: feed.refresh,
     reportFailure: actions.reportFailure,
     showChat: actions.showChat,
