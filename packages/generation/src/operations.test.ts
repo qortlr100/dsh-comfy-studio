@@ -1,11 +1,12 @@
 /**
  * The generation operations on the real project layer, catalog and workflow component, with fake `graph` entries: the
  * operation table, a batch that runs to its end, the refusals that write no record, how a batch ends when runs fail or
- * are stopped, the agent's call under the project setting, and the three reads.
+ * are stopped, the agent's call under the project setting, the three reads, and a batch resumed from its checkpoint
+ * after a restart (`execute` called directly, once per "process").
  */
-import { agentOrigin, defined, standIn, userOrigin } from "@cs/project/testing/support";
+import { agentOrigin, defined, standIn, tempRoot, userOrigin } from "@cs/project/testing/support";
 import { fakeGraphEntry, type FakeGraphEntry } from "@cs/catalog/testing/fake-provider";
-import type { AssetId, RecordId } from "@cs/project/types";
+import type { AssetId, OperationResult, RecordId, RecordProgress } from "@cs/project/types";
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { describe, expect, it, vi } from "vitest";
 import { mount, type Mounted } from "./testing/mount.ts";
@@ -83,6 +84,7 @@ describe("the operation table", () => {
       resource: "gpu",
       background: true,
       deterministic: false,
+      resumable: true,
     });
     expect(run.inputs["media"]).toMatchObject({ type: "any", many: true });
     expect(run.inputs["media"]?.required).toBeUndefined();
@@ -656,5 +658,282 @@ describe("the reads", () => {
       "Unknown generation",
     );
     await f.csProject.cancel(f.project, queued.id, userOrigin());
+  });
+});
+
+/** What one direct execution of `gen.run` gave and saved, as the runner would see it. */
+interface Execution {
+  promise: Promise<OperationResult>;
+  /** Every checkpoint the execution saved, in order. */
+  saves: unknown[];
+  /** Every progress the execution reported, in order. */
+  progress: RecordProgress[];
+}
+
+/**
+ * Call `gen.run`'s `execute` the way the runner does, with stand-ins for the checkpoint and its saves: one call per
+ * "process", so a restart is a second call with the last checkpoint the first one saved.
+ */
+function execute(
+  f: Mounted,
+  params: Record<string, unknown>,
+  checkpoint: unknown,
+  signal: AbortSignal = new AbortController().signal,
+): Execution {
+  const spec = defined(
+    f.csProject.listOperations().find((candidate) => candidate.name === GEN_OPERATIONS.run),
+    "gen.run",
+  );
+  const saves: unknown[] = [];
+  const progress: RecordProgress[] = [];
+  const promise = spec.execute({
+    project: f.project,
+    record: null,
+    params,
+    inputs: [],
+    state: f.state(),
+    scratchDir: tempRoot(),
+    signal,
+    importAsset: (source, meta) => f.assets.importAsset(f.project, source, meta),
+    progress: (value) => {
+      progress.push(structuredClone(value));
+    },
+    checkpoint: standIn(checkpoint),
+    saveCheckpoint: (value) => {
+      saves.push(structuredClone(value));
+    },
+  });
+  return { promise, saves, progress };
+}
+
+/** A run that the server holds while the process stops: its events stop after `queued` and never go on. */
+function holdCall(entry: FakeGraphEntry, call: number): void {
+  const run = entry.run.bind(entry);
+  let calls = 0;
+  entry.run = (request, options) => {
+    calls += 1;
+    const inner = run(request, options);
+    if (calls !== call) return inner;
+    return (async function* () {
+      for await (const event of inner) {
+        yield event;
+        if (event.kind === "queued") await new Promise<void>(() => undefined);
+      }
+    })();
+  };
+}
+
+/** The checkpoint a test expects. */
+function savedWith(runs: unknown[], current: unknown, target = "one"): unknown {
+  return { v: 1, target: { provider: "fake", target }, runs, current };
+}
+
+/** Wait for the execution's checkpoint to name `index` as the run the server holds; returns that checkpoint. */
+async function untilHeld(execution: Execution, index: number): Promise<unknown> {
+  await vi.waitFor(() => {
+    expect(execution.saves.at(-1)).toMatchObject({ current: { index } });
+  });
+  return execution.saves.at(-1);
+}
+
+describe("a resumed batch", () => {
+  it("saves the run once queued, follows it after the restart, imports its outputs and reports it", async () => {
+    const { f, entry, workflow } = await mountWithEntry({
+      resumable: true,
+      hold: new Promise<void>(() => undefined),
+    });
+    const params = { workflow, values: { "6.text": "a red fox" } };
+
+    const before = execute(f, params, null);
+    const saved = await untilHeld(before, 0);
+    const seeds = defined(entry.runs[0]?.graph["3"]?.inputs["seed"]);
+    expect(before.saves).toEqual([
+      savedWith([], { index: 0, run: "fake-run-1", seeds: { "3.seed": seeds } }),
+    ]);
+
+    const after = execute(f, params, saved);
+    const result = await after.promise;
+
+    expect(entry.runs).toHaveLength(1);
+    expect(result.outputs).toHaveLength(1);
+    expect(f.assets.get(defined(result.outputs[0]))).toMatchObject({
+      name: "fake-run-1-resumed-1.png",
+    });
+    const report = standIn<GenRunReport>(result.report);
+    expect(report).toMatchObject({
+      target: { provider: "fake", target: "one" },
+      values: { "6.text": "a red fox" },
+    });
+    expect(report.runs).toEqual([
+      { run: "fake-run-1", seeds: { "3.seed": seeds }, outputs: result.outputs },
+    ]);
+    expect(report.stopped).toBeUndefined();
+    expect(after.saves).toEqual([
+      savedWith([{ run: "fake-run-1", seeds: { "3.seed": seeds }, outputs: result.outputs }], null),
+    ]);
+    // A resumed run has no queued event: its part is reported as it starts, then the steps the provider yields.
+    expect(after.progress).toEqual([
+      { label: null, step: null, part: { index: 1, count: 1 } },
+      { label: expect.any(String), step: { value: 1, max: 2 }, part: { index: 1, count: 1 } },
+    ]);
+  });
+
+  it("does not run again the runs that ended, follows the held one and runs the rest", async () => {
+    const { f, entry, workflow } = await mountWithEntry({ resumable: true });
+    holdCall(entry, 2);
+    const params = { workflow, count: 3 };
+
+    const before = execute(f, params, null);
+    const saved = await untilHeld(before, 1);
+    const seedOf = (index: number): unknown => entry.runs[index]?.graph["3"]?.inputs["seed"];
+    const first = { run: "fake-run-1", seeds: { "3.seed": seedOf(0) } };
+    const second = { run: "fake-run-2", seeds: { "3.seed": seedOf(1) } };
+    expect(before.saves).toEqual([
+      savedWith([], { index: 0, ...first }),
+      savedWith([{ ...first, outputs: [expect.any(String)] }], null),
+      savedWith([{ ...first, outputs: [expect.any(String)] }], { index: 1, ...second }),
+    ]);
+    const firstOutputs = standIn<{ runs: Array<{ outputs: AssetId[] }> }>(saved).runs[0]?.outputs;
+
+    const after = execute(f, params, saved);
+    const result = await after.promise;
+
+    // Run 1 is not submitted again; run 2 is followed; run 3 is the third submission.
+    expect(entry.runs).toHaveLength(3);
+    const report = standIn<GenRunReport>(result.report);
+    expect(report.runs.map((run) => run.run)).toEqual(["fake-run-1", "fake-run-2", "fake-run-3"]);
+    expect(report.runs[0]).toEqual({ ...first, outputs: firstOutputs });
+    expect(report.runs[1]?.seeds).toEqual(second.seeds);
+    expect(report.runs[2]?.seeds["3.seed"]).toBe(seedOf(2));
+    expect(result.outputs).toEqual(report.runs.flatMap((run) => run.outputs));
+    expect(result.outputs).toHaveLength(3);
+    expect(f.assets.get(defined(result.outputs[1])).name).toBe("fake-run-2-resumed-1.png");
+    const third = { run: "fake-run-3", seeds: { "3.seed": seedOf(2) } };
+    expect(after.saves).toEqual([
+      savedWith([report.runs[0], report.runs[1]], null),
+      savedWith([report.runs[0], report.runs[1]], { index: 2, ...third }),
+      savedWith(report.runs, null),
+    ]);
+    expect(after.progress.map((progress) => progress.part?.index)).toEqual([2, 2, 3, 3]);
+  });
+
+  it("fails the held run when the entry cannot resume, and runs the rest on it", async () => {
+    const { f, entry, workflow } = await mountWithEntry();
+    holdCall(entry, 1);
+    const params = { workflow, count: 2 };
+    const saved = await untilHeld(execute(f, params, null), 0);
+
+    const result = await execute(f, params, saved).promise;
+
+    const report = standIn<GenRunReport>(result.report);
+    expect(report.runs[0]).toMatchObject({
+      run: "fake-run-1",
+      outputs: [],
+      error: {
+        code: "run_failed",
+        message:
+          "The run could not be followed after the restart: the place to run fake/one cannot follow a run it did not start.",
+      },
+    });
+    expect(report.runs[1]).toMatchObject({ run: "fake-run-2" });
+    expect(report.runs[1]?.error).toBeUndefined();
+    expect(result.outputs).toHaveLength(1);
+  });
+
+  it("fails when the entry the checkpoint names is gone, without starting the rest", async () => {
+    const f = await mount();
+    const gone = fakeGraphEntry({ target: "a", resumable: true });
+    holdCall(gone, 1);
+    const remove = f.register(gone);
+    const other = fakeGraphEntry({ target: "b", resumable: true });
+    f.register(other);
+    const workflow = await f.makeWorkflow({ target: { provider: "fake", target: "a" } });
+    const params = { workflow, count: 2 };
+    const saved = await untilHeld(execute(f, params, null), 0);
+    remove();
+
+    const after = execute(f, params, saved);
+
+    await expect(after.promise).rejects.toMatchObject({
+      code: "run_failed",
+      message:
+        "The run could not be followed after the restart: there is no place to run called fake/a any more.",
+    });
+    expect(other.runs).toEqual([]);
+    expect(after.saves.at(-1)).toMatchObject({
+      target: { provider: "fake", target: "a" },
+      runs: [
+        { run: "fake-run-1", error: { code: "run_failed" } },
+        { run: null, outputs: [], error: { code: "run_failed" } },
+      ],
+      current: null,
+    });
+  });
+
+  it("fails a checkpoint it cannot read, and starts nothing", async () => {
+    const { f, entry, workflow } = await mountWithEntry({ resumable: true });
+    const params = { workflow, count: 2 };
+    const current = { index: 0, run: "fake-run-1", seeds: {} };
+    const unreadable: unknown[] = [
+      { v: 2, target: { provider: "fake", target: "one" }, runs: [], current },
+      "not a checkpoint",
+      { v: 1, target: { provider: "fake" }, runs: [], current },
+      { v: 1, target: { provider: "fake", target: "one" }, runs: [], current, extra: true },
+      // The place of the held run must follow the runs that ended.
+      savedWith([], { ...current, index: 1 }),
+      // More runs than the batch has.
+      savedWith(
+        [
+          { run: "r1", seeds: {}, outputs: [] },
+          { run: "r2", seeds: {}, outputs: [] },
+        ],
+        { ...current, index: 2 },
+      ),
+      // An output the project does not hold.
+      savedWith([{ run: "r1", seeds: {}, outputs: ["a".repeat(64)] }], null),
+    ];
+
+    for (const value of unreadable) {
+      await expect(execute(f, params, value).promise).rejects.toMatchObject({
+        code: "run_failed",
+        message:
+          "The generation cannot be resumed after the restart: the progress it saved could not be read.",
+      });
+    }
+    expect(entry.runs).toEqual([]);
+  });
+
+  it("ends a resumed run that is stopped as a stop does, and the server is asked to cancel it", async () => {
+    const { f, entry, workflow } = await mountWithEntry({
+      resumable: true,
+      hold: new Promise<void>(() => undefined),
+    });
+    const original = { ...entry };
+    // The resumed run waits on the server until the stop.
+    entry.resume = (run, options) =>
+      (async function* () {
+        await new Promise<void>((resolve) => {
+          options.signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        yield* defined(original.resume?.(run, options));
+      })();
+    const params = { workflow };
+    const saved = await untilHeld(execute(f, params, null), 0);
+    const stop = new AbortController();
+
+    const after = execute(f, params, saved, stop.signal);
+    await vi.waitFor(() => {
+      expect(after.progress).toHaveLength(1);
+    });
+    stop.abort(new Error("Stopped by the user."));
+
+    await expect(after.promise).rejects.toThrow(
+      "The generation was stopped before any run finished.",
+    );
+    expect(entry.cancelled).toEqual(["fake-run-1"]);
+    expect(after.saves.at(-1)).toMatchObject({
+      runs: [{ run: "fake-run-1", outputs: [], error: { code: "stopped" } }],
+      current: null,
+    });
   });
 });

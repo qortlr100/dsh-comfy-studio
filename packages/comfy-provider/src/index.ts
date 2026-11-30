@@ -17,7 +17,15 @@ import { comfyEntry, type ComfyEntry } from "./entry.ts";
 import { DEFAULT_TIMINGS, type RunTimings } from "./run.ts";
 
 export { comfyEntry, describeServer, FACTS_TTL_MS, PROVIDER, type ComfyEntry } from "./entry.ts";
-export { DEFAULT_TIMINGS, follow, MAX_INPUT_BYTES, type RunTimings } from "./run.ts";
+export {
+  DEFAULT_TIMINGS,
+  follow,
+  LOST_RUN_MESSAGE,
+  MAX_INPUT_BYTES,
+  resumeGraph,
+  type FollowMode,
+  type RunTimings,
+} from "./run.ts";
 export { MESSAGE_CHARS } from "./text.ts";
 
 /** The plugin's name. */
@@ -29,7 +37,7 @@ export const inject = ["csCatalog", "csComfyServers"];
 /** The server kinds a run can go to. RunPod, Modal and Comfy Cloud come in later stages. */
 export const RUNNABLE_KINDS: readonly ComfyServerKind[] = ["local"];
 
-/** Plugin configuration: how a run waits, in milliseconds. */
+/** Plugin configuration: how a run waits, in milliseconds, and how often it asks whether the server lost it. */
 export type Config = Partial<RunTimings>;
 
 /** Loader validation. */
@@ -40,6 +48,7 @@ export const Config: z<Config> = z.object({
   pollRetryMs: z.natural().min(1).default(DEFAULT_TIMINGS.pollRetryMs),
   unreachableMs: z.natural().min(1).default(DEFAULT_TIMINGS.unreachableMs),
   cancelWaitMs: z.natural().min(1).default(DEFAULT_TIMINGS.cancelWaitMs),
+  lostCheckEvery: z.natural().min(1).default(DEFAULT_TIMINGS.lostCheckEvery),
 });
 
 /** One registered entry, with the record it was made from. */

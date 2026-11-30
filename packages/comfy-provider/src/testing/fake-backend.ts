@@ -1,7 +1,7 @@
 /**
- * An in-memory `ComfyBackend` for tests: no network, a server whose runs the test settles by hand. It records every
- * graph it was sent, every upload, cancel and release, and it can open a stand-in progress socket that the test
- * sends frames through.
+ * An in-memory `ComfyBackend` for tests: no network, a server whose runs the test settles by hand (or makes it forget,
+ * as a restarted server does). It records every graph it was sent, every upload, cancel, release and `knows`
+ * question, and it can open a stand-in progress socket that the test sends frames through.
  *
  * @module @cs/comfy-provider/testing/fake-backend
  */
@@ -47,6 +47,8 @@ export interface FakeBackendOptions {
   socketThrows?: boolean;
   /** Whether the backend has `releaseOutputs`, `listHistory`, `listModels` and `modelMetadata`. */
   extras?: boolean;
+  /** Whether the backend has `knows`. */
+  knows?: boolean;
 }
 
 /** The fake backend and its records. */
@@ -85,8 +87,15 @@ export class FakeBackend implements ComfyBackend {
   polls = 0;
   /** The sockets `openSocket` opened, by client ID. */
   readonly sockets = new Map<string, FakeSocket>();
+  /** The runs the server has forgotten, as after a restart: `knows` answers false for them. See {@link forget}. */
+  readonly forgotten = new Set<string>();
+  /** Answers `knows` gives first, in order, before it answers from {@link forgotten}; an Error is thrown. */
+  readonly knowsAnswers: Array<boolean | Error> = [];
+  /** The run IDs `knows` was asked about, in order. */
+  readonly asked: string[] = [];
 
   openSocket?: (clientId: string) => WebSocket;
+  knows?: (promptId: string) => Promise<boolean>;
   releaseOutputs?: (promptId: string, files: OutputFile[]) => Promise<void>;
   listHistory?: (limit: number) => Promise<ServerRun[]>;
   listModels?: (folder: string) => Promise<string[]>;
@@ -131,6 +140,23 @@ export class FakeBackend implements ComfyBackend {
       this.listModels = (folder) => Promise.resolve([`${folder}/model.safetensors`]);
       this.modelMetadata = () => Promise.resolve({ "modelspec.title": "Model" });
     }
+    if (options.knows === true) {
+      this.knows = (promptId) => {
+        this.asked.push(promptId);
+        const answer = this.knowsAnswers.shift() ?? !this.forgotten.has(promptId);
+        return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+      };
+    }
+  }
+
+  /**
+   * Forget a run, as a server that restarted does: `result()` answers it as pending again, as a self-hosted ComfyUI
+   * answers a run it never heard of, and `knows` answers false.
+   * @param run - the run ID.
+   */
+  forget(run: string): void {
+    this.results.delete(run);
+    this.forgotten.add(run);
   }
 
   /**

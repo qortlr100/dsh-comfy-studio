@@ -189,6 +189,29 @@ describe("cancel", () => {
     expect((await client.result(pending)).state).toBe("pending");
   });
 
+  it("forgets its runs as a restarted server does: no history, not in the queue", async () => {
+    const { fake, client } = await start({ hold: true });
+    const running = await client.queuePrompt(GRAPH, "c");
+    const pending = await client.queuePrompt(GRAPH, "c");
+    expect(await client.knows!(running)).toBe(true);
+    expect(await client.knows!(pending)).toBe(true);
+
+    fake.forget();
+
+    for (const id of [running, pending]) {
+      expect(await client.knows!(id)).toBe(false);
+      expect((await client.result(id)).state).toBe("pending");
+    }
+    expect(fake.interrupts).toBe(0);
+    expect(fake.deleted).toEqual([]);
+    // A run queued afterwards runs as usual.
+    fake.release();
+    const later = await client.queuePrompt(GRAPH, "c");
+    expect((await settle(client, later)).state).toBe("succeeded");
+    expect(await client.knows!(later)).toBe(true);
+    expect(await client.knows!(running)).toBe(false);
+  });
+
   it("finds a finished run finished", async () => {
     const { client } = await start({ stepDelayMs: 1 });
     const id = await client.queuePrompt(GRAPH, "c");

@@ -96,6 +96,16 @@ export interface OperationSpec {
    * Registration refuses it on a `readOnly` or an `outsideHistory` operation (`invalid_params`).
    */
   background?: boolean;
+  /**
+   * Whether a record of this operation that was running when the host stopped is executed again after a restart,
+   * instead of ending `cancelled`. While it runs, `execute` saves where it has got with `context.saveCheckpoint`; at
+   * the next start the record stays `running` and waits, and once this operation is registered (with the same
+   * `version`) the runner calls `execute` again for the same record with that value as `context.checkpoint`. A record
+   * without a readable checkpoint ends `cancelled` at start as for any other operation, and so does one whose
+   * operation is not registered within the service's grace period. Ignored on a `readOnly` operation, which writes no
+   * record.
+   */
+  resumable?: boolean;
   /** Whether this call may overlap other agent tool calls; the provider must own resource reservation. */
   isConcurrencySafe?(params: Record<string, unknown>): boolean;
   /**
