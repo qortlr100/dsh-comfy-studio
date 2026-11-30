@@ -181,4 +181,28 @@ export const strings = {
       { id: "p3", name: "바다 소리", kind: "audio" },
     ] as const,
   },
+
+  // SettingsProbe.tsx, the section in dsh's settings screen
+  settingsNav: "부품 견본",
+  settingsProbe: {
+    title: "부품 견본",
+    lead: "설정 화면의 한 절입니다. 값은 이 화면 안에만 있고 어디에도 저장되지 않습니다.",
+    valueLabel: "서버 이름",
+    valueHint: "목록에서 알아보기 쉬운 이름입니다.",
+    valuePlaceholder: "이름 입력",
+    secretLabel: "API 키",
+    secretHint: "비워 두면 저장된 키를 그대로 둡니다.",
+    configured: "설정됨",
+    notConfigured: "설정 안 됨",
+    overridden: "바꿈",
+    reset: "되돌리기",
+    invalid: "쓸 수 없는 값입니다.",
+    unavailable: "지금은 쓸 수 없습니다.",
+    readOnly: "읽기 전용입니다.",
+    saveFailed: "저장하지 못했습니다.",
+    save: "저장",
+    saving: "저장 중",
+    discard: "고친 것 버리기",
+    close: "설정 닫기",
+  },
 } as const;
