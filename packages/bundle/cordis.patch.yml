@@ -76,6 +76,13 @@
     - id: cs-document
       name: "@cs/document"
 
+    # The ComfyUI server registry: the servers the user registered (kept in the dsh home's storage,
+    # not in a project) with their keys in dsh's credential store, and the routes of the settings
+    # screen (list, save, delete, connection test, model listing). No agent tool: servers and keys
+    # are the user's alone. A generation provider builds a server's backend through its service.
+    - id: cs-comfy-servers
+      name: "@cs/comfy-servers"
+
     # The presets: the user's saved instructions, kept in the dsh home (not in a project). They
     # reach an agent as dsh skills and, for the ones marked so, as a system-prompt section. An
     # agent's change is a proposal the user accepts, except small edits of a preset the user

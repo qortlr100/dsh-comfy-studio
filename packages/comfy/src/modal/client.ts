@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   capBytes,
   ComfyError,
+  isRedirect,
   MAX_OUTPUT_BYTES,
   type CancelOutcome,
   type ComfyBackend,
@@ -93,12 +94,21 @@ export class ModalClient implements ComfyBackend {
         },
         signal: rest.signal ?? AbortSignal.timeout(timeoutMs),
         cache: "no-store",
+        // Every call carries the token in custom headers: a redirect is a failure (`isRedirect`).
+        redirect: "manual",
       });
     } catch (err) {
       if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError"))
         throw new ComfyError("Modal 게이트웨이 응답 시간이 초과되었습니다");
       const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : "";
       throw new ComfyError(`Modal 게이트웨이에 연결할 수 없습니다${cause ? ` (${cause})` : ""}`);
+    }
+    if (isRedirect(res.status)) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new ComfyError(
+        "Modal 게이트웨이가 다른 주소로 보냈습니다(리다이렉트). 토큰을 보내지 않았습니다. 주소를 확인하세요",
+        res.status,
+      );
     }
     if (res.ok || okStatuses.includes(res.status)) return res;
     if (res.status === 401 || res.status === 403)

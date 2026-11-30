@@ -303,7 +303,13 @@ test("an agent's Blender render waits for the user by default, runs on the worke
         expect(worker.deleted).toHaveLength(2);
 
         expect(llm.requests.map((request) => request.state)).not.toContain("failed");
-        expect(session.issues).toEqual([]);
+        // The fake worker's "mp4" is not a video, so no thumbnail can be made of it: when the page
+        // gets to draw the new asset before the test ends, its thumbnail request answers 404 and
+        // the view falls back (ui-kit MediaThumb). That one note depends on timing; nothing else
+        // may be there.
+        expect(session.issues.filter((issue) => !issue.includes("(/api/cs/asset/thumb)"))).toEqual(
+          [],
+        );
       },
       { launch: { env: { CS_BLENDER_URL: worker.url } } },
     );
