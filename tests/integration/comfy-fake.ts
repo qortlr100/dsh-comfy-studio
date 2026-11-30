@@ -92,6 +92,13 @@ export interface FakeComfy {
   readonly deleted: string[];
   /** The files `GET /view` served, in order. */
   readonly views: FakeView[];
+  /**
+   * Forget every run, as a ComfyUI that restarted does: the running run stops without a history
+   * entry or a message, the queue is emptied, and the history and the output files are dropped.
+   * `GET /history/{id}` then answers `{}` and `GET /queue` lists none of them. Counts nothing as an
+   * interrupt or a deletion.
+   */
+  forget(): void;
   close(): Promise<void>;
 }
 
@@ -235,6 +242,8 @@ interface Run {
   /** The script when the prompt was accepted (`hold` is read live from the fake). */
   script: FakeScript;
   interrupted: boolean;
+  /** Set by `forget()`: the run stops and leaves no trace. */
+  forgotten: boolean;
 }
 
 /** Thrown inside a run when the interrupt reached it. */
@@ -347,7 +356,7 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
       sendTo(run.clientId, type, { ...data, prompt_id: run.id });
     };
     const checkpoint = (): void => {
-      if (run.interrupted || closed) throw new Interrupted();
+      if (run.interrupted || run.forgotten || closed) throw new Interrupted();
     };
     const messages: unknown[][] = [];
     const message = (type: string, data: Record<string, unknown>): void => {
@@ -370,7 +379,7 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
         at = id;
         to("executing", { node: id, display_node: id });
         if (id === worker) {
-          await waitFor(() => !script.hold || run.interrupted);
+          await waitFor(() => !script.hold || run.interrupted || run.forgotten);
           checkpoint();
           for (let value = 1; value <= plan.steps; value++) {
             await sleep(plan.stepDelayMs);
@@ -413,6 +422,8 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
       to("executing", { node: null });
     } catch (error) {
       if (!(error instanceof Interrupted)) throw error;
+      // A forgotten run leaves no history entry and sends nothing more.
+      if (run.forgotten) return;
       const data = {
         node_id: at ?? "",
         node_type: at === null ? "" : graph[at]!.class_type,
@@ -546,6 +557,7 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
         graph: graph as FakePrompt["graph"],
         script: { ...script },
         interrupted: false,
+        forgotten: false,
       };
       prompts.push({ id: run.id, clientId, graph: run.graph });
       pending.push(run);
@@ -570,7 +582,7 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
 
     if (path === "/queue" && method === "GET") {
       send(200, {
-        queue_running: current === null ? [] : [queueEntry(current)],
+        queue_running: current === null || current.forgotten ? [] : [queueEntry(current)],
         queue_pending: pending.map(queueEntry),
       });
       return;
@@ -740,6 +752,15 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
     },
     deleted,
     views,
+    forget() {
+      // `current` stays set until the forgotten run's `execute` returns; `/queue` leaves it out
+      // meanwhile, and `pump` moves on once it has stopped.
+      if (current !== null) current.forgotten = true;
+      for (const run of pending.splice(0)) run.forgotten = true;
+      history.clear();
+      produced.clear();
+      wake();
+    },
     close() {
       closed = true;
       release();

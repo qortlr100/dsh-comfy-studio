@@ -2,7 +2,8 @@
  * The five operations of the generation component, built over the host's view of the workflows, the catalog and the
  * asset store (`OperationDeps`). `gen.run` runs a workflow on a catalog `graph` entry: the precondition refuses what
  * needs no server and asks the entry's `validate`; `execute` runs the batch (`count` runs, one after the other) and
- * imports each run's outputs after its `done`. The other four are a setting and three reads. The design is
+ * imports each run's outputs after its `done`. It is resumable: after a restart of the host the same record goes on
+ * from its checkpoint (`checkpoint.ts`, `docs/PLAN_4-2b.md`). The other four are a setting and three reads. The design is
  * `docs/archive/PLAN_2-3d.md`; the model for running on the catalog is `@cs/catalog`'s `contract.test.ts`.
  *
  * @module @cs/generation/operations
@@ -10,7 +11,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { NOT_QUEUED, RequestRejected } from "@cs/catalog";
-import type { CatalogEntry, Graph, GraphRequest } from "@cs/catalog/types";
+import type { CatalogEntry, Graph, GraphRequest, GraphRunEvent } from "@cs/catalog/types";
 import type { ApiGraph } from "@cs/comfy/workflow";
 import { OperationFailure, ProjectError } from "@cs/project";
 import type { OperationSpec } from "@cs/project";
@@ -28,6 +29,12 @@ import { canonicalGraph } from "@cs/workflow/files";
 import type { WorkflowItem, WorkflowTarget } from "@cs/workflow/types";
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { z as zod } from "zod";
+import {
+  checkpointValue,
+  readCheckpoint,
+  type CurrentRun,
+  type GenCheckpoint,
+} from "./checkpoint.ts";
 import { graphForRun, parseRunParams, planRun, type GenPlan } from "./plan.ts";
 import { getReport, listReport, requireBatch } from "./read.ts";
 import { OPERATION_LABELS } from "./strings.ts";
@@ -291,6 +298,9 @@ export function runOperation(deps: OperationDeps): OperationSpec {
     outputs: [{ role: "output", type: "any" }],
     resource: "gpu",
     background: true,
+    // A batch saves a checkpoint (`checkpoint.ts`) when a run is queued and when it ends; after a restart the record
+    // goes on from there: the run the server holds is followed, the runs that ended are not run again.
+    resumable: true,
     agent: (state) => (state.components.gen?.settings.agent_run === true ? "run" : "propose"),
     omitParamsFromResult: true,
     summarize(record) {
@@ -334,10 +344,59 @@ export function runOperation(deps: OperationDeps): OperationSpec {
       // The precondition could not check an input that named the output of a step still running then.
       const problem = kindProblem(deps, plan, assets);
       if (problem !== null) throw new OperationFailure("invalid_inputs", problem);
-      const entry = deps.entry(params.target, workflow.item.target);
-      return await runBatch(deps, context, plan, entry, workflow, assets);
+      if (context.checkpoint === null) {
+        const entry = deps.entry(params.target, workflow.item.target);
+        const key = { provider: entry.provider, target: entry.target };
+        return await runBatch(deps, context, plan, { entry, key }, workflow, assets, null);
+      }
+      // A restart: the batch goes on from where the earlier process saved it. Starting it again from zero is no
+      // answer to a checkpoint that cannot be read, since the runs that ended put their outputs in the project.
+      const saved = readCheckpoint(context.checkpoint, plan.count, (asset) =>
+        deps.assets().has(asset),
+      );
+      if (saved === null) throw new OperationFailure(RUN_FAILED, CANNOT_RESUME);
+      // The checkpoint names the entry the batch started on. The plan names the same one (same params, same parent
+      // state) unless the catalog changed meanwhile for a workflow without a target that ran on "the only entry"; the
+      // run the server holds can only be followed where it was queued, so the checkpoint's entry is the one.
+      const entry = entryAt(deps, saved.target);
+      return await runBatch(
+        deps,
+        context,
+        plan,
+        { entry, key: saved.target },
+        workflow,
+        assets,
+        saved,
+      );
     },
   };
+}
+
+/** The failure of a resumed batch whose checkpoint cannot be read. */
+const CANNOT_RESUME =
+  "The generation cannot be resumed after the restart: the progress it saved could not be read.";
+
+/**
+ * @param deps - the host.
+ * @param key - the catalog key a checkpoint names.
+ * @returns the entry registered under the key; null when there is none any more.
+ */
+// oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- "graph" is the only primitive today; it is not the default by design.
+function entryAt(deps: OperationDeps, key: WorkflowTarget): CatalogEntry<"graph"> | null {
+  try {
+    return deps.entry(key, null);
+  } catch (error) {
+    if (error instanceof ProjectError) return null;
+    throw error;
+  }
+}
+
+/**
+ * @param key - a catalog key.
+ * @returns the key as `provider/target`.
+ */
+function keyText(key: WorkflowTarget): string {
+  return `${key.provider}/${key.target}`;
 }
 
 /**
@@ -353,14 +412,28 @@ function nodeLabel(graph: Graph, node: string | null): string | null {
   return typeof title === "string" && title !== "" ? title : found.class_type;
 }
 
+/** Where a batch runs: the entry, and the catalog key the report and the checkpoint name. */
+interface BatchPlace {
+  /** The entry; null when a resumed batch's entry is no longer registered. */
+  // oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- "graph" is the only primitive today; it is not the default by design.
+  entry: CatalogEntry<"graph"> | null;
+  key: WorkflowTarget;
+}
+
 /**
- * Run the batch of a plan on an entry, one run after the other.
+ * Run the batch of a plan on an entry, one run after the other, or go on with a batch an earlier process started.
+ *
+ * The batch saves its checkpoint when a run is queued (with the run as `current`) and when a run has ended and its
+ * outputs are imported (with the run in `runs`). A resumed batch takes the ended runs of its checkpoint as they are,
+ * follows the run the server held with the entry's `resume`, and runs the rest as usual. Seeds are drawn as each run
+ * starts, so the runs of the checkpoint keep the seeds it names and only the runs that never started draw theirs.
  * @param deps - the host.
  * @param context - the running record.
  * @param plan - the plan.
- * @param entry - the entry to run on.
+ * @param place - the entry to run on and its key.
  * @param workflow - the workflow.
  * @param assets - the assets of the `media` inputs, in order.
+ * @param saved - the checkpoint of a resumed batch; null for a first execution.
  * @returns the outputs of every finished run and the report.
  * @throws OperationFailure `not_queued` when the server refused every run, `run_failed` when no run finished
  *   otherwise; an Error when a stop ended the batch before any run finished (the runner ends such a record
@@ -370,16 +443,71 @@ async function runBatch(
   deps: OperationDeps,
   context: OperationContext,
   plan: GenPlan,
-  // oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- "graph" is the only primitive today; it is not the default by design.
-  entry: CatalogEntry<"graph">,
+  place: BatchPlace,
   workflow: { item: WorkflowItem },
   assets: AssetId[],
+  saved: GenCheckpoint | null,
 ): Promise<{ outputs: AssetId[]; report: Record<string, unknown> }> {
-  const runs: GenRun[] = [];
-  const outputs: AssetId[] = [];
-  for (let index = 0; index < plan.count; index += 1) {
+  const { entry, key } = place;
+  const runs: GenRun[] = saved === null ? [] : [...saved.runs];
+  const outputs: AssetId[] = runs.flatMap((run) => run.outputs);
+  const save = (current: CurrentRun | null): void => {
+    context.saveCheckpoint(checkpointValue(key, runs, current));
+  };
+  const ended = (run: GenRun): void => {
+    runs.push(run);
+    outputs.push(...run.outputs);
+    save(null);
+  };
+
+  /** The place of the first run to submit. */
+  let next = runs.length;
+  const current = saved?.current ?? null;
+  if (current !== null) {
+    next = current.index + 1;
+    const part = { index: current.index + 1, count: plan.count };
+    const lost = (why: string): GenRun => ({
+      run: current.run,
+      seeds: current.seeds,
+      outputs: [],
+      error: {
+        code: RUN_FAILED,
+        message: `The run could not be followed after the restart: ${why}`,
+      },
+    });
+    if (entry === null) {
+      ended(lost(`there is no place to run called ${keyText(key)} any more.`));
+    } else if (entry.resume === undefined) {
+      ended(lost(`the place to run ${keyText(key)} cannot follow a run it did not start.`));
+    } else {
+      // Even a stopped batch follows the run: the stop then asks the server to cancel it.
+      const dir = await mkdtemp(join(context.scratchDir, `run-${String(part.index)}-resumed-`));
+      context.progress({ label: null, step: null, part });
+      const events = entry.resume(current.run, {
+        dir,
+        assets: deps.assets(),
+        signal: context.signal,
+      });
+      const start = { run: current.run, seeds: current.seeds, graph: plan.graph, part };
+      ended(await takeRun(context, events, start, () => undefined));
+    }
+  }
+
+  for (let index = next; index < plan.count; index += 1) {
     // A stop leaves the runs that have not started unstarted.
     if (context.signal.aborted) break;
+    if (entry === null) {
+      ended({
+        run: null,
+        seeds: {},
+        outputs: [],
+        error: {
+          code: RUN_FAILED,
+          message: `The run was not started after the restart: there is no place to run called ${keyText(key)} any more.`,
+        },
+      });
+      continue;
+    }
     const { graph, seeds } = graphForRun(plan, index);
     const request: GraphRequest = {
       graph,
@@ -390,62 +518,13 @@ async function runBatch(
       })),
     };
     const dir = await mkdtemp(join(context.scratchDir, `run-${String(index + 1)}-`));
-    let run: string | null = null;
-    let done = false;
-    // The graph the server accepted names the nodes of its progress events; the request's graph stands in before.
-    let queuedGraph: Graph = graph;
-    const part = { index: index + 1, count: plan.count };
-    const files: Array<{ name: string; mime: string; path: string }> = [];
-    try {
-      for await (const event of entry.run(request, {
-        dir,
-        assets: deps.assets(),
-        signal: context.signal,
-      })) {
-        if (event.kind === "queued") {
-          run = event.run;
-          queuedGraph = event.graph;
-          context.progress({ label: null, step: null, part });
-        } else if (event.kind === "progress") {
-          context.progress({
-            label: nodeLabel(queuedGraph, event.node),
-            step:
-              event.value !== null && event.max !== null
-                ? { value: event.value, max: event.max }
-                : null,
-            part,
-          });
-        } else if (event.kind === "output") files.push(event);
-        else if (event.kind === "done") done = true;
-      }
-      if (!done) throw new Error("The run ended without finishing.");
-    } catch (error) {
-      const code =
-        error instanceof RequestRejected
-          ? NOT_QUEUED
-          : context.signal.aborted
-            ? STOPPED
-            : RUN_FAILED;
-      runs.push({ run, seeds, outputs: [], error: { code, message: messageOf(error) } });
-      continue;
-    }
-    // The files are imported after `done`, so a run that fails halfway leaves no asset behind. A failure of the import
-    // itself (a full disk) is the run's failure, whatever the signal says; the files it did import stay listed.
-    const made: AssetId[] = [];
-    try {
-      for (const file of files) {
-        made.push(context.importAsset({ path: file.path }, { mime: file.mime, name: file.name }));
-      }
-      runs.push({ run, seeds, outputs: made });
-    } catch (error) {
-      runs.push({
-        run,
-        seeds,
-        outputs: made,
-        error: { code: RUN_FAILED, message: messageOf(error) },
-      });
-    }
-    outputs.push(...made);
+    const events = entry.run(request, { dir, assets: deps.assets(), signal: context.signal });
+    const start = { run: null, seeds, graph, part: { index: index + 1, count: plan.count } };
+    ended(
+      await takeRun(context, events, start, (run) => {
+        save({ index, run, seeds });
+      }),
+    );
   }
 
   const finished = runs.filter((run) => run.error === undefined).length;
@@ -470,13 +549,79 @@ async function runBatch(
   const report: GenRunReport = {
     workflow: workflow.item.id,
     workflow_name: workflow.item.name,
-    target: { provider: entry.provider, target: entry.target },
+    target: { provider: key.provider, target: key.target },
     graph: graphBlob,
     values: plan.values,
     runs,
     ...(stopped ? { stopped: true } : {}),
   };
   return { outputs, report: { ...report } };
+}
+
+/**
+ * Follow one run's events to its end, then import its outputs.
+ * @param context - the running record.
+ * @param events - the run's events: of `run`, or of `resume` (which yields none of the `queued` kind).
+ * @param start - the run ID when it is known already, the seeds, the graph whose nodes name the progress events, and
+ *   the run's part of the batch.
+ * @param queued - called with the run ID once the server queued the run.
+ * @returns the run as the report lists it; its `error` says why it did not finish.
+ */
+async function takeRun(
+  context: OperationContext,
+  events: AsyncIterable<GraphRunEvent>,
+  start: {
+    run: string | null;
+    seeds: Record<string, number>;
+    graph: Graph;
+    part: { index: number; count: number };
+  },
+  queued: (run: string) => void,
+): Promise<GenRun> {
+  const { seeds, part } = start;
+  let run = start.run;
+  let done = false;
+  // The graph the server accepted names the nodes of its progress events; the request's graph stands in before.
+  let queuedGraph = start.graph;
+  const files: Array<{ name: string; mime: string; path: string }> = [];
+  try {
+    for await (const event of events) {
+      if (event.kind === "queued") {
+        run = event.run;
+        queuedGraph = event.graph;
+        context.progress({ label: null, step: null, part });
+        queued(event.run);
+      } else if (event.kind === "progress") {
+        context.progress({
+          label: nodeLabel(queuedGraph, event.node),
+          step:
+            event.value !== null && event.max !== null
+              ? { value: event.value, max: event.max }
+              : null,
+          part,
+        });
+      } else if (event.kind === "output") files.push(event);
+      else if (event.kind === "done") done = true;
+    }
+    if (!done) throw new Error("The run ended without finishing.");
+  } catch (error) {
+    const code =
+      error instanceof RequestRejected ? NOT_QUEUED : context.signal.aborted ? STOPPED : RUN_FAILED;
+    return { run, seeds, outputs: [], error: { code, message: messageOf(error) } };
+  }
+  // The files are imported after `done`, so a run that fails halfway leaves no asset behind. A failure of the import
+  // itself (a full disk) is the run's failure, whatever the signal says; the files it did import stay listed. Asset
+  // IDs are the hashes of the bytes, so a run whose outputs were imported before a restart, but not yet saved in the
+  // checkpoint, imports the same files again into the same assets.
+  const made: AssetId[] = [];
+  try {
+    for (const file of files) {
+      made.push(context.importAsset({ path: file.path }, { mime: file.mime, name: file.name }));
+    }
+    return { run, seeds, outputs: made };
+  } catch (error) {
+    return { run, seeds, outputs: made, error: { code: RUN_FAILED, message: messageOf(error) } };
+  }
 }
 
 /**
