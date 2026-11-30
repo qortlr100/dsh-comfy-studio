@@ -754,12 +754,15 @@ DreamVerse 화면 패키지 중 셋은 0.2.2-rc.5에 없는 이름을 써서 그
 | 사전 문자열 바꾸기         | DreamVerse는 로케일 사전을 직접 고쳐 문구를 바꾼다                                                                  | 소스 확인(DreamVerse)                 |
 | 명령 목록 가리기           | DreamVerse는 `commandUi.directory.fetchCommands`를 바꾼다                                                           | 소스 확인(DreamVerse)                 |
 
-**우리가 쓰는 장치는 둘이다**(3-0. 사용자가 "최소"를 골랐다, 2026-11-28). 둘 다 `packages/ui-shell/src/client/chrome.ts`와 `chrome.module.css`에 있고, 파일 머리의 주석에 무엇에 기대는지와 버전을 올릴 때 다시 볼 것이 적혀 있다. 조합 시험(`tests/integration/shell.test.ts`)이 둘 다 본다: 장치를 빼면 시험이 실패하는 것을 확인했다(**띄워 확인**, 2026-11-28).
+**우리가 쓰는 장치는 셋이다.** 앞의 둘은 3-0에서 더했다(사용자가 "최소"를 골랐다, 2026-11-28). 셋째인 브라우저 탭 제목과 파비콘은 사용자가 바꾸기로 정해서 더했다(2026-11-30). 셋 다 `packages/ui-shell/src/client/chrome.ts`와 `chrome.module.css`에 있고, 파일 머리의 주석에 무엇에 기대는지와 버전을 올릴 때 다시 볼 것이 적혀 있다. 조합 시험이 장치마다 본다: 앞의 둘은 `tests/integration/shell.test.ts`, 셋째는 `tests/integration/browser-tab.test.ts`다. 장치를 빼면 시험이 실패하는 것을 확인했다(**띄워 확인**, 앞의 둘은 2026-11-28, 셋째는 2026-11-30).
 
 | 장치 | 하는 일 | 기대는 것 |
 | --- | --- | --- |
 | 서비스 함수 덮어쓰기 | `ctx.workspaces.initializeDefault`를 `undefined`를 돌려주는 함수로 가린다. 작업공간도 세션도 없는 첫 실행에서 dsh가 기본 작업공간(`<문서 폴더>/deepseek-harness/default-workspace`)을 만들지 않는다. 플러그인이 내려가면 가린 것을 지운다 | `initializeDefault`가 작업공간 서비스의 프로토타입 메서드이고, dsh의 첫 실행이 부르는 것이 이것 하나이고, `undefined`를 "열 것이 없다"로 다룬다(**소스 확인**: 업스트림 `packages/client/ui-workspace/src/client/navigation.ts`의 `restoreSelection`). Cordis의 서비스 프록시에는 get·set·apply 트랩만 있어 `defineProperty`가 실제 서비스에 닿는다(**소스 확인**) |
 | CSS 클래스 접미사 | `[data-slot="sidebar"] button[class*="_brand "]`, `[class$="_brand"]`의 포인터 입력을 끈다. 브랜드를 눌러도 새 세션이 열리지 않는다 | 브랜드가 `<해시>_brand` 클래스의 `<button>`이고 누르면 `startSession()`을 부른다. 접힌 사이드바에는 그 버튼이 없다(**소스 확인**: 업스트림 `packages/client/ui-sidebar/src/client/SidebarRoot.tsx`). 키보드(Tab, Enter)로는 여전히 눌린다 |
+| `<head>`의 제목과 아이콘 고쳐 쓰기 | 브라우저 탭 제목을 홈과 dsh의 페이지(Plugins 등)에서 `ComfyStudio`, 프로젝트가 열려 있으면 `<프로젝트 이름> — ComfyStudio`로 둔다(셸의 저장소와 `ctx.layout.panelInfo`에서 셈한다, `tab-title.ts`). `<head>`를 지켜보는 `MutationObserver`가 누가 제목을 바꾸면 우리 것으로 다시 쓴다(우리가 쓴 것은 이미 우리 것이라 다시 쓰지 않으므로 돌고 돌지 않는다). 아이콘은 우리 마크의 SVG data URL(`mark.ts`, 색을 박아 넣었다: 사각형 `#0f1115`, 글자 `#f9fafb`)을 가진 `<link rel="icon">` 하나만 둔다. dsh의 아이콘 링크는 자리를 기억해 두고 빼며, 나중에 나타나는 아이콘 링크도 빼고, 우리 링크가 지워지거나 `href`가 바뀌면 되돌린다. 플러그인이 내려가면 dsh가 마지막에 쓴 제목과 dsh의 아이콘 링크가 제자리로 돌아온다 | 제목을 쓰는 것이 ui-layout의 `DocumentTitle` 하나다. 주 세션의 제목이 바뀌거나 가운데의 패널이 바뀔 때만 React 효과에서 `document.title`을 쓴다: 패널이 없으면 `<주 세션 제목> — DeepSeek Harness`, 있거나 세션에 제목이 없으면 `DeepSeek Harness`(빌드에 박힌 문자열이다). 읽지 않은 수나 활동 표시는 넣지 않는다(**소스 확인**: `@deepseek-ai/dsh-client-ui-layout`의 `lib/client.js`, 업스트림 `packages/client/ui-layout/src/client/DocumentTitle.tsx`). 아이콘은 dsh 웹이 내보내는 `index.html`(`@deepseek-ai/dsh-web-frontend`의 `dist/index.html`)의 `<link rel="icon">` 둘(`favicon.svg`는 라이트, `favicon-dark.svg`는 다크 `prefers-color-scheme`)이고, 실행 중에 아이콘 링크를 건드리는 dsh 코드는 없다(**소스 확인**: 클라이언트 패키지와 웹 번들에서 `rel="icon"`, `favicon`, `document.title`을 찾았다). **띄워 확인**(2026-11-30, 조합 시험): dsh가 제목이 생긴 채팅에서 `<채팅 제목> — DeepSeek Harness`를, Plugins에서 `DeepSeek Harness`를 실제로 쓰고 탭은 우리 것으로 남는다. 다크에서도 아이콘은 우리 것 하나다. 셸 번들을 띄운 채 이 장치만 빼고 다시 빌드하면(새로고침 없이 플러그인이 다시 실린다) 제목이 `DeepSeek Harness`로, 아이콘이 dsh의 두 링크로 돌아오고 콘솔 오류가 없다(이 확인은 시험으로 남기지 않았다) |
+
+셋째 장치에서 dsh의 것으로 남긴 것: 홈 화면에 추가할 때 쓰는 `apple-touch-icon`(PNG), 웹 매니페스트(이름 `DeepSeek Harness`, 아이콘 PNG), `apple-mobile-web-app-title`(`DSH`). 바꾸려면 PNG 파일이나 매니페스트를 갈아 끼워야 한다. 설정은 페이지가 아니라 창(`role="dialog"`)이라 dsh도 제목을 바꾸지 않고, 우리 탭 제목도 그 아래 페이지의 것이 남는다. 설정 창이 열렸는지를 알리는 공개된 값은 없다(**소스 확인**: `@deepseek-ai/dsh-client-ui-settings`의 계약은 열기·닫기 함수만 준다).
 
 DreamVerse가 CSS로 숨기거나 막는 기본 요소(`packages/dv/ui-shell/src/client/chrome.tsx`, **소스 확인(DreamVerse)**). 우리는 이 가운데 브랜드 누르기만 막는다. 아래는 추린 것이고, 선택자가 0.2.2-rc.5에서 맞는지는 첫 줄과 셋째 줄만 확인했다. 첫 줄(새 세션 버튼)은 0.2.2-rc.5에서는 슬롯 `sidebar.session.action`으로 바꿀 수 있어 장치가 필요 없다.
 
@@ -927,7 +930,7 @@ const session = await openPage(dsh.url, { modelConfigured: true });
 1. 업스트림 `docs/upgrade-guide/v<버전>/`을 읽는다. 플러그인 작성자에게 깨지는 변경이 있는 버전에만 있다(0.2.2-rc.5의 안내는 그 태그에 없다). 지금 버전과 올릴 버전 사이의 것을 전부 본다.
 2. `@deepseek-ai/dsh`와 `@deepseek-ai/dsh-*`를 전부 같은 버전으로 올리고, `@deepseek-ai/cordis`·`@deepseek-ai/schemastery`는 그 버전이 끌고 오는 것으로 맞춘다. 번들의 `engines.dsh` 범위를 고친다.
 3. 타입 검사와 단위 테스트를 돌린다.
-4. "dsh 내부에 기대는 장치"의 항목을 하나씩 다시 확인한다. 클래스 접미사 선택자가 여전히 맞는지가 첫째다.
+4. "dsh 내부에 기대는 장치"의 항목을 하나씩 다시 확인한다. 클래스 접미사 선택자가 여전히 맞는지가 첫째다. 탭 제목과 아이콘 장치는 `document.title`을 쓰는 곳이 여전히 ui-layout의 `DocumentTitle` 하나인지, 실행 중에 아이콘 링크를 건드리는 코드가 새로 생기지 않았는지, `index.html`의 아이콘이 여전히 `link[rel~="icon"]`인지를 본다(`chrome.ts` 머리 주석의 "Re-check").
 5. "에이전트 프리셋"을 다시 확인한다. 기본 제공 프리셋의 구성과 레지스트리의 설정이 바뀌었는지 본다.
 6. 띄워서 셸과 채팅을 확인한다.
 7. 이 문서의 버전 표기와 확인 날짜를 고친다.
@@ -961,7 +964,7 @@ const session = await openPage(dsh.url, { modelConfigured: true });
 - **채팅에서 남은 것.** 메시지·추론·도구 호출·중지·탭을 닫아도 도는 턴은 1-3에서 확인했다("실제 모델로 확인한 것"). 남은 것: 채팅 안의 카드 슬롯에 우리 React 컴포넌트를 그리는 것(3-4), 승인을 묻는 도구, 첨부와 이미지 입력, 긴 대화의 압축, 재생성·편집·분기, DeepSeek 프로바이더에서의 동작(추론 표시, 웹 검색), 설정 화면의 폼으로 프로바이더를 추가하는 것.
 - **홈에서 우측 패널을 다시 펼치는 길.** 홈으로 가면 패널을 접을 뿐이고 패널은 dsh의 것이다. dsh의 펼침 버튼이 홈에서도 남아 있으면 사용자가 눌러 직전 세션의 채팅을 볼 수 있다(리뷰가 소스로 짚었다. 띄워 보지 않았다, **미확인**). 막으려면 dsh 내부에 기대는 장치가 하나 더 든다. 사용자가 고른 "최소"의 밖이라 하지 않았다.
 - **3-6의 화면에서 보지 못한 것.** 응답 대기의 점(승인·질문이 실제로 떠 있을 때), 제안 수 배지와 캐릭터의 대기 중인 제안 표시를 브라우저에서, 스토리지의 실패 경로(연결 확인 실패, 실패한 복제), 문서 본문 읽기의 실패와 다시 시도, 실제 한국어 글꼴에서의 폭과 어두운 테마, 실제 모델이 프리셋 도구를 부를 때의 카드.
-- **셸(3-0)에서 보지 못한 것.** 브라우저 탭 둘이 같은 프로젝트를 볼 때(대화가 있는 세션이 여럿일 때의 목록과 전환은 1-3에서 확인했다), 플러그인이 내려갈 때 두 장치가 되돌아가는지, 브랜드에 키보드로 닿아 Enter를 누르는 경우(CSS로는 막지 못한다), 접힌 사이드바의 모양.
+- **셸(3-0)에서 보지 못한 것.** 브라우저 탭 둘이 같은 프로젝트를 볼 때(대화가 있는 세션이 여럿일 때의 목록과 전환은 1-3에서 확인했다), 플러그인이 내려갈 때 앞의 두 장치가 되돌아가는지(셋째 장치는 띄워 봤다, 2026-11-30. "dsh 내부에 기대는 장치"), 브랜드에 키보드로 닿아 Enter를 누르는 경우(CSS로는 막지 못한다), 접힌 사이드바의 모양.
 - **슬롯 등록의 `store` 칸.** `inject`(값, 콜백)와 `hooks`, TSX와 JSX 자동 런타임, dsh 타입으로 하는 타입 검사, 공유 모듈 열한 개만 external로 둔 빌드, Astryx가 전혀 없는 브라우저 번들은 1-1에서 확인했다(2026-11-26).
 - 서드파티 패키지가 같이 실린 브라우저 번들, 공유 모듈의 하위 경로(`zod/v4` 등), 플러그인이 내려갈 때 로더가 우리 `<style>`을 지우는 것, 호스트 절반을 고쳤을 때 다시 실리는지.
 - **에이전트 프리셋에서 남은 것**(1-4): 실제 모델로 우리 프리셋을 쓰는 것(가짜 LLM으로만 봤다), 빈 채팅을 되돌리는 구독을 브랜드의 Enter 말고 다른 진입점(`session.new` 단축키, 설정의 "Set as new task default", Automation tasks의 "New")에서 띄워 보는 것(같은 경로라는 것은 소스로 봤다), 되돌리는 요청과 사용자의 첫 글이 겹칠 때(단위 시험으로만 봤다. 그때 dsh가 빈 세션을 하나 더 만든다), dsh의 Automation tasks 화면에서 만든 예약의 새 세션이 도는 프리셋, 사용자가 Agent Teams를 켠 세션에서 `team_task_*` 도구가 우리 에이전트에게 가는지, 끈 프리셋을 가리키는 `selectedDefault`가 남았을 때 새 세션이 실패하는지, 읽기 전용 샌드박스에서 `bash`의 쓰기가 막히는지.
