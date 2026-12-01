@@ -94,6 +94,11 @@ export interface ShellHost {
   /** Collapse the right panel when it is expanded. Never throws. */
   collapseRightPanel(): void;
   /**
+   * Whether the viewport is narrower than dsh's mobile breakpoint (768 px), where the left sidebar
+   * is an overlay drawer and the right panel expands fullscreen.
+   */
+  isNarrowViewport(): boolean;
+  /**
    * Whether this is the browser's first visit, by the shell's own marker (never dsh's saved
    * state). It marks the browser as visited, so call it once per page load. Never throws.
    */
@@ -262,5 +267,9 @@ export function hostOf(ctx: Context): ShellHost {
         console.warn("cs-shell: right panel collapse failed", error);
       }
     },
+    isNarrowViewport: () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(width < 768px)").matches,
   };
 }

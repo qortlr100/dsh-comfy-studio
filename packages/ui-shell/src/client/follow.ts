@@ -123,24 +123,74 @@ function followOpenProject(host: ShellHost, store: ShellStore): () => void {
 function followChatTab(host: ShellHost, store: ShellStore): () => void {
   /** Sessions whose tab was opened in this page load. */
   const opened = new Set<string>();
+  /** Restored sessions collapsed once on initial startup in a narrow viewport. */
+  const collapsedStartup = new Set<string>();
   /** The chat request the last opened tab answered. */
   let served = store.getSnapshot().chatRequest;
+  /** The collapse request the last collapse answered. */
+  let servedCollapse: number | null = store.getSnapshot().chatCollapseRequest;
+  let disposed = false;
   /** What the retries gave up on; a new request or another session starts over. */
   let gaveUp: { session: string; request: number } | undefined;
   let retry:
     | { session: string; attempts: number; timer: ReturnType<typeof setInterval>; failure: unknown }
     | undefined;
 
+  const isSeatedProjectSession = (mounted: string | undefined): mounted is string => {
+    if (mounted === undefined) return false;
+    const { projects, projectId, sessionId } = store.getSnapshot();
+    if (mounted !== sessionId || projectId === null) return false;
+    const owner = projectOfSession(projects, host.workspaces.getSnapshot().items, mounted);
+    return owner === projectId;
+  };
+
   /** The mounted session when the tab should open for it now. */
   const due = (): string | undefined => {
     const mounted = host.mounted.getSnapshot();
-    if (mounted === undefined) return undefined;
-    const { projects, projectId, sessionId, chatRequest } = store.getSnapshot();
-    if (opened.has(mounted) && chatRequest === served) return undefined;
+    if (!isSeatedProjectSession(mounted)) return undefined;
+    const { chatRequest } = store.getSnapshot();
+    const requested = chatRequest !== served;
+    if (!requested && (opened.has(mounted) || host.isNarrowViewport())) return undefined;
     if (gaveUp?.session === mounted && gaveUp.request === chatRequest) return undefined;
-    if (mounted !== sessionId || projectId === null) return undefined;
-    const owner = projectOfSession(projects, host.workspaces.getSnapshot().items, mounted);
-    return owner === projectId ? mounted : undefined;
+    return mounted;
+  };
+
+  /**
+   * Keep the fullscreen right panel collapsed when a narrow-viewport project open or startup
+   * restoration asks for it, checking again after dsh's passive mount effect restores saved state.
+   */
+  const collapseIfDue = (): void => {
+    const mounted = host.mounted.getSnapshot();
+    const { chatCollapseRequest, chatRequest, navigations } = store.getSnapshot();
+    const explicit = chatCollapseRequest !== null && chatCollapseRequest !== servedCollapse;
+    const restoredStartup =
+      host.isNarrowViewport() &&
+      navigations === 0 &&
+      chatRequest === served &&
+      mounted !== undefined &&
+      !opened.has(mounted) &&
+      !collapsedStartup.has(mounted);
+    if (!explicit && !restoredStartup) return;
+    if (!isSeatedProjectSession(mounted)) return;
+    const token = explicit ? chatCollapseRequest : servedCollapse;
+    const target = mounted;
+    const seenOpen = chatRequest;
+    if (explicit) servedCollapse = chatCollapseRequest;
+    else collapsedStartup.add(mounted);
+    host.collapseRightPanel();
+    queueMicrotask(() => {
+      const current = store.getSnapshot();
+      if (
+        disposed ||
+        host.mounted.getSnapshot() !== target ||
+        current.chatCollapseRequest !== token ||
+        current.chatRequest !== seenOpen ||
+        (!explicit && current.navigations !== 0)
+      ) {
+        return;
+      }
+      host.collapseRightPanel();
+    });
   };
 
   /** @returns the failure, or undefined when the tab opened. */
@@ -183,6 +233,7 @@ function followChatTab(host: ShellHost, store: ShellStore): () => void {
   };
 
   const check = (): void => {
+    collapseIfDue();
     const session = due();
     if (session === undefined || (retry !== undefined && retry.session !== session)) stopRetry();
     if (session === undefined || retry !== undefined) return;
@@ -193,8 +244,12 @@ function followChatTab(host: ShellHost, store: ShellStore): () => void {
 
   const onMounted = (): void => {
     if (host.mounted.getSnapshot() !== gaveUp?.session) gaveUp = undefined;
-    if (retry !== undefined && host.mounted.getSnapshot() === retry.session) step();
-    else check();
+    if (retry !== undefined && host.mounted.getSnapshot() === retry.session) {
+      collapseIfDue();
+      step();
+    } else {
+      check();
+    }
   };
 
   const stops = [
@@ -204,6 +259,7 @@ function followChatTab(host: ShellHost, store: ShellStore): () => void {
   ];
   check();
   return () => {
+    disposed = true;
     stopRetry();
     for (const stop of stops) stop();
   };

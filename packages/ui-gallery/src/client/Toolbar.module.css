@@ -1,4 +1,5 @@
 .bar {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -9,6 +10,7 @@
 
 .segments {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
 }
@@ -35,4 +37,21 @@
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
+}
+
+@container (max-width: 420px) {
+  .search {
+    width: 100%;
+    flex: 1 1 140px;
+  }
+
+  .spacer {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .search input {
+    font-size: 16px;
+  }
 }

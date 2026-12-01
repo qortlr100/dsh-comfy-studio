@@ -5,6 +5,7 @@
 // on a folder row, `data-cs-gallery-folder-new`, `data-cs-gallery-folder-menu`.
 
 import {
+  IconCloseOutlineRegular,
   IconEllipsisOutlineRegular,
   IconPlusOutlineRegular,
   Menu,
@@ -156,7 +157,14 @@ function FixedRow({ id, label, count, selected, onSelect }: FixedRowProps) {
  * @param props - the folders, the counted items, the selection and the folder actions.
  * @returns the column.
  */
-export function FolderPane({ folders, items, selected, onSelect, actions }: FolderPaneProps) {
+export function FolderPane({
+  folders,
+  items,
+  selected,
+  onSelect,
+  actions,
+  onClose,
+}: FolderPaneProps) {
   const [dialog, setDialog] = useState<NameDialog | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
@@ -213,6 +221,18 @@ export function FolderPane({ folders, items, selected, onSelect, actions }: Fold
 
   return (
     <div className={styles.root} data-cs-gallery-folders="">
+      {onClose !== undefined && (
+        <div className={styles.header} data-cs-gallery-folders-header="">
+          <span className={styles.headerTitle}>{strings.folders.label}</span>
+          <IconButton
+            icon={<IconCloseOutlineRegular size={16} />}
+            label={strings.folders.closePane}
+            size="sm"
+            data-cs-gallery-folders-close=""
+            onClick={onClose}
+          />
+        </div>
+      )}
       <div className={styles.scroll}>
         <div className={styles.fixed}>
           <FixedRow

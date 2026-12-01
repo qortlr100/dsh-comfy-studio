@@ -168,6 +168,7 @@ export function createShellActions(
   let failures = 0;
   // Grows with every shell navigation; an async navigation stops when another one started.
   let navigation = 0;
+  let collapseRequest = 0;
   let creating = false;
   let disposed = false;
 
@@ -215,7 +216,11 @@ export function createShellActions(
     const { navigations, restoredSession } = store.getSnapshot();
     // Only the first navigation after the startup restore sees the session it opened.
     restored = restoredSession;
-    store.set({ navigations: navigations + 1, restoredSession: undefined });
+    store.set({
+      navigations: navigations + 1,
+      restoredSession: undefined,
+      chatCollapseRequest: null,
+    });
     const mine = navigation;
     return () => !disposed && navigation === mine;
   };
@@ -229,18 +234,26 @@ export function createShellActions(
 
   /** Ask for the chat tab of the main session; follow.ts opens it, retrying while the seat binds. */
   const requestChat = (): void => {
-    store.set({ chatRequest: store.getSnapshot().chatRequest + 1 });
+    store.set({ chatRequest: store.getSnapshot().chatRequest + 1, chatCollapseRequest: null });
+  };
+
+  /** Ask follow.ts to keep the fullscreen right panel collapsed once the session seats. */
+  const requestCollapse = (): void => {
+    collapseRequest += 1;
+    store.set({ chatCollapseRequest: collapseRequest });
   };
 
   /**
-   * Ask for the chat once the session the navigation opened has its seat on screen. Asking
-   * earlier would open the tab of the session being left.
+   * Settle the chat panel once the session the navigation opened has its seat on screen. Acting
+   * earlier would touch the session being left.
    * @param current - whether the navigation is still the latest.
    * @param arrived - whether the mounted session is the one the navigation opened.
+   * @param openChat - true to open the chat tab, false to keep the panel collapsed.
    */
-  const chatWhenSeated = async (
+  const settleChatWhenSeated = async (
     current: () => boolean,
     arrived: (mounted: string) => boolean,
+    openChat: boolean,
   ): Promise<void> => {
     const seated = await waitFor(
       [host.mounted, host.workspaces],
@@ -250,7 +263,9 @@ export function createShellActions(
       },
       SEAT_WAIT_MS,
     );
-    if (seated !== undefined && current()) requestChat();
+    if (seated === undefined || !current()) return;
+    if (openChat) requestChat();
+    else requestCollapse();
   };
 
   /** Whether dsh lists the session in the project's workspace (read fresh: dsh may just have made it). */
@@ -270,6 +285,7 @@ export function createShellActions(
     projectId: string,
     current: () => boolean,
     sessionId?: string,
+    forceChat = false,
   ): Promise<void> => {
     await whenListsReady(host);
     if (!current()) return;
@@ -284,10 +300,13 @@ export function createShellActions(
     // The blank chat dsh's startup restore opened was never the user's: it does not outrank the
     // project's latest written chat.
     const pick = pickSession(rows, main === restored ? undefined : main, sessionId);
+    // On mobile (< 768 px) the right panel covers 100vw, so opening a project lands on the
+    // project frame unless a specific chat session was picked or the user asked for chat.
+    const openChat = forceChat || sessionId !== undefined || !host.isNarrowViewport();
     if (pick === undefined) {
       // dsh reuses the workspace's blank session or creates one, and makes it the main session.
       await host.openWorkspace(projectId);
-      await chatWhenSeated(current, (mounted) => inProject(projectId, mounted));
+      await settleChatWhenSeated(current, (mounted) => inProject(projectId, mounted), openChat);
       return;
     }
     if (pick.id !== main) {
@@ -295,13 +314,17 @@ export function createShellActions(
       host.beginNavigation();
       host.openSession(pick.id);
     }
-    await chatWhenSeated(current, (mounted) => mounted === pick.id);
+    await settleChatWhenSeated(current, (mounted) => mounted === pick.id, openChat);
   };
 
-  const showProject = async (projectId: string, sessionId?: string): Promise<void> => {
+  const showProject = async (
+    projectId: string,
+    sessionId?: string,
+    forceChat = false,
+  ): Promise<void> => {
     const current = beginProject(projectId);
     try {
-      await enterProject(projectId, current, sessionId);
+      await enterProject(projectId, current, sessionId, forceChat);
     } catch (error) {
       // The main session did not move. The center returns to the project that session belongs
       // to, so it never shows one project beside the chat of another.
@@ -344,7 +367,7 @@ export function createShellActions(
         if (!host.knowsSession(sessionId)) throw new Error(strings.unknownSession);
         host.beginNavigation();
         host.openSession(sessionId);
-        await chatWhenSeated(current, (mounted) => mounted === sessionId);
+        await settleChatWhenSeated(current, (mounted) => mounted === sessionId, true);
       });
     },
     newChat(projectId) {
@@ -354,7 +377,7 @@ export function createShellActions(
           await projectWorkspace(host, projectId);
           if (!current()) return;
           await host.openWorkspace(projectId);
-          await chatWhenSeated(current, (mounted) => inProject(projectId, mounted));
+          await settleChatWhenSeated(current, (mounted) => inProject(projectId, mounted), true);
         } catch (error) {
           if (current()) store.set({ projectId: mainProject() });
           throw error;
@@ -397,13 +420,14 @@ export function createShellActions(
       });
     },
     showChat() {
+      store.set({ chatCollapseRequest: null });
       try {
         host.openChatTab();
       } catch {
         // No seat is on screen: dsh has no main session (the last one was archived, say), or
         // the seat is binding. Entering the open project again brings a session and its chat.
         const open = store.getSnapshot().projectId;
-        if (open !== null) run(() => showProject(open));
+        if (open !== null) run(() => showProject(open, undefined, true));
       }
     },
     noteMainSession(sessionId) {

@@ -77,7 +77,7 @@ function openOn(sessionId: string) {
   return createShellStore({ projects: [project("A"), project("B")], sessionId, projectId: "A" });
 }
 
-function fakeHost(ready = true, firstVisit = false) {
+function fakeHost(ready = true, firstVisit = false, narrow = false) {
   const workspaces = source<HostWorkspaceList>({
     phase: ready ? "ready" : "pending",
     items: ROWS,
@@ -105,6 +105,7 @@ function fakeHost(ready = true, firstVisit = false) {
     collapseRightPanel: () => {
       collapse();
     },
+    isNarrowViewport: () => narrow,
     claimFirstVisit: () => {
       claimed();
       return firstVisit;
@@ -445,6 +446,100 @@ describe("chat tab", () => {
     stop();
     await vi.advanceTimersByTimeAsync(CHAT_TAB_RETRY_MS * 5);
     expect(chatTab).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not open on first mount in a narrow viewport, only on explicit chatRequest", async () => {
+    vi.useFakeTimers();
+    const { host, mounted, chatTab } = fakeHost(true, false, true);
+    chatTab.mockImplementationOnce(() => {
+      throw new Error("no seat");
+    });
+    const store = openOn("s1");
+    const stop = followShellWith(host, store, noRead);
+    mounted.set("s1");
+    expect(chatTab).not.toHaveBeenCalled();
+
+    store.set({ chatRequest: 1 });
+    expect(chatTab).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(CHAT_TAB_RETRY_MS);
+    expect(chatTab).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("collapses a restored expanded session on narrow startup immediately and on microtask", async () => {
+    const { host, mounted, collapse, chatTab } = fakeHost(true, false, true);
+    const store = openOn("s1");
+    const stop = followShellWith(host, store, noRead);
+    mounted.set("s1");
+    expect(chatTab).not.toHaveBeenCalled();
+    expect(collapse).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(collapse).toHaveBeenCalledTimes(2);
+
+    // Remounting the same session without navigation does not collapse again.
+    mounted.set(undefined);
+    mounted.set("s1");
+    await Promise.resolve();
+    expect(collapse).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("cancels narrow startup microtask collapse when an explicit chatRequest or navigation arrives", async () => {
+    const { host, mounted, collapse } = fakeHost(true, false, true);
+    const store = openOn("s1");
+    const stop = followShellWith(host, store, noRead);
+    mounted.set("s1");
+    expect(collapse).toHaveBeenCalledTimes(1);
+    store.set({ chatRequest: 1 });
+    await Promise.resolve();
+    expect(collapse).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("does not run startup collapse when a navigation already began before mount", async () => {
+    const { host, mounted, collapse } = fakeHost(true, false, true);
+    const store = createShellStore({
+      projects: [project("A")],
+      projectId: "A",
+      sessionId: "s1",
+      navigations: 1,
+    });
+    const stop = followShellWith(host, store, noRead);
+    mounted.set("s1");
+    await Promise.resolve();
+    expect(collapse).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("collapses an expanded session immediately and on microtask when requested, unless cleared", async () => {
+    const { host, mounted, collapse } = fakeHost(true, false, true);
+    const store = createShellStore({
+      projects: [project("A")],
+      projectId: "A",
+      sessionId: "s1",
+      navigations: 1,
+    });
+    const stop = followShellWith(host, store, noRead);
+    mounted.set("s1");
+    store.set({ chatCollapseRequest: 1 });
+    expect(collapse).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(collapse).toHaveBeenCalledTimes(2);
+
+    // Clearing the collapse request before the microtask drains cancels the delayed collapse.
+    store.set({ chatCollapseRequest: 2 });
+    expect(collapse).toHaveBeenCalledTimes(3);
+    store.set({ chatCollapseRequest: null });
+    await Promise.resolve();
+    expect(collapse).toHaveBeenCalledTimes(3);
+
+    // An explicit chat open before the microtask drains also cancels the delayed collapse.
+    store.set({ chatCollapseRequest: 3 });
+    expect(collapse).toHaveBeenCalledTimes(4);
+    store.set({ chatRequest: 1, chatCollapseRequest: null });
+    await Promise.resolve();
+    expect(collapse).toHaveBeenCalledTimes(4);
+    stop();
   });
 });
 

@@ -41,7 +41,8 @@ dsh의 전역 규칙이 우리 요소에도 걸린다: 모서리의 superellipse
 ## 스타일 규칙
 
 - CSS Modules(`<모듈>.module.css`)만 쓴다. 우리 클래스에만 건다. 맨 요소 선택자, 전역 리셋, `!important`를 넣지 않는다(dsh 내부에 기대는 장치는 예외이고 셸의 `chrome.module.css` 한 곳에만 있다).
-- `:hover`는 `@media (hover: hover)` 안에 둔다. 선택·펼침·눌림·키보드 포커스의 모양은 그 밖에 둔다.
+- `:hover`는 `@media (hover: hover)` 안에 둔다. 선택·펼침·눌림·키보드 포커스의 모양은 그 밖에 두고, hover로만 보이던 행 동작 버튼은 `@media (hover: none), (pointer: coarse)`에서 늘 보인다.
+- `@media (pointer: coarse)`에서는 글자 입력(`input`, `textarea`)을 `16px` 이상으로 두어 iOS Safari 자동 확대를 막고, 좁은 화면(`@media (max-width: 767px)`)과 터치 대상 크기를 맞춘다.
 - 입력을 감싼 요소는 `:focus-within`에서 테두리를 `state-business-primary`로 바꾼다(dsh `Input`과 같다).
 - 인라인 스타일은 그 부품의 지역 커스텀 속성 값을 넘길 때만 쓴다(`style={{ "--cs-slider-fill": "40%" }}`). 지역 커스텀 속성의 이름은 `--cs-<부품>-<이름>`이다.
 - 움직임은 `@media (prefers-reduced-motion: reduce)`에서 멈춘다.
@@ -105,17 +106,17 @@ import { strings } from "./strings.ts";
 
 견본의 조합 시험이 보는 동작이다(**띄워 확인**, 2026-11-29). 모양(hover, 말줄임, 고정된 머리 줄)은 견본을 띄워 눈으로 본다.
 
-- **`Field`**: `htmlFor`를 주면 이름표가 `<label htmlFor>`이고, 없으면 `<label>`이 조작부를 감싼다. `error`가 있으면 `hint` 자리에 `role="alert"`로 나온다. `layout="row"`의 이름표 폭은 `--cs-field-label-width`(기본 120px)다.
-- **`TextArea`**: `rows` 기본 3. `autoGrow`는 값이 바뀔 때마다 높이를 재고 `maxRows`(기본 12)를 넘으면 안에서 스크롤한다. `mono`는 고정폭 12/18이다.
-- **`NumberField`**: 치는 동안은 초안이고 Enter나 blur에서 확정한다(범위에 맞추고 `integer`면 반올림). 값이 바뀔 때만 `onChange`가 온다. 읽을 수 없는 초안(`-`)은 버리고 앞의 값으로 돌아간다. 비우면 `allowEmpty`일 때만 `null`이다. Escape는 초안을 버린다. ↑↓와 스테퍼 버튼은 `step`만큼, Shift를 누르면 10배 움직이고 바로 `onChange`가 온다(0.1 + 0.2는 0.3이다). 폭은 120px다.
+- **`Field`**: `htmlFor`를 주면 이름표가 `<label htmlFor>`이고, 없으면 `<label>`이 조작부를 감싼다. `error`가 있으면 `hint` 자리에 `role="alert"`로 나온다. `layout="row"`의 이름표 폭은 `--cs-field-label-width`(기본 120px)이고, `< 768px`(`max-width: 767px`)에서는 세로로 쌓인다. `@media (pointer: coarse)`에서는 안의 텍스트 입력(`checkbox`·`radio`·`range` 밖)과 `textarea`를 `16px`로 둔다.
+- **`TextArea`**: `rows` 기본 3. `autoGrow`는 값이 바뀔 때마다 높이를 재고 `maxRows`(기본 12)를 넘으면 안에서 스크롤한다. `mono`는 고정폭 12/18이다. `@media (pointer: coarse)`에서는 `16px / 24px`다.
+- **`NumberField`**: 치는 동안은 초안이고 Enter나 blur에서 확정한다(범위에 맞추고 `integer`면 반올림). 값이 바뀔 때만 `onChange`가 온다. 읽을 수 없는 초안(`-`)은 버리고 앞의 값으로 돌아간다. 비우면 `allowEmpty`일 때만 `null`이다. Escape는 초안을 버린다. ↑↓와 스테퍼 버튼은 `step`만큼, Shift를 누르면 10배 움직이고 바로 `onChange`가 온다(0.1 + 0.2는 0.3이다). 폭은 120px(`max-width: 100%`)이고 `@media (pointer: coarse)`에서는 입력 글자를 `16px`로 둔다.
 - **`Slider`**: 네이티브 `range`라 화살표·Home·End가 된다. 채운 구간은 `--cs-slider-fill`이다.
-- **`TagInput`**: Enter와 쉼표가 태그를 더한다(붙여 넣은 `a, b, c`는 a와 b를 더하고 c를 초안으로 남긴다). 빈 입력에서 Backspace가 마지막 태그를 뺀다. blur에서는 더하지 않는다. 대소문자만 다른 태그는 겹친 것으로 본다. `max`에 닿으면 입력이 읽기 전용이 된다(Backspace는 된다). `suggestions`는 dsh `Menu`로 뜨고, 이미 있는 것과 친 글자가 없는 것은 빠진다. 한글 조합 중의 Enter는 무시한다. 칩에 `data-cs-tag="<태그>"`, 지우는 버튼에 `data-cs-tag-remove`가 있다.
-- **`Select`**: 방아쇠 버튼에 `aria-haspopup="listbox"`와 `aria-expanded`가 있고 `data-*`는 그 버튼에 붙는다. 메뉴는 dsh `Menu`라 ↑↓·Enter·Escape·바깥 누르기가 그것의 동작이고, 닫히면 포커스가 방아쇠로 돌아온다. dsh `Modal` 안에서도 열린다. 검색이 붙으면(선택지가 8개를 넘거나 `searchable`) 입력이 맨 위에 고정되고 `label`과 `value`를 대소문자 없이 거른다. 입력에서 Enter는 첫 선택지를 고른다. 검색어는 열 때마다 비어 있다. 같은 `group`이 이어지면 머리 줄이 생긴다. 선택지의 `description`은 메뉴의 둘째 줄이다.
+- **`TagInput`**: `min-width: min(240px, 100%)`와 `max-width: 100%`로 좁은 칸에서도 넘치지 않는다. Enter와 쉼표가 태그를 더한다(붙여 넣은 `a, b, c`는 a와 b를 더하고 c를 초안으로 남긴다). 빈 입력에서 Backspace가 마지막 태그를 뺀다. blur에서는 더하지 않는다. 대소문자만 다른 태그는 겹친 것으로 본다. `max`에 닿으면 입력이 읽기 전용이 된다(Backspace는 된다). `suggestions`는 dsh `Menu`로 뜨고, 이미 있는 것과 친 글자가 없는 것은 빠진다. 한글 조합 중의 Enter는 무시한다. 칩에 `data-cs-tag="<태그>"`, 지우는 버튼에 `data-cs-tag-remove`가 있다. `@media (pointer: coarse)`에서는 입력 `16px`, 지우는 버튼을 `20×20`으로 키운다.
+- **`Select`**: 방아쇠 버튼에 `aria-haspopup="listbox"`와 `aria-expanded`가 있고 `data-*`는 그 버튼에 붙는다. 메뉴는 dsh `Menu`라 ↑↓·Enter·Escape·바깥 누르기가 그것의 동작이고(`max-height: min(360px, 60dvh)`), 닫히면 포커스가 방아쇠로 돌아온다. dsh `Modal` 안에서도 열린다. 검색이 붙으면(선택지가 8개를 넘거나 `searchable`) 입력이 맨 위에 고정되고(`@media (pointer: coarse)`에서는 `16px`) `label`과 `value`를 대소문자 없이 거른다. 입력에서 Enter는 첫 선택지를 고른다. 검색어는 열 때마다 비어 있다. 같은 `group`이 이어지면 머리 줄이 생긴다. 선택지의 `description`은 메뉴의 둘째 줄이다.
 - **`IconButton`**: `label`이 `aria-label`이자 툴팁이다. `pressed`를 주면 `aria-pressed`와 눌린 바탕이 된다.
 - **`ConfirmDialog`**: 위험한 확인(`danger`)은 취소 버튼에, 그 밖은 확인 버튼에 처음 포커스가 간다. Escape와 바깥 누르기는 `onCancel`이다. `busy`인 동안 확인 버튼이 막힌다.
 - **`Card`**: `interactive`면 `role="button"`·`tabIndex=0`이고 Enter와 Space가 누른다(카드 안의 조작부에서 친 키는 아니다). `selected`는 테두리 색만 바꾼다.
 - **`Table`**: 뿌리는 스크롤하는 `div`이고 그 안이 `<table>`이다(`table-layout: fixed`, 긴 칸은 말줄임). 머리 줄은 그 스크롤 안에서 고정되므로 머리 줄을 고정하려면 부르는 쪽이 뿌리의 높이를 정한다. 정렬되는 열의 `<th>`에 `aria-sort`가 있다. `onRowClick`을 주면 행이 눌리고 행에 포커스가 있을 때 Enter가 된다. 행에 `data-cs-table-row="<열쇠>"`, 머리 칸에 `data-cs-table-column="<id>"`가 있다. `sortRows`는 빈 값(`null`, `undefined`, `NaN`)을 어느 방향에서든 뒤에 두고, 같은 값은 받은 순서를 지킨다.
-- **`Tree`**: 탭 순서에는 행 하나만 있다(roving tabindex). ↑↓·Home·End는 비활성 행을 건너뛴다. →는 접힌 것을 펴고 펴진 것이면 첫 자식으로, ←는 펴진 것을 접고 아니면 부모로 간다. Enter와 Space가 고른다. 화살표(`data-cs-tree-toggle`)는 접고 펴기만 하고 고르지 않는다. 행을 누르면 고르기만 하고 펴지 않는다. `renderActions`의 내용은 hover나 포커스일 때 보인다. `expandedIds`를 주면 제어 모드다. 행에 `data-cs-tree-id="<id>"`가 있다.
+- **`Tree`**: 탭 순서에는 행 하나만 있다(roving tabindex). ↑↓·Home·End는 비활성 행을 건너뛴다. →는 접힌 것을 펴고 펴진 것이면 첫 자식으로, ←는 펴진 것을 접고 아니면 부모로 간다. Enter와 Space가 고른다. 화살표(`data-cs-tree-toggle`)는 접고 펴기만 하고 고르지 않는다. 행을 누르면 고르기만 하고 펴지 않는다. `renderActions`의 내용은 hover·포커스나 `@media (hover: none), (pointer: coarse)`일 때 보인다. `@media (pointer: coarse)`에서는 행 높이를 `34px`, 토글을 `24×24`로 키운다. `expandedIds`를 주면 제어 모드다. 행에 `data-cs-tree-id="<id>"`가 있다.
 - **`ProgressBar`**: `value`는 0~1로 맞추고 `aria-valuenow`는 백분율이다. `value`가 없으면 흐르는 막대이고 `aria-valuenow`가 없다.
 - **`MediaThumb`**: API를 모른다(주소는 쓰는 쪽이 준다). 이미지는 `loading="lazy"`로 읽고, 읽지 못하면 그 `src`를 기억해 종류의 아이콘으로 바꾼다(`src`가 바뀌면 다시 읽는다). dsh에 이미지·오디오 아이콘이 없어 `FileTypeIcon`과 재생·마이크 아이콘이 대신한다. `onClick`을 주면 버튼이 된다(`role="button"`, `aria-pressed`는 `selected`, Enter·Space는 타일 자신에 포커스가 있을 때만). `corner`에 넣은 것(체크박스 등)의 클릭과 키는 타일로 올라가지 않는다. 고른 표시는 안쪽 `outline`이라 자리를 밀지 않는다. 길이 배지는 영상·오디오에만 뜬다. 시험 손잡이는 `data-cs-media-placeholder="<종류>"`, `data-cs-media-duration`이다.
 - **`MediaPickerDialog`**: API를 모른다(고를 것의 목록은 쓰는 쪽이 준다). 열 때마다 새로 올라와 앞서 고른 것이 남지 않는다. 하나 고르기에서는 새로 고른 것이 앞의 것을 바꾸고, 여럿 고르기에서는 `max`에 닿으면 더 고르지 못한다. 확인을 눌러야 `onPick`이 불린다.

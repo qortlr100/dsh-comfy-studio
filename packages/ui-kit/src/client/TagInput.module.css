@@ -1,5 +1,5 @@
 .root {
-  min-width: 240px;
+  min-width: min(240px, 100%);
   max-width: 100%;
 }
 
@@ -94,4 +94,15 @@
 
 .input::placeholder {
   color: var(--dsw-alias-label-dimmed);
+}
+
+@media (pointer: coarse) {
+  .input {
+    font-size: 16px;
+  }
+
+  .remove {
+    width: 20px;
+    height: 20px;
+  }
 }

@@ -79,6 +79,7 @@ function GalleryBody({
 
   const [filter, setFilter] = useState<GalleryFilter>(DEFAULT_FILTER);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [foldersOpen, setFoldersOpen] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -240,6 +241,7 @@ function GalleryBody({
   const [only] = selectedItems;
   const detail = selectedItems.length === 1 ? only : undefined;
   const canCompare = selection.length >= COMPARE_MIN && selection.length <= COMPARE_MAX;
+  const showFolders = foldersOpen && detail === undefined;
 
   return root(
     <>
@@ -250,11 +252,23 @@ function GalleryBody({
         tags={tags}
         uploading={uploading}
         onUpload={openPicker}
+        foldersOpen={showFolders}
+        folderActive={filter.folder !== FOLDER_ALL}
+        onToggleFolders={() => {
+          if (!showFolders && detail !== undefined) setSelectedIds([]);
+          setFoldersOpen(!showFolders);
+        }}
       />
       {running.length > 0 && (
         <RunningStrip records={running} labels={labels} progress={progress} actions={actions} />
       )}
-      <div className={cx(styles.body, detail !== undefined && styles.withDetail)}>
+      <div
+        className={cx(
+          styles.body,
+          detail !== undefined && styles.withDetail,
+          showFolders && styles.withFolders,
+        )}
+      >
         <aside className={styles.folders}>
           <FolderPane
             folders={folders}
@@ -262,8 +276,12 @@ function GalleryBody({
             selected={filter.folder}
             onSelect={(folder) => {
               changeFilter({ folder });
+              setFoldersOpen(false);
             }}
             actions={actions}
+            onClose={() => {
+              setFoldersOpen(false);
+            }}
           />
         </aside>
         <div className={styles.main}>

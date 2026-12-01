@@ -353,7 +353,7 @@ ctx.slots.inject("sidebar.workspaces", () =>
 
 - 등록: `ctx.slots.inject("settings.section", () => ctx.slots.register({ name: "settings.section", id, order, label: () => 글 }, 컴포넌트))`. 등록한 React 컴포넌트가 절의 본문 전체이고 owner props `{ close }`를 받는다(`close()`는 설정 창을 닫는다). dsh는 제목을 그리지 않는다. 제목은 우리가 그린다.
 - 절 목록에는 `label()`의 글이 뜬다. 아이콘을 주지 않으면 톱니 모양이 든다. 순서는 `order`다: General, Models, Built-in plugins, Agent presets 다음에 `order: 900`인 우리 절이 왔다.
-- 설정 창은 1400×900 창에서 800×800의 가운데 대화상자이고, 절의 본문은 약 470 px 폭이다.
+- 설정 창은 1400×900 창에서 800×800의 가운데 대화상자이고, 절의 본문은 약 470 px 폭이다. `768 px` 아래에서는 전체 뷰포트 모달로 열리고 상단의 가로 `nav button` 줄로 절을 고른다(**띄워 확인**, 2026-12-01, `tests/integration/mobile.test.ts`에서 `390×844`의 "ComfyUI 서버" 절 확인).
 - 슬롯의 타입은 설정 패키지(`@deepseek-ai/dsh-client-ui-settings`)가 선언한다. 그 패키지를 의존성에 두지 않은 견본은 `SlotMap`에 `"settings.section": { kind: "list"; scope: "root"; owner: { close(): void } }`를 직접 선언했다. 3-5의 화면 패키지(`@cs/ui-settings`)도 같은 선언을 직접 한다(`contract.ts`. 의존성을 더하지 않았다).
 - dsh의 절 순서(**소스 확인**): Account -10, General 0, Models 10, Built-in plugins 15, Agent presets 20. 우리 "ComfyUI 서버" 절은 12다(**띄워 확인**: Models 다음에 온다. 3-5).
 - **우리 셸에서 설정을 여는 길**: 사이드바 아래의 계정 버튼(`aria-label="Account menu"`) → 메뉴의 "Settings". 창은 `[role="dialog"][data-shortcut-modal="settings"]`이고 절 목록은 그 안의 `nav button`이다.
@@ -397,6 +397,14 @@ DreamVerse의 `@dv/ui-shell`이 쓰는 장치다. 아래 표의 방법은 기본
 - **가운데는 누르자마자 바뀌고 주 세션은 조금 뒤에 옮겨 간다.** 그 사이에 새로고침하면 dsh는 앞의 세션을 되살린다(조합 시험이 이 틈에 걸렸다. 세션 줄이 활성으로 바뀐 것을 기다린 뒤에 새로고침한다).
 - 화면용 API로 만든 프로젝트의 작업공간은 dsh의 작업공간 피드를 타고 클라이언트 목록에 온다. 작업공간 목록이 바뀔 때마다 프로젝트 목록을 다시 읽는다.
 - 프로젝트를 목록에서 빼도 그 세션은 남는다. 주 세션이 그 세션이면 어느 프로젝트에도 속하지 않는 세션이 주 세션인 채로 홈이 보인다.
+
+### 좁은 화면(모바일) 동작 (`< 768px`)
+
+dsh 0.2.2-rc.5의 `< 768px` 레이아웃과 우리 셸(`@cs/ui-shell`)의 맞물림이다(`390×844`, `hasTouch: true`, `isMobile: true`로 `tests/integration/mobile.test.ts`에서 **띄워 확인**, 2026-12-01. 내부 구현 경로는 **소스 확인**).
+
+- **왼쪽 사이드바 드로어**: 뷰포트 `< 768px`에서 왼쪽 사이드바가 오버레이 드로어(`data-sidebar-drawer`, 열기 버튼 `[data-sidebar-opener]`)로 바뀌고 CSS 변수 `--dsh-frame-leading-clearance`(드로어 버튼 너비 여백, 48px)와 `--dsh-frame-top-clearance`를 내놓는다. 우리 `Home`과 `ProjectFrame`의 위쪽 여백·padding이 이 변수로 열기 버튼과 겹치지 않게 비킨다(**띄워 확인**). 셸의 모든 내비게이션이 먼저 부르는 `ctx.layout.selectPanel(null)`은 좁은 화면에서 드로어도 자동으로 접는다(**띄워 확인**, `waitForDrawerClosed`).
+- **우측 패널 전체화면과 펼침 복원**: `< 768px`에서 우측 패널이 열리면 자동으로 `100vw` 전체화면(`z-index: 40`, 왼쪽 드로어 열기 버튼 `z-index: 15`를 덮음)이 된다(**띄워 확인**). dsh `RightbarSeat`의 `useEffect`가 `Center`의 `useEffect` 뒤에 돌며 `localStorage`의 `dsh.sidebar-right.v1.<sessionId>`에 저장된 `expanded`를 되살린다(**소스 확인**). 우리 셸(`actions.ts`·`follow.ts`)은 좁은 화면에서 프로젝트 생성·열기·새로고침 때 채팅을 자동으로 열지 않고 `chatCollapseRequest`와 `queueMicrotask` 폴백으로 `ctx.sidebarRight.toggleExpanded()`를 불러 직전 데스크톱 펼침까지 접어 두며, 사용자가 "채팅"·"새 채팅"·세션 목록을 직접 누른 경우에만 전체화면 채팅을 연다(**띄워 확인**).
+- **터치·모바일 CSS 규칙**: dsh 기본 입력창과 설정 필드가 `@media (pointer: coarse)`에서 `font-size: 16px` 이상(iOS Safari 자동 확대 방지)을 두고 `Rows.module.css`가 `@media (hover: none)`에서 행 액션을 노출하는 것에 맞춰(**소스 확인**), 우리 패키지(`@cs/ui-shell`, `@cs/ui-kit`, `@cs/ui-gallery`)도 `@media (hover: none), (pointer: coarse)`와 `@media (pointer: coarse)`를 맞췄다(**띄워 확인**: 유효 투명도 1과 `>= 16px`).
 
 ### 채팅을 우측 탭으로 옮기는 코드
 
@@ -826,6 +834,7 @@ span[class$="_brandMark"]:has(> [data-slot="sidebar.brand.mark"]:empty) { displa
 - **프로젝트를 목록에서 빼는 동안에도 스트림 이벤트가 온다**(**띄워 확인**, 2026-11-29). 빼기는 150ms보다 오래 걸려서, 이벤트를 받고 조금 뒤에 상태를 다시 읽으면 이미 없는 프로젝트를 읽어 404가 나고 브라우저가 콘솔 오류(`Failed to load resource`)를 남긴다. 셸은 빼기 전에 표시(`ShellState.removing`)를 세워 그 프로젝트의 읽기를 멈춘다.
 - **화면용 API의 연산 입력 `inputs[].ref`는 문자열이다**(**띄워 확인**, 2026-11-29). 객체를 보내면 400(`invalid_params`)이다. 가짜 서비스로 도는 단위 시험은 이것을 잡지 못하므로, 연산을 부르는 화면은 조합 시험으로 실제 호출을 한 번은 본다.
 - **가운데는 좁고, 그 폭은 창 크기만으로 정해지지 않는다.** 채팅 패널이 펴져 있으면 1500px 창에서 가운데가 약 545px이었고, 2400px로 열었다가 1500px로 줄인 창에서는 400px이었다(우측 패널이 자기 폭을 지키고 가운데가 400px까지 줄어드는 것으로 보인다. **띄워 확인**, 2026-11-29. 규칙은 소스로 확인하지 않았다). 조합 시험의 기본 뷰포트(1400px)에서도 가운데는 500px 안팎이다. 세 칸을 다 쓰는 갤러리 시험은 넓은 창(`GALLERY_WIDE_VIEWPORT`)에서 돈다. 손잡이가 있는지만 보는 시험은 칸이 화면 밖으로 밀린 것을 잡지 못한다: 고정 폭의 칸을 가진 화면은 칸의 자리를 재는 시험을 따로 둔다(`tests/integration/gallery-narrow.test.ts`).
+- **좁은 화면(`< 768px`)에서는 접힌 왼쪽 드로어도 DOM에 `role="dialog"`를 가진 채 숨어 있다**(**띄워 확인**, 2026-12-01). 조합 시험에서 모달 입력이나 대상을 찾을 때 `[role="dialog"] input`처럼 맨 역할만 잡으면 드로어 안 검색 입력과 겹치므로 `[data-cs-gallery-folder-name]`·`[data-shortcut-modal="settings"]`·`{ hasText: "Get started" }`처럼 구체적 손잡이로 잡는다.
 
 ## 띄워서 확인하는 법
 
@@ -846,7 +855,7 @@ pnpm exec vitest run --project integration tests/integration/shell.test.ts  # �
 | 틀 | 하는 일 |
 | --- | --- |
 | `launchDsh(options?)`(`dsh.ts`) | 임시 home에 프로필을 만들고 dsh를 빈 포트에 띄운다. 주소 줄을 기다려 `{ url, home, output(), exited, stop() }`를 준다. 행 하나라도 활성화에 실패했으면 거절한다. `patches`로 `--patch` 파일을 얹는다. `port`(고정 포트), `trustedHost`(`--trusted-host`), `publicUrl`(`--public-url`. 주면 `url`이 그 출처의 로그인 주소다), `home`(같은 home으로 다시 띄울 때)을 받는다 |
-| `openPage(url, options?)`(`browser.ts`) | 헤드리스 Chromium으로 열고 첫 실행 창 둘을 버튼으로 닫는다(`modelConfigured: true`면 Preview Notice만). `{ page, issues, openTab(), close() }`를 준다. `issues`는 콘솔의 error·warning과 잡히지 않은 페이지 오류다. `openTab()`은 같은 브라우저 프로필로 탭을 하나 더 연다(쿠키와 저장된 상태가 남는다). `mapHostsToLoopback`에 준 호스트 이름은 브라우저가 127.0.0.1로 푼다(프록시를 다른 호스트 이름으로 열 때) |
+| `openPage(url, options?)`(`browser.ts`) | 헤드리스 Chromium으로 열고 첫 실행 창 둘을 버튼으로 닫는다(`modelConfigured: true`면 Preview Notice만). `{ page, issues, openTab(), close() }`를 준다. `issues`는 콘솔의 error·warning과 잡히지 않은 페이지 오류다. `openTab()`은 같은 브라우저 프로필로 탭을 하나 더 연다(쿠키와 저장된 상태가 남는다). `viewport`·`hasTouch`·`isMobile`로 모바일 기기(`390×844`, `@media (hover: none)`·`(pointer: coarse)`)를 흉내 낸다(**띄워 확인**, 2026-12-01). `mapHostsToLoopback`에 준 호스트 이름은 브라우저가 127.0.0.1로 푼다(프록시를 다른 호스트 이름으로 열 때) |
 | `startFakeLlm(script)`(`llm.ts`) | OpenAI Chat Completions를 흉내 내는 가짜 LLM 서버를 띄운다. `{ baseURL, requests, patch, close() }`를 준다. `patch`를 `launchDsh({ patches })`에 주면 그 dsh의 기본 모델이 이 서버다(아래 "모델이 있어야 하는 시험") |
 | `runHostScenario(scenario, options?)`(`host.ts`) | 시나리오 모듈을 dsh 프로세스 안에서 실행하고 돌려준 값을 받는다(아래 "호스트 쪽 서비스를 부르는 시험"). `input`, `patches`, `env`, `timeoutMs`를 받는다 |
 | `startProxy(options)`(`proxy.ts`) | 의존성 없는 시험용 리버스 프록시를 127.0.0.1에 띄운다. 응답을 버퍼링하지 않고 WebSocket 업그레이드를 전달한다. 기본은 브라우저의 Host를 그대로 넘기고(`preserveHost: false`면 업스트림 주소로 바꾼다), `basicAuth`를 주면 Basic 인증을 건다. `{ port, seen, upgrades, close() }`를 준다 |
@@ -988,7 +997,7 @@ const session = await openPage(dsh.url, { modelConfigured: true });
 - **접속에서 남은 것**(1-5): 실제 인증서를 쓰는 nginx·Caddy, 그 둘의 Basic 인증과 forward auth, 경로 접두사 아래에 올리는 것, 큰 본문(수십 MB의 첨부)을 프록시로 보내는 것, 오래 조용하던 WebSocket의 시간 초과와 다시 잇기, `printUrl: false`, 서명 비밀을 지워 쿠키를 한꺼번에 무효로 만드는 것, 평문 HTTP(보안 컨텍스트가 아닌 출처)에서 클립보드처럼 보안 컨텍스트가 필요한 브라우저 기능.
 - 프로젝트 계층이 에이전트의 실제 턴에서 하는 일 가운데 남은 것: 실행 취소·다시 실행·stale을 에이전트가 도구로 다루는 턴, 연산이 오래 걸릴 때의 `cs_proj_wait`, 턴을 중지했을 때 돌던 연산의 기록(`stopped`). 도구 목록·상태와 갱신 메시지·턴 번호는 1-3에서 확인했다.
 - 가운데에 입력창을 끼운 첫 화면, `@` 메뉴에 우리 항목 추가.
-- 설정 화면에서 남은 것(3-5): 절의 아이콘(`settings.section.icon`), General 절의 행(`settings.general.item`), 좁은 창에서의 절 목록, 플러그인 설정(행의 `config`)을 우리 화면에서 쓰는 길과 그때 플러그인이 다시 실리는지.
+- 설정 화면에서 남은 것(3-5): 절의 아이콘(`settings.section.icon`), General 절의 행(`settings.general.item`), 좁은 창에서의 전체 절·모델 로그인 절 탐색 및 폼 스크롤("ComfyUI 서버" 절의 열기와 가로 넘침 없음은 `3-8`에서 `390×844`로 **띄워 확인**, 2026-12-01), 플러그인 설정(행의 `config`)을 우리 화면에서 쓰는 길과 그때 플러그인이 다시 실리는지.
 - 첫 실행 창을 설정으로 끄는 것.
 - **dsh의 기능에서 남은 것**(1-4): DeepSeek 계정이 있을 때의 `web-search-deepseek`와 `web_search`, MCP 서버를 설정 화면(Plugins 페이지의 설정 편집)에서 더할 수 있는지, `list_agents`·`send_message`·`wait_agent`를 실제로 부르는 것, 실제 오디오·영상 파일의 첨부(크기와 형식의 한도), `uiSession.sessionStatus`를 우리 플러그인에서 읽는 것, 메시지 재생성·편집이 단축키로도 없는지.
 - Chrome 이외의 브라우저.

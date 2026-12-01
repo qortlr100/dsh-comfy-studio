@@ -9,6 +9,7 @@
   grid-template-columns: repeat(var(--cs-compare-columns, 2), minmax(0, 1fr));
   gap: 12px;
   max-height: calc(100vh - 200px);
+  max-height: calc(100dvh - 200px);
   overflow: auto;
 }
 
@@ -32,6 +33,7 @@
   display: block;
   max-width: 100%;
   max-height: calc(100vh - 300px);
+  max-height: calc(100dvh - 300px);
   object-fit: contain;
 }
 
@@ -39,6 +41,7 @@
   display: block;
   width: 100%;
   max-height: calc(100vh - 300px);
+  max-height: calc(100dvh - 300px);
 }
 
 .audio {
@@ -62,4 +65,15 @@
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
+}
+
+@media (max-width: 767px) {
+  .dialog.dialog {
+    width: calc(100vw - 24px);
+  }
+
+  .columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: calc(100dvh - 180px);
+  }
 }
