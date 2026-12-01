@@ -200,6 +200,9 @@ importers:
       '@cs/schedule':
         specifier: workspace:*
         version: link:../schedule
+      '@cs/sign-in':
+        specifier: workspace:*
+        version: link:../sign-in
       '@cs/storage':
         specifier: workspace:*
         version: link:../storage
@@ -659,6 +662,31 @@ importers:
         specifier: 24.19.2
         version: 24.19.2
 
+  packages/sign-in:
+    dependencies:
+      '@deepseek-ai/dsh-authorization':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-credentials@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-llm@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))
+      '@deepseek-ai/dsh-credentials':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/dsh-client-connection':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
+      '@deepseek-ai/schemastery':
+        specifier: 3.19.0
+        version: 3.19.0
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+
   packages/storage:
     dependencies:
       '@cs/comfy':
@@ -1070,6 +1098,9 @@ importers:
       '@cs/comfy-servers':
         specifier: workspace:*
         version: link:../comfy-servers
+      '@cs/sign-in':
+        specifier: workspace:*
+        version: link:../sign-in
       '@cs/ui-kit':
         specifier: workspace:*
         version: link:../ui-kit

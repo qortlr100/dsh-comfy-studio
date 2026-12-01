@@ -88,6 +88,18 @@
     - id: cs-comfy-servers
       name: "@cs/comfy-servers"
 
+    # Sign-in from the settings screen: runs the dsh authorization flows named in CS_SIGN_IN_FLOWS
+    # (credential keys `<scope>/<id>`, comma-separated) and deletes their credential records. A
+    # flow is another plugin's way to obtain a credential by talking to a human (open a page, enter
+    # a code, paste a code back); dsh's own screens start none of them. Without the variable no
+    # flow is offered and the settings screen has no sign-in section. No agent tool: signing in
+    # and out are the user's alone. Which flows a deployment offers is not written in this
+    # repository.
+    - id: cs-sign-in
+      name: "@cs/sign-in"
+      config:
+        flows: !!js process.env.CS_SIGN_IN_FLOWS || undefined
+
     # The ComfyUI generation provider: each registered server that can run graphs is one `graph`
     # entry of the generation catalog. It submits a graph, follows the run (polling decides the
     # end; the server's socket only gives progress), collects the outputs and cancels. With no

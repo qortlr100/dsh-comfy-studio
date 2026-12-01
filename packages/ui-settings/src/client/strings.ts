@@ -217,3 +217,66 @@ export const strings = {
 export function errorSentence(code: string): string {
   return errors[code] ?? strings.unknownError;
 }
+
+/** What a refused sign-in request says, by its code. */
+const signInErrors: Readonly<Record<string, string>> = {
+  invalid_request: "보낸 값을 받아들이지 못했습니다.",
+  unknown_flow: "그 로그인 방법이 이미 없습니다. 목록을 다시 읽었습니다.",
+  unknown_method: "그 방법으로는 로그인할 수 없습니다.",
+  unknown_attempt: "그 로그인 시도가 이미 없습니다. 목록을 다시 읽었습니다.",
+  already_running: "이미 진행 중인 로그인이 있습니다. 목록을 다시 읽었습니다.",
+  no_such_prompt: "그 질문은 이미 지나갔습니다. 목록을 다시 읽었습니다.",
+  storage_failed: "서버 쪽에서 저장하지 못했습니다. 잠시 뒤에 다시 합니다.",
+  network: "서버에 닿지 못했습니다. 연결을 확인하고 다시 합니다.",
+  malformed: "예상하지 못한 답이 왔습니다.",
+  internal_error: "서버 쪽에서 오류가 났습니다.",
+  http_error: "요청이 거절되었습니다.",
+};
+
+/**
+ * The sign-in section's strings. Texts that come from a flow (labels, notices, prompts) are shown
+ * as they are; they are not ours.
+ */
+export const signInStrings = {
+  nav: "모델 로그인",
+  title: "모델 로그인",
+  lead: "계정으로 로그인해서 쓰는 모델의 로그인을 합니다. 스튜디오가 다른 장비에서 돌고 있으면 브라우저 로그인의 마지막 페이지가 열리지 않을 수 있습니다. 그때는 그 페이지의 주소를 복사해 아래 칸에 붙여 넣습니다. 헤드리스용 방법이 있으면 그쪽이 더 간단합니다.",
+  loading: "로그인 목록을 읽는 중",
+  failedTitle: "로그인 목록을 읽지 못했습니다",
+  retry: "다시 읽기",
+  listLabel: "로그인 방법",
+  states: { "signed-in": "로그인됨", "signed-out": "로그인 안 됨", running: "진행 중" },
+  begin: "로그인",
+  /** The button of one method when a flow has several: the method's own label, as given. */
+  beginWith: (method: string): string => `로그인: ${method}`,
+  signOut: "로그아웃",
+  cancel: "취소",
+  send: "보내기",
+  copy: "복사",
+  copied: "복사했습니다",
+  copyFailed: "복사하지 못했습니다",
+  openPage: "로그인 페이지 열기",
+  codeLabel: "코드",
+  answerLabel: "답",
+  results: {
+    authorized: "로그인했습니다",
+    cancelled: "취소했습니다",
+    failed: "로그인하지 못했습니다",
+  },
+  afterSignIn:
+    "로그인한 계정의 모델은 dsh 설정의 Models에서 그 프로바이더를 더하면 쓸 수 있습니다.",
+  signOutConfirm: {
+    question: "로그아웃할까요? 저장된 로그인을 지웁니다. 발급한 쪽에는 알리지 않습니다.",
+    confirm: "로그아웃",
+    cancel: "취소",
+  },
+  errors: signInErrors,
+} as const;
+
+/**
+ * @param code - a sign-in route's refusal code.
+ * @returns its Korean sentence; the generic one for a code that is not known.
+ */
+export function signInErrorSentence(code: string): string {
+  return signInErrors[code] ?? strings.unknownError;
+}

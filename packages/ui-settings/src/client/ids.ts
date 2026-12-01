@@ -8,3 +8,9 @@ export const SECTION_ID = "cs-comfy-servers";
  * plugins (15) and Agent presets (20).
  */
 export const SECTION_ORDER = 12;
+
+/** The entry id of the sign-in section in `settings.section`. */
+export const SIGN_IN_SECTION_ID = "cs-sign-in";
+
+/** Right after Models (10) and before our servers section (12). */
+export const SIGN_IN_SECTION_ORDER = 11;
