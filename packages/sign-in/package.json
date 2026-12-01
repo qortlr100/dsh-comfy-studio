@@ -1,0 +1,31 @@
+{
+  "name": "@cs/sign-in",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Sign-in from the settings screen: runs the dsh authorization flows the configuration names (a credential obtained by talking to a human: open a page, enter a code, paste a code back) and deletes their credential records. The attempts live in host memory; the routes are the owner's alone. No agent tool.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-authorization": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
+    "zod": "4.6.6"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "@types/node": "24.19.2"
+  }
+}

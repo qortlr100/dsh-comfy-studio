@@ -33,6 +33,7 @@
     "@cs/procedures": "workspace:*",
     "@cs/project": "workspace:*",
     "@cs/schedule": "workspace:*",
+    "@cs/sign-in": "workspace:*",
     "@cs/storage": "workspace:*",
     "@cs/ui-character": "workspace:*",
     "@cs/ui-chat-cards": "workspace:*",
