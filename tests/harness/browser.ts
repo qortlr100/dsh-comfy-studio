@@ -28,6 +28,12 @@ export interface OpenPageOptions {
   modelConfigured?: boolean;
   /** Default "light". */
   colorScheme?: "light" | "dark";
+  /** Default `{ width: 1400, height: 900 }`. */
+  viewport?: { width: number; height: number };
+  /** Default false. Emulates a touch screen (Playwright `hasTouch`). */
+  hasTouch?: boolean;
+  /** Default false. Emulates a mobile browser (`hover: none`, `pointer: coarse`). */
+  isMobile?: boolean;
   /**
    * Host names the browser resolves to 127.0.0.1, e.g. `["studio.example.test"]`, so a page can
    * be opened through a test proxy under a host name of its own (Chromium `--host-resolver-rules`).
@@ -92,8 +98,10 @@ export async function openPage(url: string, options: OpenPageOptions = {}): Prom
 
   try {
     const context = await browser.newContext({
-      viewport: { width: 1400, height: 900 },
+      viewport: options.viewport ?? { width: 1400, height: 900 },
       colorScheme: options.colorScheme ?? "light",
+      ...(options.hasTouch === undefined ? {} : { hasTouch: options.hasTouch }),
+      ...(options.isMobile === undefined ? {} : { isMobile: options.isMobile }),
     });
     const issues: string[] = [];
     const watch = (tab: Page): Page => {
