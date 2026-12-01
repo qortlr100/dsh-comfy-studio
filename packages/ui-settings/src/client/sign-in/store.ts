@@ -58,6 +58,8 @@ export function createSignInStore(
   let watchers = 0;
   /** The number of the last list read started; bumped when the last watcher leaves. */
   let listSeq = 0;
+  /** How many list reads are out. */
+  let listsOut = 0;
   /** Per attempt id: the number of its last poll or write, so an older poll is dropped. */
   const attemptSeq = new Map<AttemptId, number>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -93,7 +95,13 @@ export function createSignInStore(
   const readList = async (): Promise<void> => {
     listSeq += 1;
     const mine = listSeq;
-    const outcome = await actions.flows();
+    listsOut += 1;
+    let outcome: Awaited<ReturnType<SignInStoreActions["flows"]>>;
+    try {
+      outcome = await actions.flows();
+    } finally {
+      listsOut -= 1;
+    }
     if (mine !== listSeq) return;
     if (outcome.status === "ok") {
       set({ phase: "ready", flows: mergeFlows(state.flows, outcome.value), error: null });
@@ -190,8 +198,13 @@ export function createSignInStore(
 
     async begin(key: FlowKey, method: string) {
       const outcome = await actions.begin(key, method);
-      if (outcome.status === "ok") take(outcome.value);
-      else if (outcome.status === "failed")
+      if (outcome.status === "ok") {
+        take(outcome.value);
+        // A list read that is out may have been answered before the host knew this attempt: it
+        // would put back "no attempt" (or the one before), and the polling would stop with the
+        // flow waiting on the human. Reading again overtakes it (an overtaken read is dropped).
+        if (listsOut > 0 && watchers > 0) void readList();
+      } else if (outcome.status === "failed")
         failedWrite(outcome.failure.code, outcome.failure.message);
     },
 

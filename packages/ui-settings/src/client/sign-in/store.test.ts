@@ -264,6 +264,30 @@ describe("begin", () => {
     expect(fake.polls).toHaveLength(1);
   });
 
+  it("keeps the new attempt when a list read that was out lands after it", async () => {
+    const { fake, store } = setup();
+    store.control.watch();
+    fake.lists[0]?.resolve(ok([flowOf()]));
+    await settle();
+    // A refresh is out when the user starts a sign-in; the host answered it before the begin.
+    store.control.reload();
+    const begun = store.control.begin(KEY, "browser");
+    fake.begins[0]?.gate.resolve(ok(attemptOf()));
+    await begun;
+    expect(store.flows.getSnapshot().flows[0]?.attempt?.id).toBe(ID);
+    // The begin overtook the read that was out with a new one.
+    expect(fake.lists).toHaveLength(3);
+    fake.lists[1]?.resolve(ok([flowOf()]));
+    await settle();
+    expect(store.flows.getSnapshot().flows[0]?.attempt?.id).toBe(ID);
+    fake.lists[2]?.resolve(ok([flowOf({ attempt: attemptOf() })]));
+    await settle();
+    expect(store.flows.getSnapshot().flows[0]?.attempt?.id).toBe(ID);
+    // The attempt is still polled: the flow is waiting on the human.
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(fake.polls).toHaveLength(1);
+  });
+
   it("reads the list on a refusal and shows nothing", async () => {
     const { fake, store, reports } = setup();
     store.control.watch();
