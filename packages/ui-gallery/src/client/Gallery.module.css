@@ -56,6 +56,12 @@
   border-left: 0.5px solid var(--dsw-alias-border-l4);
 }
 
+/* The narrow-only folder toggle and pane header stay hidden while the column sits beside the grid. */
+.root [data-cs-gallery-folders-toggle],
+.root [data-cs-gallery-folders-header] {
+  display: none;
+}
+
 /*
  * The center is narrow while the chat panel is open (about 540px on a 1500px window), and the
  * folder and detail columns do not shrink. So the columns give way by the view's own width:
@@ -79,8 +85,26 @@
 }
 
 @container cs-gallery (max-width: 420px) {
+  .root [data-cs-gallery-folders-toggle] {
+    display: inline-flex;
+  }
+
   .folders {
     display: none;
+  }
+
+  .withFolders .folders {
+    display: block;
+    flex: 1 1 0;
+    border-right: 0;
+  }
+
+  .withFolders .main {
+    display: none;
+  }
+
+  .root .withFolders [data-cs-gallery-folders-header] {
+    display: flex;
   }
 }
 

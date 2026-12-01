@@ -107,6 +107,23 @@
   }
 }
 
+@media (hover: none), (pointer: coarse) {
+  .actions {
+    opacity: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .row {
+    height: 34px;
+  }
+
+  .toggle {
+    width: 24px;
+    height: 24px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chevron {
     transition: none;

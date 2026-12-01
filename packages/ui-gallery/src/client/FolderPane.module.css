@@ -6,6 +6,23 @@
   flex-direction: column;
 }
 
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 8px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l4);
+}
+
+.headerTitle {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
 .scroll {
   display: flex;
   min-height: 0;
@@ -109,4 +126,11 @@
 .fixedRow:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .fixedRow,
+  .newButton {
+    height: 34px;
+  }
 }

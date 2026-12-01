@@ -46,3 +46,24 @@
 .error {
   color: var(--dsw-alias-state-error-primary);
 }
+
+@media (pointer: coarse) {
+  .control input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .control textarea {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 767px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .row .label {
+    padding-top: 0;
+  }
+
+  .row .message {
+    grid-column: auto;
+  }
+}

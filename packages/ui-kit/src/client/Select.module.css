@@ -89,6 +89,7 @@
 /* The menu card: the material is dsh's; only the size is ours. */
 .list {
   max-height: min(360px, 60vh);
+  max-height: min(360px, 60dvh);
 }
 
 .optionContent {
@@ -159,4 +160,10 @@
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
+}
+
+@media (pointer: coarse) {
+  .searchInput {
+    font-size: 16px;
+  }
 }

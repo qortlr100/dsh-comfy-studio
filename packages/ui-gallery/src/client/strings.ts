@@ -23,6 +23,7 @@ export const strings = {
     tagAll: "모든 태그",
     searchPlaceholder: "이름이나 태그로 찾기",
     searchLabel: "에셋 찾기",
+    folders: "폴더",
     upload: "올리기",
     uploading: "올리는 중",
   },
@@ -95,6 +96,7 @@ export const strings = {
   /** The folder column. */
   folders: {
     label: "폴더",
+    closePane: "폴더 닫기",
     all: "전체",
     root: "폴더 없음",
     newFolder: "새 폴더",

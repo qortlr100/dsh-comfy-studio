@@ -30,6 +30,12 @@ export interface ToolbarProps {
   uploading: number;
   /** Opens the file picker. */
   onUpload: () => void;
+  /** Whether the narrow-viewport folder pane is open. */
+  foldersOpen: boolean;
+  /** Whether a specific folder filter (not all) is active. */
+  folderActive: boolean;
+  /** Opens or closes the narrow-viewport folder pane. */
+  onToggleFolders: () => void;
 }
 
 const REVIEW_ORDER: readonly ReviewFilter[] = ["adopted", "pending", "held", "all"];
@@ -63,13 +69,32 @@ const ANY_TAG = "*any";
  * @param props - the filter and what changes it, the counts, the tags and the upload state.
  * @returns the bar.
  */
-export function Toolbar({ filter, onFilter, counts, tags, uploading, onUpload }: ToolbarProps) {
+export function Toolbar({
+  filter,
+  onFilter,
+  counts,
+  tags,
+  uploading,
+  onUpload,
+  foldersOpen,
+  folderActive,
+  onToggleFolders,
+}: ToolbarProps) {
   const tagOptions: SelectOption[] = [
     { value: ANY_TAG, label: strings.toolbar.tagAll },
     ...tags.map((tag) => ({ value: tag, label: tag })),
   ];
   return (
     <div className={styles.bar} data-cs-gallery-toolbar="">
+      <Button
+        size="sm"
+        variant={foldersOpen || folderActive ? "outline" : "ghost"}
+        aria-pressed={foldersOpen}
+        data-cs-gallery-folders-toggle=""
+        onClick={onToggleFolders}
+      >
+        {strings.toolbar.folders}
+      </Button>
       <div className={styles.segments} role="group" aria-label={strings.toolbar.reviewLabel}>
         {REVIEW_ORDER.map((review) => (
           <Button

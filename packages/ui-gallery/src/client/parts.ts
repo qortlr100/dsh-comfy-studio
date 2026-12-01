@@ -14,6 +14,7 @@ export interface FolderPaneProps {
   selected: string;
   onSelect: (folder: string) => void;
   actions: Pick<GalleryActions, "createFolder" | "renameFolder" | "deleteFolder">;
+  onClose?: () => void;
 }
 
 /** The detail column of one asset. */
