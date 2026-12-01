@@ -570,6 +570,19 @@ DreamVerse의 서버 쪽 패키지가 dsh에서 가져다 쓰는 것이다. 전�
 - 우리 플러그인이 실제로 쓴다: `@cs/comfy-servers`가 서버의 키를 여기에 쓰고 지운다(**띄워 확인**, 조합 시험 `comfy-servers`, 2026-11-30).
 - `@deepseek-ai/dsh-credentials`는 그것을 `dependencies`에 적은 패키지에서만 import된다(`@cs/media`, `@cs/storage`, `@cs/comfy-servers`가 그렇다). `tests/`의 픽스처에서는 풀리지 않아 서비스의 모양을 그 파일에 선언해 썼다.
 
+### 인증 흐름을 플러그인에서 부르기
+
+3-7에서 확인했다(2026-12-01). 서비스는 `ctx.authorization`(`@deepseek-ai/dsh-authorization`의 `AuthorizationService`)이다. 자격 증명 가운데 "사람과 말을 주고받아야 얻는 것"(계정 로그인, 기기 코드, 붙여 넣는 코드)을 얻는 흐름의 등록부다.
+
+- **dsh 0.2.2-rc.5의 웹 화면은 이 흐름을 시작하지 못한다**(**소스 확인**). 브라우저가 부르는 원격 API(`@deepseek-ai/dsh-api-remotes`)에 `authorization/*`이 없고(`credentials/set·unset·describe`와 DeepSeek 계정 전용 `account/*`뿐이다) `AuthorizationService`에 `@Remote` 메서드가 없다. 설정 → Models는 API 키 입력만 그린다. 그래서 계정 로그인으로 쓰는 LLM 프로바이더는 dsh의 화면만으로는 로그인할 수 없다.
+- **호스트 쪽 플러그인은 부를 수 있다**(**띄워 확인**, 조합 시험 `sign-in`과 단위 시험이 실제 `AuthorizationService`로 돈다). `list()`·`describe(key)`가 등록된 흐름(키, 라벨, 방법, `inFlight`)을 주고, `begin({ key, method?, interaction, signal? })`이 시도 하나를 돌려 `{ status: "authorized" | "cancelled" }`로 답한다. 실패는 던진다. 키 하나에 시도 하나다(둘째는 `ALREADY_IN_FLIGHT`).
+- **흐름은 `interaction`으로 사람에게 말한다**: `notify({ message, url?, code? })`(비밀값을 싣지 않는 알림)와 `prompt({ kind: "text" | "secret" | "select", … })`(답을 기다리는 물음). 프롬프트에 자기 `signal`이 있으면 흐름이 그 물음만 거둘 수 있다(붙여 넣기와 브라우저 콜백을 겨루게 할 때). 그때는 `AuthorizationDeclinedError`가 아닌 것으로 거절해야 한다: 그 오류는 사람의 "아니오"이고, 그것으로 거절된 뒤의 실패는 `cancelled`로 읽힌다(**소스 확인**).
+- **`begin()`은 키·방법·도는 시도를 첫 `await` 전에 검사한다**(**소스 확인**. 단위 시험이 기댄다). 거절(`NO_FLOW`, `UNKNOWN_METHOD`, `ALREADY_IN_FLIGHT`)은 이미 거절된 Promise로 돌아온다. 버전을 올릴 때 다시 본다(`packages/sign-in/src/attempts.ts`의 `begin`. 달라져도 `describe()`로 하는 사전 검사가 같은 것을 가린다).
+- **거둔 시도는 바로 `cancelled`로 끝나고 흐름은 뒤에서 마저 돈다**(**소스 확인**, 단위 시험). 흐름이 기록을 쓰는 중이면 거두기를 무시하고 `authorized`로 끝날 수 있다.
+- **`authorized`는 그 시도 동안 기록이 쓰인 것을 본 뒤에만 나온다.** 흐름이 기록을 쓰지 않고 끝나면 `NOT_COMMITTED`로 던진다. 기록은 자격 증명 저장소의 레코드 절반이다: `describeRecord(key)`가 값 없이 `{ configured, kind?, writable }`을 주고 `deleteRecord(key)`가 지운다(**띄워 확인**, 조합 시험 `sign-in`). 키는 `parseCredentialKey("<scope>/<id>")`로 만든다(두 마디 모두 소문자와 숫자를 하이픈으로 이은 것).
+- **LLM 프로바이더 어댑터(`dsh-llm-pi-ai`)는 로그인을 가진 카탈로그 프로바이더마다 흐름을 `llm-pi-ai/<프로바이더 id>`로 등록한다**(**띄워 확인**: 임시 home의 dsh에서 `list()`를 읽었다). 방법은 `oauth`(있는 것만)와 `api-key`다. 브라우저 로그인 방식은 끝에 `http://localhost:<포트>/…`로 돌아오므로 dsh가 다른 장비에 있으면 사용자의 브라우저가 닿지 못한다. 흐름이 같은 시도에서 "돌아온 주소 붙여 넣기" 프롬프트를 같이 띄우고, 프로바이더에 따라 헤드리스용 방법(기기 코드, 코드 복사)을 고르기 프롬프트로 내놓는다(**띄워 확인**: 사람이 넣을 단계까지. 실제 계정으로 끝내는 것은 **미확인**).
+- `@deepseek-ai/dsh-authorization`도 `dependencies`에 적은 패키지에서만 import된다(`@cs/sign-in`). `tests/`의 픽스처는 `Reflect.get(ctx, "authorization")`을 모양을 확인하며 읽는다(`fixtures/sign-in-flow.ts`).
+
 ## 에이전트 프리셋
 
 dsh 웹(`dsh-web-app` 번들)에서 에이전트가 가질 도구·스킬·페르소나는 **에이전트 프리셋**이 정한다. 에이전트가 프로젝트 폴더를 기록 밖에서 고칠 수 있는지가 여기서 갈리므로(`AGENTS.md` "꼭 지킬 것") 따로 적는다.
