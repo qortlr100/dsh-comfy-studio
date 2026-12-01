@@ -177,7 +177,12 @@ test("mobile layout, touch controls, narrow gallery folders and settings at 390x
       await expect.poll(() => visibleChats(page).count(), step).toBe(0);
       await frame.waitFor(step);
 
-      // 4. Reload on mobile with chat closed: project frame returns without opening fullscreen chat.
+      // Reopen chat so `expanded: true` persists in localStorage, then reload on mobile:
+      // the startup restore must collapse fullscreen chat so the project frame returns uncovered.
+      await page.locator("[data-cs-open-chat]").click(step);
+      await expect.poll(() => visibleChats(page).count(), step).toBe(1);
+
+      // 4. Reload on mobile with chat persisted expanded: project frame returns with fullscreen chat collapsed.
       //    This home has no model, so dsh's "Get started" dialog reopens after reload.
       await page.reload({ waitUntil: "networkidle" });
       const getStartedClose = page

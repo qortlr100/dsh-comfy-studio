@@ -123,6 +123,8 @@ function followOpenProject(host: ShellHost, store: ShellStore): () => void {
 function followChatTab(host: ShellHost, store: ShellStore): () => void {
   /** Sessions whose tab was opened in this page load. */
   const opened = new Set<string>();
+  /** Restored sessions collapsed once on initial startup in a narrow viewport. */
+  const collapsedStartup = new Set<string>();
   /** The chat request the last opened tab answered. */
   let served = store.getSnapshot().chatRequest;
   /** The collapse request the last collapse answered. */
@@ -153,23 +155,37 @@ function followChatTab(host: ShellHost, store: ShellStore): () => void {
     return mounted;
   };
 
-  /** Keep the fullscreen right panel collapsed when a narrow-viewport project open asked for it. */
+  /**
+   * Keep the fullscreen right panel collapsed when a narrow-viewport project open or startup
+   * restoration asks for it, checking again after dsh's passive mount effect restores saved state.
+   */
   const collapseIfDue = (): void => {
     const mounted = host.mounted.getSnapshot();
-    const { chatCollapseRequest, chatRequest } = store.getSnapshot();
-    if (chatCollapseRequest === null || chatCollapseRequest === servedCollapse) return;
+    const { chatCollapseRequest, chatRequest, navigations } = store.getSnapshot();
+    const explicit = chatCollapseRequest !== null && chatCollapseRequest !== servedCollapse;
+    const restoredStartup =
+      host.isNarrowViewport() &&
+      navigations === 0 &&
+      chatRequest === served &&
+      mounted !== undefined &&
+      !opened.has(mounted) &&
+      !collapsedStartup.has(mounted);
+    if (!explicit && !restoredStartup) return;
     if (!isSeatedProjectSession(mounted)) return;
-    const token = chatCollapseRequest;
+    const token = explicit ? chatCollapseRequest : servedCollapse;
     const target = mounted;
     const seenOpen = chatRequest;
-    servedCollapse = token;
+    if (explicit) servedCollapse = chatCollapseRequest;
+    else collapsedStartup.add(mounted);
     host.collapseRightPanel();
     queueMicrotask(() => {
+      const current = store.getSnapshot();
       if (
         disposed ||
         host.mounted.getSnapshot() !== target ||
-        store.getSnapshot().chatCollapseRequest !== token ||
-        store.getSnapshot().chatRequest !== seenOpen
+        current.chatCollapseRequest !== token ||
+        current.chatRequest !== seenOpen ||
+        (!explicit && current.navigations !== 0)
       ) {
         return;
       }
