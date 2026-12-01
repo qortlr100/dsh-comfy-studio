@@ -357,3 +357,32 @@
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
+
+@media (hover: none), (pointer: coarse) {
+  .trailing {
+    opacity: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .homeRow,
+  .projectRow {
+    height: 36px;
+  }
+
+  .sessionRow,
+  .session {
+    height: 34px;
+  }
+
+  .iconButton {
+    width: 28px;
+    height: 28px;
+  }
+
+  .renameInput,
+  .sessionRow .renameInput,
+  .search input {
+    font-size: 16px;
+  }
+}

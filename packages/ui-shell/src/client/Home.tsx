@@ -2,6 +2,7 @@
 
 import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { InjectFace } from "@deepseek-ai/dsh-client-ui-slots";
+import { cx } from "@cs/ui-kit";
 import type { ShellInjected } from "./contract.ts";
 import styles from "./Center.module.css";
 import { strings } from "./strings.ts";
@@ -17,7 +18,7 @@ export function Home({ actions, useShell }: HomeProps) {
   const projects = useShell((state) => state.projects);
   const sorted = projects === null ? null : projects.toSorted(newestFirst);
   return (
-    <div className={styles.page} data-cs-home="">
+    <div className={cx(styles.page, styles.homePage)} data-cs-home="">
       <div className={styles.homeBody}>
         <div className={styles.homeHead}>
           <div>

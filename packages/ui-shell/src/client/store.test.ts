@@ -8,6 +8,7 @@ describe("createShellStore", () => {
       projectId: null,
       sessionId: undefined,
       chatRequest: 0,
+      chatCollapseRequest: null,
       navigations: 0,
       restoredSession: undefined,
       failure: null,

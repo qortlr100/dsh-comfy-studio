@@ -58,6 +58,8 @@ interface FakeOptions {
   rename?: (id: string, title: string) => Promise<void>;
   /** dsh's answer to an archive; default success. */
   archive?: (id: string, stopActivity: boolean) => Promise<ArchiveResult>;
+  /** Default false: whether the viewport is narrower than 768 px. */
+  narrow?: boolean;
 }
 
 /** A hand-made dsh face that records what the actions call. */
@@ -118,6 +120,7 @@ function fakeHost(options: FakeOptions = {}) {
     collapseRightPanel: () => {
       calls.push("collapseRightPanel");
     },
+    isNarrowViewport: () => options.narrow ?? false,
     claimFirstVisit: () => false,
     renameSession: (id, title) => {
       calls.push(`renameSession ${id} ${title}`);
@@ -720,5 +723,69 @@ describe("archiveSession", () => {
     actions.dispose();
     await expect(actions.archiveSession("s1")).resolves.toBe("failed");
     expect(calls).toEqual([]);
+  });
+});
+
+describe("narrow viewport", () => {
+  it("opens or creates a project without auto-opening fullscreen chat and requests collapse", async () => {
+    const { actions, store } = setup({ narrow: true });
+    actions.openProject("A");
+    await settle();
+    expect(store.getSnapshot().chatRequest).toBe(0);
+    expect(store.getSnapshot().chatCollapseRequest).toBe(1);
+
+    const { actions: newActions, store: newStore, workspaces } = setup({ narrow: true });
+    const list = workspaces.getSnapshot();
+    workspaces.set({ ...list, items: [...list.items, { workspaceId: "new", sessionIds: [] }] });
+    newActions.newProject();
+    await settle();
+    expect(newStore.getSnapshot().projectId).toBe("new");
+    expect(newStore.getSnapshot().chatRequest).toBe(0);
+    expect(newStore.getSnapshot().chatCollapseRequest).toBe(1);
+  });
+
+  it("opens fullscreen chat for explicit session or new chat navigation", async () => {
+    const { actions, store } = setup({ narrow: true });
+    actions.openProject("A");
+    await settle();
+    expect(store.getSnapshot().chatCollapseRequest).toBe(1);
+
+    actions.openProject("A", "s1");
+    await settle();
+    expect(store.getSnapshot().chatRequest).toBe(1);
+    expect(store.getSnapshot().chatCollapseRequest).toBeNull();
+
+    actions.openProject("A");
+    await settle();
+    expect(store.getSnapshot().chatCollapseRequest).toBe(2);
+
+    actions.openSession("s2");
+    await settle();
+    expect(store.getSnapshot().chatRequest).toBe(2);
+    expect(store.getSnapshot().chatCollapseRequest).toBeNull();
+
+    actions.newChat("B");
+    await settle();
+    expect(store.getSnapshot().chatRequest).toBe(3);
+    expect(store.getSnapshot().chatCollapseRequest).toBeNull();
+  });
+
+  it("clears pending collapse on showChat and opens chat on unmounted fallback", async () => {
+    const { actions, store, chatTab, calls } = setup({ narrow: true });
+    actions.openProject("A");
+    await settle();
+    expect(store.getSnapshot().chatCollapseRequest).toBe(1);
+
+    actions.showChat();
+    expect(store.getSnapshot().chatCollapseRequest).toBeNull();
+    expect(calls.at(-1)).toBe("openChatTab");
+
+    chatTab.mockImplementationOnce(() => {
+      throw new Error("no session surface is mounted");
+    });
+    actions.showChat();
+    await settle();
+    expect(store.getSnapshot().chatRequest).toBe(1);
+    expect(store.getSnapshot().chatCollapseRequest).toBeNull();
   });
 });

@@ -45,6 +45,11 @@ export interface ShellState {
    */
   readonly chatRequest: number;
   /**
+   * Non-null sequence token when a narrow-viewport project open asked to keep the fullscreen right
+   * panel collapsed once its session seats; cleared to null on any explicit chat open.
+   */
+  readonly chatCollapseRequest: number | null;
+  /**
    * Grows with every navigation the user started through the shell (opening a project, a chat,
    * going home, creating a project). The startup rule of `follow.ts` reads it to tell the user's
    * own move from dsh's restore.
