@@ -442,7 +442,9 @@ export async function render(input: RenderInput): Promise<RenderOutcome> {
     timing,
     timers,
     now,
+    wallNow: Date.now,
     priorMs: 0,
+    resumed: false,
     prepare: async () => {
       if (signal.aborted) throw new Error(STOPPED_MESSAGE);
       for (const file of input.files)
@@ -479,7 +481,9 @@ export async function resumeRender(input: ResumeRenderInput): Promise<RenderOutc
     timing,
     timers,
     now,
+    wallNow,
     priorMs,
+    resumed: true,
     prepare: null,
     ...(input.onStatus === undefined ? {} : { onStatus: input.onStatus }),
     ...(input.onWarning === undefined ? {} : { onWarning: input.onWarning }),
@@ -495,10 +499,22 @@ interface FollowInput {
   timing: RenderTiming;
   timers: Timers;
   now: () => number;
+  wallNow: () => number;
   priorMs: number;
+  resumed: boolean;
   prepare: (() => Promise<void>) | null;
   onStatus?: (job: WorkerJob) => void;
   onWarning?: (message: string) => void;
+}
+
+/**
+ * Compute pre-restart running elapsed milliseconds from the worker's `startedAt` timestamp so queue wait time is
+ * never charged against `runLimitMs`; falls back to `fallbackMs` when the worker omitted `startedAt`.
+ */
+function runElapsedOf(read: WorkerJob, wallNow: () => number, fallbackMs: number): number {
+  if (read.startedAt === null) return fallbackMs;
+  const started = Date.parse(read.startedAt);
+  return Number.isFinite(started) ? Math.max(0, wallNow() - started) : fallbackMs;
 }
 
 /** Follow a worker job to its end (optionally preparing and starting it first), collect its outputs, and clean up. */
@@ -591,7 +607,10 @@ async function followAndCollect(input: FollowInput): Promise<RenderOutcome> {
         checkFrames(read, settings);
         const at = now();
         if (read.state === "running") {
-          runningSince ??= waitingSince === null ? at - priorMs : at;
+          runningSince ??=
+            waitingSince === null && input.resumed
+              ? at - runElapsedOf(read, input.wallNow, priorMs)
+              : at;
           if (at - runningSince >= runLimitMs) {
             throw new OperationFailure(
               RENDER_FAILURES.overdue,

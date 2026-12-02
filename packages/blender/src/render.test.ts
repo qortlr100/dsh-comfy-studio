@@ -901,7 +901,7 @@ describe("resumeRender", () => {
     await world.leftNothing();
   });
 
-  it("counts pre-restart elapsed time toward runLimitMs", async () => {
+  it("excludes queue time from runLimitMs using the worker's startedAt when running", async () => {
     const world = await setup();
     world.fake.mode = { kind: "hold-running" };
     const base = world.job("mp4");
@@ -910,6 +910,54 @@ describe("resumeRender", () => {
       settings: { ...base.settings, timeoutSeconds: 10 },
     };
     const id = await startJob(world, request);
+    // Queued at t=0, started executing on the worker at t=15_000, resumed at t=20_000 (5_000 running elapsed;
+    // total wall age 20_000 already exceeds runLimitMs 11_000 if queue wait were incorrectly counted).
+    world.fake.only().startedAt = new Date(15_000).toISOString();
+    const clock = manualClock();
+    const states: string[] = [];
+
+    const resuming = resumeRender({
+      worker: world.worker,
+      job: id,
+      startedAt: new Date(0).toISOString(),
+      settings: request.settings,
+      signal: new AbortController().signal,
+      scratchDir: world.scratch,
+      timing: { pollMs: 10, runGraceMs: 1000 },
+      timers: world.counting.timers,
+      now: clock.now,
+      wallNow: () => 20_000,
+      onStatus: (job) => {
+        states.push(job.state);
+      },
+    });
+    await vi.waitFor(() => {
+      expect(states.length).toBeGreaterThanOrEqual(2);
+    });
+
+    clock.advance(5999);
+    const readsBeforeLimit = states.length;
+    await vi.waitFor(() => {
+      expect(states.length).toBeGreaterThan(readsBeforeLimit + 1);
+    });
+    clock.advance(1);
+
+    const error = await failure(resuming);
+    expect(error.code).toBe(RENDER_FAILURES.overdue);
+    expect(world.fake.calls("POST", /\/cancel$/)).toHaveLength(1);
+    await world.leftNothing();
+  });
+
+  it("falls back to checkpoint startedAt for runLimitMs when worker startedAt is absent", async () => {
+    const world = await setup();
+    world.fake.mode = { kind: "hold-running" };
+    const base = world.job("mp4");
+    const request: WorkerJobRequest = {
+      ...base,
+      settings: { ...base.settings, timeoutSeconds: 10 },
+    };
+    const id = await startJob(world, request);
+    world.fake.only().startedAt = null;
     const clock = manualClock();
     const states: string[] = [];
 
