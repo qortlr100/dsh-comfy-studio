@@ -374,4 +374,165 @@ describe("Scheduler", () => {
       m.scheduler.wait(project, [brandString<RecordId>("no-such-record")]),
     ).rejects.toMatchObject({ code: "unknown_record" });
   });
+
+  it("serializes same-target gpu records while running distinct targets without head-of-line blocking", async () => {
+    const m = startModules({ cpu: 4, gpu: 1, gpuPerTarget: 1, gpuTotal: 4 });
+    const project = await createTestProject(m);
+    const gates = new Map([
+      ["a1", gate()],
+      ["a2", gate()],
+      ["b1", gate()],
+    ]);
+    const started: string[] = [];
+    m.runner.registerOperation(
+      operation({
+        name: "image.generate_ref2va",
+        component: "image",
+        resource: "gpu",
+        resourceKey(request) {
+          const prompt = String(request.params["prompt"]);
+          return prompt.startsWith("b") ? "gpu:comfy/b" : "gpu:comfy/a";
+        },
+        execute: async (context) => {
+          const prompt = String(context.params["prompt"]);
+          started.push(prompt);
+          await gates.get(prompt)?.promise;
+          return { outputs: [] };
+        },
+      }),
+    );
+
+    const a1 = await schedule(m, project, "image.generate_ref2va", "a1");
+    const a2 = await schedule(m, project, "image.generate_ref2va", "a2");
+    const b1 = await schedule(m, project, "image.generate_ref2va", "b1");
+
+    await vi.waitFor(() => {
+      expect(m.store.getRecord(project, a1.id).status).toBe("running");
+      expect(m.store.getRecord(project, b1.id).status).toBe("running");
+      expect(started).toEqual(["a1", "b1"]);
+    });
+    expect(m.store.getRecord(project, a2.id).status).toBe("pending");
+
+    gates.get("b1")?.resolve();
+    await vi.waitFor(() => {
+      expect(m.store.getRecord(project, b1.id).status).toBe("done");
+    });
+    expect(m.store.getRecord(project, a2.id).status).toBe("pending");
+
+    gates.get("a1")?.resolve();
+    await vi.waitFor(() => {
+      expect(m.store.getRecord(project, a2.id).status).toBe("running");
+      expect(started).toEqual(["a1", "b1", "a2"]);
+    });
+    gates.get("a2")?.resolve();
+    await m.scheduler.wait(project);
+    expect(started).toEqual(["a1", "b1", "a2"]);
+  });
+
+  it("caps total concurrent gpu records at gpuTotal and wakes waiting targets when slots free", async () => {
+    const m = startModules({ cpu: 4, gpu: 1, gpuPerTarget: 1, gpuTotal: 2 });
+    const project = await createTestProject(m);
+    const gates = new Map([
+      ["a", gate()],
+      ["b", gate()],
+      ["c", gate()],
+    ]);
+    let runningGpu = 0;
+    let mostGpu = 0;
+    const started: string[] = [];
+    m.runner.registerOperation(
+      operation({
+        name: "image.generate_ref2va",
+        component: "image",
+        resource: "gpu",
+        resourceKey: (request) => `gpu:comfy/${String(request.params["prompt"])}`,
+        execute: async (context) => {
+          const prompt = String(context.params["prompt"]);
+          started.push(prompt);
+          runningGpu += 1;
+          mostGpu = Math.max(mostGpu, runningGpu);
+          await gates.get(prompt)?.promise;
+          runningGpu -= 1;
+          return { outputs: [] };
+        },
+      }),
+    );
+
+    const a = await schedule(m, project, "image.generate_ref2va", "a");
+    const b = await schedule(m, project, "image.generate_ref2va", "b");
+    const c = await schedule(m, project, "image.generate_ref2va", "c");
+
+    await vi.waitFor(() => {
+      expect(m.store.getRecord(project, a.id).status).toBe("running");
+      expect(m.store.getRecord(project, b.id).status).toBe("running");
+      expect(started).toEqual(["a", "b"]);
+    });
+    expect(m.store.getRecord(project, c.id).status).toBe("pending");
+
+    gates.get("a")?.resolve();
+    await vi.waitFor(() => {
+      expect(m.store.getRecord(project, c.id).status).toBe("running");
+      expect(started).toEqual(["a", "b", "c"]);
+    });
+    gates.get("b")?.resolve();
+    gates.get("c")?.resolve();
+    await m.scheduler.wait(project);
+
+    expect(started).toEqual(["a", "b", "c"]);
+    expect(mostGpu).toBe(2);
+  });
+
+  it("frees per-target and global slots when a running or queued record is cancelled", async () => {
+    const m = startModules({ cpu: 4, gpu: 1, gpuPerTarget: 1, gpuTotal: 2 });
+    const project = await createTestProject(m);
+    const holdA1 = gate();
+    const holdB = gate();
+    const entered: string[] = [];
+    m.runner.registerOperation(
+      operation({
+        name: "image.generate_ref2va",
+        component: "image",
+        resource: "gpu",
+        resourceKey: (request) => `gpu:comfy/${String(request.params["prompt"]).charAt(0)}`,
+        execute: async (context) => {
+          const prompt = String(context.params["prompt"]);
+          entered.push(prompt);
+          if (prompt === "a1") {
+            const abortPromise = new Promise<void>((resolve) => {
+              context.signal.addEventListener("abort", () => resolve(), { once: true });
+            });
+            await Promise.race([holdA1.promise, abortPromise]);
+            if (context.signal.aborted) throw new Error("aborted");
+          } else if (prompt === "b1") {
+            await holdB.promise;
+          }
+          return { outputs: [] };
+        },
+      }),
+    );
+
+    const a1 = await schedule(m, project, "image.generate_ref2va", "a1");
+    const a2 = await schedule(m, project, "image.generate_ref2va", "a2");
+    const a3 = await schedule(m, project, "image.generate_ref2va", "a3");
+    const b1 = await schedule(m, project, "image.generate_ref2va", "b1");
+    await vi.waitFor(() => {
+      expect(m.store.getRecord(project, a1.id).status).toBe("running");
+      expect(m.store.getRecord(project, b1.id).status).toBe("running");
+      expect(entered).toEqual(["a1", "b1"]);
+    });
+
+    await m.runner.cancel(project, a2.id, userOrigin());
+    expect(m.store.getRecord(project, a2.id).status).toBe("cancelled");
+    expect(m.store.getRecord(project, a3.id).status).toBe("pending");
+
+    await m.runner.cancel(project, a1.id, userOrigin());
+    expect(m.store.getRecord(project, a1.id).status).toBe("cancelled");
+
+    await vi.waitFor(() => {
+      expect(m.store.getRecord(project, a3.id).status).toBe("done");
+    });
+    holdB.resolve();
+    await m.scheduler.wait(project);
+    expect(m.store.getRecord(project, b1.id).status).toBe("done");
+  });
 });

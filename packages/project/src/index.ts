@@ -73,7 +73,7 @@ import { Exporters } from "./exporters.ts";
 import { MentionKinds } from "./mention-kinds.ts";
 import { projReducer, ReducerRegistry } from "./reducers.ts";
 import { RESUME_GRACE_MS, Runner } from "./runner.ts";
-import { Scheduler } from "./scheduler.ts";
+import { DEFAULT_GPU_PER_TARGET, Scheduler } from "./scheduler.ts";
 import { ProjectError } from "./shared.ts";
 import { Sessions } from "./sessions.ts";
 import { Subscriptions } from "./subscriptions.ts";
@@ -111,6 +111,7 @@ export * from "./operation-types.ts";
 export { agentCallOf, OperationFailure, ProjectError } from "./shared.ts";
 export { PROGRESS_INTERVAL_MS } from "./progress.ts";
 export { RESUME_GRACE_MS } from "./runner.ts";
+export { DEFAULT_GPU_PER_TARGET, DEFAULT_GPU_TOTAL, type SchedulerLimits } from "./scheduler.ts";
 export {
   DECIDE_OPERATION,
   PROPOSE_OPERATION,
@@ -181,8 +182,12 @@ export interface Config {
   projectsFolder?: string;
   /** Scheduled records of `cpu` operations that may run at the same time. */
   cpuConcurrency: number;
-  /** Scheduled records of `gpu` operations that may run at the same time. */
+  /** Scheduled records of untargeted `gpu` operations (`resourceKey` omitted or null) that may run at the same time. */
   gpuConcurrency: number;
+  /** Scheduled `gpu` records sharing one `resourceKey` (one target server) that may run at once; 1 when unset. */
+  gpuPerTargetConcurrency?: number;
+  /** Overall ceiling of scheduled `gpu` records running at once across all targets; `max(4, gpuConcurrency)` when unset. */
+  gpuTotalConcurrency?: number;
   /** Order of the `cs:project` section in the system prompt; before the tool SDK section at 5000. */
   promptSectionOrder: number;
   /**
@@ -196,8 +201,10 @@ export interface Config {
 /** Loader validation. */
 export const Config: z<Config> = z.object({
   projectsFolder: z.string(),
-  cpuConcurrency: z.number().default(4),
-  gpuConcurrency: z.number().default(1),
+  cpuConcurrency: z.number().min(1).default(4),
+  gpuConcurrency: z.number().min(1).default(1),
+  gpuPerTargetConcurrency: z.number().min(1).default(DEFAULT_GPU_PER_TARGET),
+  gpuTotalConcurrency: z.number().min(1),
   promptSectionOrder: z.number().default(4900),
   resumeGraceMs: z.number().min(0).default(RESUME_GRACE_MS),
 });
@@ -286,6 +293,12 @@ export default class CsProject extends Service {
       {
         cpu: config.cpuConcurrency,
         gpu: config.gpuConcurrency,
+        ...(config.gpuPerTargetConcurrency === undefined
+          ? {}
+          : { gpuPerTarget: config.gpuPerTargetConcurrency }),
+        ...(config.gpuTotalConcurrency === undefined
+          ? {}
+          : { gpuTotal: config.gpuTotalConcurrency }),
       },
     );
     // The runner reaches the asset store through the registered store, read at call time.

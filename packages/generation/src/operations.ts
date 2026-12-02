@@ -32,6 +32,7 @@ import { z as zod } from "zod";
 import {
   checkpointValue,
   readCheckpoint,
+  readCheckpointTarget,
   type CurrentRun,
   type GenCheckpoint,
 } from "./checkpoint.ts";
@@ -302,6 +303,22 @@ export function runOperation(deps: OperationDeps): OperationSpec {
     },
     outputs: [{ role: "output", type: "any" }],
     resource: "gpu",
+    resourceKey(request, state, checkpoint) {
+      if (checkpoint !== undefined && checkpoint !== null) {
+        const savedTarget = readCheckpointTarget(checkpoint);
+        if (savedTarget !== null) return `gpu:${keyText(savedTarget)}`;
+      }
+      try {
+        const params = parseRunParams(request.params);
+        const workflow = deps.workflow(state, params.workflow);
+        const direct = params.target ?? workflow.item.target;
+        if (direct !== null) return `gpu:${keyText(direct)}`;
+        const entry = deps.entry(undefined, null);
+        return `gpu:${entry.provider}/${entry.target}`;
+      } catch {
+        return null;
+      }
+    },
     background: true,
     // A batch saves a checkpoint (`checkpoint.ts`) when a run is queued and when it ends; after a restart the record
     // goes on from there: the run the server holds is followed, the runs that ended are not run again.

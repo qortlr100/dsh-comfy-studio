@@ -15,7 +15,7 @@ import { RecordStore, type RecordLineInput } from "../record-store.ts";
 import { ProjectError } from "../shared.ts";
 import { projReducer, ReducerRegistry } from "../reducers.ts";
 import { Runner, type RunnerAssets } from "../runner.ts";
-import { Scheduler } from "../scheduler.ts";
+import { Scheduler, type SchedulerLimits } from "../scheduler.ts";
 import { Subscriptions } from "../subscriptions.ts";
 import type {
   AssetId,
@@ -298,7 +298,7 @@ export interface StartOptions {
  * @returns the modules.
  */
 export function startModules(
-  limits = { cpu: 4, gpu: 1 },
+  limits: SchedulerLimits = { cpu: 4, gpu: 1 },
   options: StartOptions = {},
 ): ProjectModules {
   const root = options.after?.root ?? tempRoot();

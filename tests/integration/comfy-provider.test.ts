@@ -435,6 +435,84 @@ describe("a registered ComfyUI server", () => {
     // Never back to the first run after the second began.
     expect(parts.join(",")).not.toMatch(/2\/2,1\/2/);
   });
+
+  test("two registered servers run batches in parallel while a second batch on the same server waits", async () => {
+    const first = await ensureServer();
+    const second = await startFakeComfy({ stepDelayMs: 20, steps: 3 });
+    let secondServer: WireServer | null = null;
+    try {
+      secondServer = await registerServer(page, second.url, "Desk GPU 2");
+      await expect.poll(async () => (await catalogOf(page)).length, { timeout: 10_000 }).toBe(2);
+
+      const project = await makeProject(page, "Parallel servers");
+      const workflow = await importWorkflow(page, project, SAMPLER_GRAPH, "sampler");
+      const promptsA = comfy.prompts.length;
+      const promptsB = second.prompts.length;
+      comfy.script({ hold: true });
+      second.script({ hold: true });
+
+      const r1 = await startRun(page, project, {
+        workflow,
+        target: { provider: "comfy", target: first.id },
+      });
+      const r2 = await startRun(page, project, {
+        workflow,
+        target: { provider: "comfy", target: first.id },
+      });
+      const r3 = await startRun(page, project, {
+        workflow,
+        target: { provider: "comfy", target: secondServer.id },
+      });
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      expect(r3.status).toBe(200);
+
+      await expect
+        .poll(
+          async () => {
+            const batches = await batchesOf(page, project);
+            const statusOf = (id: string) => batches.find((entry) => entry.id === id)?.status;
+            return {
+              s1: statusOf(r1.body.id),
+              s2: statusOf(r2.body.id),
+              s3: statusOf(r3.body.id),
+              pA: comfy.prompts.length - promptsA,
+              pB: second.prompts.length - promptsB,
+            };
+          },
+          { timeout: RUN_TIMEOUT_MS },
+        )
+        .toEqual({ s1: "running", s2: "pending", s3: "running", pA: 1, pB: 1 });
+
+      second.release();
+      const ended3 = await waitEnded(page, project, r3.body.id);
+      expect(ended3.status).toBe("done");
+      expect(comfy.prompts).toHaveLength(promptsA + 1);
+      expect(
+        (await batchesOf(page, project)).find((entry) => entry.id === r2.body.id)?.status,
+      ).toBe("pending");
+
+      comfy.release();
+      const [ended1, ended2] = await Promise.all([
+        waitEnded(page, project, r1.body.id),
+        waitEnded(page, project, r2.body.id),
+      ]);
+      expect(ended1.status).toBe("done");
+      expect(ended2.status).toBe("done");
+      expect(comfy.prompts).toHaveLength(promptsA + 2);
+      expect(second.prompts).toHaveLength(promptsB + 1);
+    } finally {
+      comfy.release();
+      second.release();
+      if (secondServer !== null) {
+        await postJson<unknown>(page, SERVER_ROUTES.delete, { id: secondServer.id }).catch(
+          () => undefined,
+        );
+        await expect.poll(async () => (await catalogOf(page)).length, { timeout: 10_000 }).toBe(1);
+      }
+      await second.close();
+    }
+  });
 });
 
 test.skipIf(REAL_SERVER === "")(

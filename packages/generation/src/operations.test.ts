@@ -961,3 +961,92 @@ describe("a resumed batch", () => {
     });
   });
 });
+
+describe("resourceKey and per-target concurrency", () => {
+  it("computes gpu:<provider>/<target> from request, workflow default, single entry, or checkpoint", async () => {
+    const f = await mount();
+    const removeA = f.register(fakeGraphEntry({ target: "a" }));
+    const wfPlain = await f.makeWorkflow();
+    const wfDefault = await f.makeWorkflow({ target: { provider: "fake", target: "b" } });
+    const spec = defined(
+      f.csProject.listOperations().find((candidate) => candidate.name === GEN_OPERATIONS.run),
+      "gen.run",
+    );
+    const state = f.state();
+
+    // Only catalog entry fallback when neither params nor workflow names a target.
+    expect(spec.resourceKey?.({ params: { workflow: wfPlain }, inputs: [] }, state, null)).toBe(
+      "gpu:fake/a",
+    );
+
+    // Adding a second entry makes the single-entry fallback ambiguous -> null (precondition will refuse).
+    f.register(fakeGraphEntry({ target: "b" }));
+    expect(
+      spec.resourceKey?.({ params: { workflow: wfPlain }, inputs: [] }, state, null),
+    ).toBeNull();
+
+    // Workflow default target and explicit params.target override.
+    expect(spec.resourceKey?.({ params: { workflow: wfDefault }, inputs: [] }, state, null)).toBe(
+      "gpu:fake/b",
+    );
+    expect(
+      spec.resourceKey?.(
+        { params: { workflow: wfDefault, target: { provider: "fake", target: "a" } }, inputs: [] },
+        state,
+        null,
+      ),
+    ).toBe("gpu:fake/a");
+
+    // On resume after a restart, checkpoint target wins even after catalog changes.
+    removeA();
+    expect(
+      spec.resourceKey?.({ params: { workflow: wfPlain }, inputs: [] }, state, {
+        v: 1,
+        target: { provider: "fake", target: "a" },
+        runs: [],
+        current: null,
+      }),
+    ).toBe("gpu:fake/a");
+  });
+
+  it("runs distinct catalog targets in parallel while serializing calls to the same target", async () => {
+    const f = await mount();
+    const holdA = Promise.withResolvers<void>();
+    const holdB = Promise.withResolvers<void>();
+    const a = fakeGraphEntry({ target: "a", hold: holdA.promise });
+    const b = fakeGraphEntry({ target: "b", hold: holdB.promise });
+    f.register(a);
+    f.register(b);
+    const workflow = await f.makeWorkflow();
+
+    const r1 = defined(
+      (await f.run({ workflow, target: { provider: "fake", target: "a" } })).record,
+    ).id;
+    const r2 = defined(
+      (await f.run({ workflow, target: { provider: "fake", target: "a" } })).record,
+    ).id;
+    const r3 = defined(
+      (await f.run({ workflow, target: { provider: "fake", target: "b" } })).record,
+    ).id;
+
+    await vi.waitFor(() => {
+      expect(a.runs).toHaveLength(1);
+      expect(b.runs).toHaveLength(1);
+      expect(f.csProject.getRecord(f.project, r1).status).toBe("running");
+      expect(f.csProject.getRecord(f.project, r3).status).toBe("running");
+    });
+    expect(f.csProject.getRecord(f.project, r2).status).toBe("pending");
+
+    holdB.resolve();
+    await f.csProject.wait(f.project, [r3]);
+    expect(f.csProject.getRecord(f.project, r3).status).toBe("done");
+    expect(a.runs).toHaveLength(1);
+    expect(f.csProject.getRecord(f.project, r2).status).toBe("pending");
+
+    holdA.resolve();
+    await f.csProject.wait(f.project, [r1, r2]);
+    expect(a.runs).toHaveLength(2);
+    expect(f.csProject.getRecord(f.project, r1).status).toBe("done");
+    expect(f.csProject.getRecord(f.project, r2).status).toBe("done");
+  });
+});

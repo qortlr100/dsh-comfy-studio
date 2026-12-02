@@ -15,8 +15,15 @@ import type {
   ProjectRecord,
   ProjectState,
   RecordId,
+  RecordInputRef,
   RunRequest,
 } from "./types.ts";
+
+/** The fields of a call (`RunRequest` or resumed `ProjectRecord`) that `OperationSpec.resourceKey` reads. */
+export interface ResourceKeyCall {
+  params: Record<string, unknown>;
+  inputs: ReadonlyArray<{ role: string; ref: RecordInputRef }>;
+}
 
 /**
  * One agent tool call of an operation, after Project parsed it and before Project runs it. An operation's
@@ -65,6 +72,13 @@ export interface OperationSpec {
   deterministic: boolean;
   /** The scheduler's concurrency class: `gpu` and `cpu` calls share a configured limit each; `none` is unlimited. */
   resource: "none" | "cpu" | "gpu";
+  /**
+   * Optional dynamic slot key within the `gpu` resource class (for example `gpu:comfy/<target>`). Calls returning the
+   * same non-empty key share `gpuPerTargetConcurrency` (default 1) while all running `gpu` calls together respect
+   * `gpuTotalConcurrency` (default 4). When omitted or returning `null`, the call uses the untargeted `gpu` bucket
+   * (`gpuConcurrency`). On a resumed execution after a restart, `checkpoint` holds the saved checkpoint.
+   */
+  resourceKey?(request: ResourceKeyCall, state: ProjectState, checkpoint?: unknown): string | null;
   /** A read: the runner writes no record and takes no lock. */
   readOnly?: boolean;
   /**
