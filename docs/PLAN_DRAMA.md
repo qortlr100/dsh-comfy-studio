@@ -12,7 +12,7 @@
 
 1. **영상·오디오 가공 및 조립 계층 부재**:
    - 앞 샷 영상의 마지막 프레임을 PNG 에셋으로 뽑아 다음 샷 ComfyUI I2V 입력으로 넘기는 `asset.grab_still`, 영상 구간을 자르는 `asset.cut_segment`(DreamVerse `@dv/asset-pool`), 대사 오디오를 무음 기준으로 나누고 배속을 맞추는 `audioedit.split`·`audioedit.speed`(`@dv/audio-edit`), 멀티트랙 비디오·오디오 타임라인 편집과 최종 에피소드 MP4 내보내기(`@dv/timeline`)가 모두 제외됐다.
-   - 대사 음성(TTS)을 생성하는 카탈로그 프리미티브와 프로바이더가 없다.
+   - 대사 음성(TTS)이나 ComfyUI 밖의 외부 이미지 생성·편집 API(`/v1/images/*`)를 직접 호출하는 카탈로그 프리미티브와 프로바이더가 없다(**소스 확인**, 2026-12-02).
 2. **창작 작업대 UI와 화면 간 연결 부재**:
    - 가운데 화면이 8개의 독립 관리 탭(`갤러리·워크플로·생성·캐릭터·문서·프리셋·기록·관리`)으로만 나뉘어 있고 DreamVerse의 **캔버스(`@dv/ui-canvas`)**와 **타임라인 에디터(`@dv/ui-timeline`)**, 우측 패널의 에셋·기록 겸용 탭이 없다.
    - `ctx.csShell`에 화면 간 이동(`openView`)과 URL 해시 복원, 전역 `Ctrl+Z` 단축키가 없고, `/api/cs/projects/summary`(표지 이미지·수정 시각) 라우트는 화면에서 호출되지 않으며, 채팅 `cs:` 참조를 넣는 UI 버튼·동선도 전무하다.
@@ -35,6 +35,7 @@
 | **다회차 자산 공유** | **전역 공용 라이브러리(`@cs/library`, `$DSH_HOME/storages/cs_library/`) + 프로젝트로 가져오기·동기화**를 지원한다. 대상은 **워크플로 템플릿, 캐릭터, 장소, 화풍** 넷이다. 프로젝트 폴더 안의 기록·블롭 자기완결성과 실행 취소는 그대로 유지한다. |
 | **연출·검수 에이전트 구조** | **5역할 에이전트 프리셋(`디렉터 · 작가 · 연출자 · 제작 작업자 · 검수자`) + 서브에이전트 모델 선택 허용(`modelSelection: true`) + 구조화 검수 판정(`@cs/review`의 `review.submit`, 원인 단계 `story`/`direction`/`production`)**을 DreamVerse의 **`story-directing`·연속 샷 경계 검수·타임라인 조립 절차**와 결합한다. 모든 우리 에이전트 프리셋은 셸·파일 도구를 주지 않는 원칙을 그대로 지킨다. |
 | **대사 음성(TTS)·오디오 연결** | **ComfyUI 오디오/TTS 워크플로 실행(`gen.run`)을 기본 지원**하면서, 환경 변수로 설정된 때 켜지는 **선택적 외부 OpenAI 호환 TTS 서버(`@cs/catalog`의 `speech` 프리미티브 + `@cs/tts-provider` + `@cs/speech`)**를 함께 지원한다. |
+| **외부 이미지 생성 API 연결** | **ComfyUI 워크플로 실행(`gen.run`)을 기본 유지**하면서, 환경 변수로 설정된 때 켜지는 **선택적 외부 OpenAI 호환 이미지 생성·편집 서버(`@cs/catalog`의 `image` 프리미티브 + `@cs/image-provider` + `@cs/image`, `6-1b`)**를 함께 지원한다. |
 
 ---
 
@@ -72,13 +73,13 @@
 화면용 API (@cs/api) ──────────────────────┐
   │                                        │ (읽기만)
   ▼                                        ▼
-프로젝트 계층 (@cs/project)          카탈로그 (@cs/catalog: graph, speech)
+프로젝트 계층 (@cs/project)          카탈로그 (@cs/catalog: graph, speech, image)
   ▲ 연산·리듀서·계보·멘션·내보내기 등록       ▲ 항목 등록          ▲ 소비 (whileServing)
   │                                        │                    │
 기능 컴포넌트                        프로바이더            생성·합성 기능 컴포넌트
   @cs/asset (+ grab_still, cut_segment)   @cs/comfy-provider   @cs/generation (graph)
   @cs/audio-edit (split, speed)           @cs/tts-provider     @cs/speech (speech)
-  @cs/workflow, @cs/blender, @cs/media
+  @cs/workflow, @cs/blender, @cs/media    @cs/image-provider   @cs/image (image)
   @cs/document (+ from 계보)
   @cs/character, @cs/location, @cs/style ──▶ 공용 라이브러리 (@cs/library: $DSH_HOME 저장소)
   @cs/timeline (멀티트랙 + export)             (주인 컴포넌트가 자기 가져오기·동기화 연산을 등록)
@@ -118,14 +119,15 @@
 | **5-4** | 다회차 공용 라이브러리(`@cs/library`)와 동기화 | 5-3 | 대 |
 | **6-0** | 영상 프레임 추출·구간 컷 및 오디오 가공(`@cs/audio-edit`) | 5-0 | 대 |
 | **6-1** | 대사 음성(TTS) 카탈로그·프로바이더(`@cs/tts-provider`, `@cs/speech`) | 5-0 | 대 |
+| **6-1b** | 외부 이미지 생성 API 카탈로그·프로바이더(`@cs/image-provider`, `@cs/image`) | 5-2 | 대 |
 | **6-2** | 멀티트랙 타임라인과 에피소드 내보내기(`@cs/timeline`) | 5-2, 6-0 | 특대 |
 | **7-0** | 셸 내비게이션 통합·우측 에셋/기록 탭·홈 개편 | 5-0 | 대 |
 | **7-1** | 화면 간 연결 동선과 채팅 `cs:` 참조 넣기 | 7-0 | 대 |
 | **7-2** | 캔버스 데이터 계층과 화면(`@cs/canvas`, `@cs/ui-canvas`) | 5-3, 7-0 | 특대 |
 | **7-3** | 멀티트랙 타임라인 에디터 화면(`@cs/ui-timeline`) | 6-2, 7-0 | 특대 |
-| **7-4** | 레퍼런스(캐릭터·장소·화풍)·공용 라이브러리·음성·계열 지정 화면 | 5-4, 6-1, 7-1 | 대 |
+| **7-4** | 레퍼런스(캐릭터·장소·화풍)·공용 라이브러리·음성/외부 이미지·계열 지정 화면 | 5-4, 6-1, 6-1b, 7-1 | 대 |
 | **8-0** | 구조화 검수 판정 컴포넌트(`@cs/review`)와 검수 카드 | 5-2, 7-1 | 중 |
-| **8-1** | 5역할 드라마 에이전트 프리셋과 서브에이전트 위임 개방 | 5-3, 6-2, 8-0 | 대 |
+| **8-1** | 5역할 드라마 에이전트 프리셋과 서브에이전트 위임 개방 | 5-3, 6-1b, 6-2, 8-0 | 대 |
 | **8-2** | 프리셋 맥락 안내 확장과 드라마 기본 레시피 복원 | 5-3 | 중 |
 | **8-3** | AI 드라마 통합 작업 절차(`@cs/procedures`)와 종단 간 검증 | 7-2, 7-3, 8-1, 8-2 | 대 |
 
@@ -190,7 +192,7 @@
 
 ---
 
-### 계획 6 — 미디어 가공·음성(TTS)·멀티트랙 타임라인 서버 계층
+### 계획 6 — 미디어 가공·음성(TTS)·외부 이미지 API·멀티트랙 타임라인 서버 계층
 
 #### 6-0 영상 프레임 추출·구간 컷 및 오디오 가공 (`@cs/asset` 확장 + `@cs/audio-edit`)
 - **목적**: 연속 샷(I2V) 제작에 필수인 프레임 에셋 추출과 영상·대사 오디오 재단 도구를 갖춘다.
@@ -217,6 +219,21 @@
      - `speech.synthesize`(`cs_speech_synthesize`, `whileServing(["speech"])` 동안만 등록): 대사 텍스트, 보이스, 속도, 라벨(대사 화자·씬 표시)을 받아 오디오 에셋(검토 대기)을 생성한다.
   4. `@cs/character` 프로필에 선택 필드 `voice_hint`(선호 TTS 보이스 ID나 음성 특징·레퍼런스 오디오 에셋 메모)를 더해 작가·작업자가 일관된 목소리로 합성하게 한다.
 - **완료 기준**: 가짜 TTS 서버를 붙인 단위·조합 시험(키 미노출, 미설정 시 도구 비노출, 합성 → 에셋 등록 → 받아쓰기/길이 확인) 통과.
+
+#### 6-1b 외부 이미지 생성 API 카탈로그 확장 및 프로바이더 (`@cs/catalog` + `@cs/image-provider` + `@cs/image`)
+- **목적**: ComfyUI 워크플로와 별개로, OpenAI 호환 이미지 API(`gpt-image-1` 등 `/v1/images/generations`·`/v1/images/edits`)가 설정된 때 채팅 에이전트와 화면에서 직접 프롬프트·참조 이미지로 정지 이미지를 생성·편집해 프로젝트 에셋으로 들일 수 있게 한다(`6-1` TTS와 같은 구조).
+- **대상**: `@cs/catalog`, 신규 패키지 `packages/image-provider`(`@cs/image-provider`), `packages/image`(`@cs/image`), `@cs/bundle`.
+- **구현 항목**:
+  1. `@cs/catalog`에 선언 병합(또는 `@cs/image`가 선언 병합)으로 `image` 프리미티브를 더한다: 요청(`prompt`, 선택 `model`, `size`, `quality`, `background`, `outputFormat`, `count`, 참조·편집용 입력 이미지 에셋 목록 `images`와 선택 `mask` 에셋), 사실(모델 목록, 지원 크기·품질·형식, 이미지 편집 `/v1/images/edits` 지원 여부), 진행·출력 이벤트와 결과 파일(`RunOptions.dir`에 기록).
+  2. `@cs/image-provider`(번들 행 `cs-image-provider`): 번들 설정 `CS_IMAGE_BASE_URL`과 `CS_IMAGE_MODEL`(필요 시 자격 증명 참조 `CS_IMAGE_KEY_REF`, 추가 모델 목록 `CS_IMAGE_MODELS`)이 주어진 때만 OpenAI 호환 엔드포인트를 카탈로그 `image` 항목으로 등록한다.
+     - 입력 이미지가 없으면 `POST /v1/images/generations`(JSON), 입력 이미지가 있으면 `POST /v1/images/edits`(`multipart/form-data`, `RunOptions.assets`에서 `openAsBlob`/버퍼 뷰로 무복사 전송)를 호출한다.
+     - `b64_json` 응답 디코딩과 서명 URL 응답 내려받기(다른 출처로 리다이렉트·직접 이동 시 인증 헤더 미전달, `MAX_OUTPUT_BYTES` 상한, 이미지 MIME 확인)를 모두 처리하고, 키는 매 호출 DSH 자격 증명 저장소에서 읽으며 오류·로그에서 비밀값을 스크러빙한다.
+  3. `@cs/image` 기능 컴포넌트(컴포넌트 열쇠 `image`, 번들 행 `cs-image`):
+     - 컴포넌트와 리듀서는 항상 등록해 설정이 꺼진 뒤에도 기존 기록을 읽을 수 있게 한다.
+     - `image.settings`(`agent: "none"`, 에이전트 바로 실행 허용 여부 `agent_run`, 기본 `false` = 제안 모드).
+     - `image.targets`(도구 `cs_image_targets`, 읽기, `whileServing(["image"])` 동안 등록): 등록된 `image` 카탈로그 항목과 모델·지원 옵션 조회.
+     - `image.generate`(도구 `cs_image_generate`, 배경 연산, `resource: "gpu"`, `resourceKey`는 `gpu:<provider>/<target>`, `whileServing(["image"])` 동안 등록, `agent`는 `image.settings.agent_run`에 따라 `"run"` 또는 `"propose"`): 프롬프트·옵션·선택 참조/마스크 이미지(`inputs.images`, `inputs.mask`)와 `5-2` 계보 인자(`characters`, `source_docs`, `retake_of`, `replace`)를 받아 검토 대기(`pending`) 이미지 에셋을 생성한다.
+- **완료 기준**: 가짜 OpenAI 호환 이미지 서버(`generations`·`edits`·`b64_json`·다른 출처 `url`·오류 스크러빙)를 붙인 단위·조합 시험(키 미노출, 미설정 시 도구 비노출, 제안 후 승인 및 `agent_run` 즉시 실행, 참조 이미지 편집 → 검토 대기 에셋 등록, 계보 `based_on`·`supersedes` 전파) 통과.
 
 #### 6-2 멀티트랙 타임라인과 에피소드 내보내기 (`@cs/timeline`)
 - **목적**: 샷 클립들과 대사·효과음·BGM·자막을 시간축 위에 배치·편집하고 완성된 드라마 에피소드 MP4로 렌더링한다.
@@ -268,7 +285,7 @@
 - **대상**: 신규 패키지 `packages/canvas`(`@cs/canvas`), `packages/ui-canvas`(`@cs/ui-canvas`), `@cs/bundle`, `THIRD_PARTY_NOTICES.md`.
 - **구현 항목**:
   1. `@cs/canvas`(호스트 기능 컴포넌트, DreamVerse `@dv/canvas` 참조):
-     - 등록된 생산자 기록(문서, 캐릭터·장소·화풍, 에셋 배치, `gen.run`·`blender.render`·`speech.synthesize` — `based_on`으로 이어진 재촬영은 같은 노드의 새 버전으로 묶임 —, 타임라인)으로부터 노드 목록과 자동 초기 배치를 계산하는 `canvas` 리듀서.
+     - 등록된 생산자 기록(문서, 캐릭터·장소·화풍, 에셋 배치, `gen.run`·`image.generate`·`blender.render`·`speech.synthesize` — `based_on`으로 이어진 재촬영은 같은 노드의 새 버전으로 묶임 —, 타임라인)으로부터 노드 목록과 자동 초기 배치를 계산하는 `canvas` 리듀서.
      - 연산: `canvas.node_position`(이동·크기 조절), `canvas.node_rename`(이름 지정), `canvas.node_remove`(캔버스에서만 빼기 — 원본 에셋·데이터는 유지, 확인 창 뒤 실행, 에이전트 호출은 `propose`), `canvas.place`(`cs_canvas_place`, 프로젝트의 에셋·문서·레퍼런스·타임라인을 캔버스 노드로 올리기).
   2. `@cs/ui-canvas`(호스트 + 브라우저 절반, DreamVerse `@dv/ui-canvas` 참조):
      - 호스트 절반: 프로젝트별 뷰포트(`x`, `y`, `zoom`)를 히스토리 밖 파일(`.comfy-studio/canvas-layout.json`)로 읽고 쓰는 `/api/cs/canvas/layout` 라우트와, 열린 캔버스의 카드 배치를 에이전트가 읽는 읽기 도구 `cs_canvas_read`.
@@ -288,15 +305,15 @@
   4. 툴바 **"내보내기"** 버튼: 플레이스홀더 클립이 남아 있으면 안내 문구와 함께 비활성화하고, 준비되면 `timeline.export`를 실행해 진행 상태와 완료된 에피소드 MP4 열기/다운로드 링크를 보여 준다.
 - **완료 기준**: 순수 배치·스냅·트랙 계산 단위 시험, 실제 브라우저에서 클립 추가·이동·트림·분할·사운드 추가·볼륨 변경·내보내기 실행까지 확인하는 조합 시험 통과.
 
-#### 7-4 레퍼런스(캐릭터·장소·화풍)·공용 라이브러리·음성·계열 지정 화면
-- **목적**: `5-3`, `5-4`, `6-1`에서 만든 서버 기능들을 깔끔한 화면으로 노출하고 모델 계열 수동 지정을 마감한다.
-- **대상**: `@cs/ui-character`(레퍼런스 통합 화면으로 확장 또는 `@cs/ui-location`·`@cs/ui-style`), `@cs/ui-workflow`, `@cs/ui-settings`, 신규 또는 통합 `@cs/ui-speech`.
+#### 7-4 레퍼런스(캐릭터·장소·화풍)·공용 라이브러리·음성/외부 이미지·계열 지정 화면
+- **목적**: `5-3`, `5-4`, `6-1`, `6-1b`에서 만든 서버 기능들을 깔끔한 화면으로 노출하고 모델 계열 수동 지정을 마감한다.
+- **대상**: `@cs/ui-character`(레퍼런스 통합 화면으로 확장 또는 `@cs/ui-location`·`@cs/ui-style`), `@cs/ui-workflow`, `@cs/ui-settings`, 신규 또는 통합 `@cs/ui-speech`·`@cs/ui-image`, `@cs/ui-manage`.
 - **구현 항목**:
   1. 상단 뷰 탭이 지나치게 늘어나지 않도록 기존 "캐릭터" 탭을 **"레퍼런스"**(부탭: `캐릭터 | 장소 | 화풍`)로 확장해 세 종류의 프로필·역할별 레퍼런스 이미지·제안 표시·프로젝트 간 복사를 한 화면 패턴으로 제공한다.
   2. 레퍼런스 화면과 워크플로 화면에 **"공용 라이브러리"** 대화상자/패널(공용 라이브러리에서 프로젝트로 가져오기, 프로젝트 항목을 공용 라이브러리에 등록·갱신, 공용 리비전 동기화)을 붙인다.
-  3. 대사 음성(`@cs/speech`)이 켜진 구성일 때 대사 합성·보이스 선택·미리듣기 화면(또는 생성 화면 내 음성 합성 절)을 제공한다.
+  3. 대사 음성(`@cs/speech`)이 켜진 구성일 때 대사 합성·보이스 선택·미리듣기 화면(또는 생성 화면 내 음성 합성 절)을 제공하고, 외부 이미지 생성(`@cs/image`)이 켜진 구성일 때 프롬프트·모델/크기/품질·참조/마스크 이미지 실행 폼(또는 생성 화면 내 외부 이미지 절)과 `@cs/ui-manage`의 `agent_run` 설정 스위치를 함께 제공한다.
   4. 설정 화면("ComfyUI 서버" → 모델 목록)과 워크플로 준비 점검에서 미확인·충돌 모델 파일의 계열을 사용자가 직접 지정해 두는 저장소(`$DSH_HOME` 저장소 도메인)와 선택 드롭다운을 연결한다(`4-4` 후속 마감).
-- **완료 기준**: 장소·화풍 CRUD, 공용 라이브러리 등록·가져오기·동기화, 음성 합성 폼, 모델 계열 수동 지정 반영 조합 시험 통과.
+- **완료 기준**: 장소·화풍 CRUD, 공용 라이브러리 등록·가져오기·동기화, 음성 합성 폼, 외부 이미지 생성 폼·설정 스위치, 모델 계열 수동 지정 반영 조합 시험 통과.
 
 ---
 
@@ -324,9 +341,9 @@
      - `cs-director` (**디렉터**, 새 드라마 채팅의 기본 선택 가능): 이야기(작가) → 사용자 확인 → 연출(연출자) → 사용자 확인 → 제작(작업자) → 검수(검수자) → 원인 단계별 재작업(같은 역할 최대 2회 재시도 후 사용자에게 보고) 지휘. 작업자의 변명·추론을 검수자에게 넘기지 않고 대본·샷 리스트·결과물만 넘기는 원칙 포함.
      - `cs-writer` (**작가**, `story` 단계 담당): 시놉시스, 캐릭터·장소 설정 제안, 회차별 대본(행동 지문, 음성 합성 길이로 끊은 화자 대사, 예상 분량) 문서 작성.
      - `cs-planner` (**연출자**, `direction` 단계 담당): 화풍 설정, 씬·샷 리스트(구도·카메라 무브·길이·연속성 구분 `independent | cut | continue_previous`·워크플로/모델·레퍼런스 배정) 작성.
-     - `cs-producer` (**제작 작업자**, `production` 단계 담당): ComfyUI 워크플로 패치·실행, `grab_still` 연속 샷 체이닝, Blender 렌더, 대사 TTS·오디오 분할/배속, 타임라인 배치·내보내기 수행.
+     - `cs-producer` (**제작 작업자**, `production` 단계 담당): ComfyUI 워크플로 패치·실행, `grab_still` 연속 샷 체이닝, 외부 이미지 API 생성(`cs_image_generate`), Blender 렌더, 대사 TTS·오디오 분할/배속, 타임라인 배치·내보내기 수행.
      - `cs-reviewer` (**검수자**, `review` 담당): `cs_media_inspect`·`cs_media_view`·`cs_media_transcribe`로 프레임·음량·무음·경계면·대사를 대조하고 `cs_review_submit`으로 원인 단계별 판정 기록.
-  4. **역할별 도구 가드**: 프로젝트 계층의 연산 실행기(또는 `prepareToolCall`)가 세션의 에이전트 프리셋에 맞지 않는 쓰기 호출(예: 작가·연출자·검수자가 `gen.run`이나 `blender.render`를 직접 부르는 것, 하위 제작 단계가 상위 `story`·`direction` 미해결 반려가 남았는데 강행하는 것)을 명확한 안내 문장으로 거절한다.
+  4. **역할별 도구 가드**: 프로젝트 계층의 연산 실행기(또는 `prepareToolCall`)가 세션의 에이전트 프리셋에 맞지 않는 쓰기 호출(예: 작가·연출자·검수자가 `gen.run`·`image.generate`·`blender.render`·`speech.synthesize`를 직접 부르는 것, 하위 제작 단계가 상위 `story`·`direction` 미해결 반려가 남았는데 강행하는 것)을 명확한 안내 문장으로 거절한다.
   5. `@cs/ui-shell`: 내비게이터의 "새 채팅" 메뉴와 프로젝트 틀에서 우리 프리셋 목록(`디렉터`, `스튜디오 범용`, 개별 역할)을 골라 세션을 열 수 있게 하고, `followAgentPreset`은 "우리 프리셋 집합(`CS_AGENT_PRESETS`)" 안에 있으면 되돌리지 않고 외부 프리셋(`standard` 등)일 때만 되돌리게 고친다.
 - **완료 기준**: 프리셋별 도구 목록·페르소나·위임 `cwd` 차단·역할 가드·검수 미해결 라우팅 가드를 검증하는 단위 시험 및 가짜 LLM 멀티턴 위임 조합 시험 통과.
 
@@ -346,10 +363,10 @@
 - **대상**: `@cs/procedures`(`packages/procedures/skills/*.md`), `tests/integration/procedures.test.ts`, 신규 `tests/integration/drama-goal.test.ts`.
 - **구현 항목**:
   1. DreamVerse의 `story-directing`·`video-directing`·`timeline-editing`과 우리 도메인 규칙(제안 후 승인, 5역할 협업, Comfy 그래프 패치)을 결합한 절차 스킬 작성·갱신:
-     - `cs-drama-directing.md`: 시놉시스(`doc.create`) → 회차 대본(`from` 연결) → 샷 리스트·시네마틱 프로필 작성 후 **사용자 확인 대기** → 캐릭터·장소·화풍 레퍼런스 준비 → 샷 순서대로 생성·연속성 연결 → 대사 음성(`cs_speech_synthesize` 또는 오디오 워크플로) 및 `cs_audioedit_*` 맞춤 → 검수(`cs_review_submit`) → 타임라인 조립(`cs_timeline_create`, `cs_timeline_sound_add`, `cs_timeline_subtitle_set`) → 최종 내보내기(`cs_timeline_export`).
+     - `cs-drama-directing.md`: 시놉시스(`doc.create`) → 회차 대본(`from` 연결) → 샷 리스트·시네마틱 프로필 작성 후 **사용자 확인 대기** → 캐릭터·장소·화풍 레퍼런스 준비 → 샷 순서대로 생성(ComfyUI 또는 선택적 외부 이미지 API `cs_image_generate`)·연속성 연결 → 대사 음성(`cs_speech_synthesize` 또는 오디오 워크플로) 및 `cs_audioedit_*` 맞춤 → 검수(`cs_review_submit`) → 타임라인 조립(`cs_timeline_create`, `cs_timeline_sound_add`, `cs_timeline_subtitle_set`) → 최종 내보내기(`cs_timeline_export`).
      - `cs-shot-continuity.md`: 연속 연결(`continue_previous`) 샷을 찍기 전 앞 샷의 마지막 구간(`at: "last"`, 종료 0.5초·1.0초 전) 스틸 추출·확인(`cs_asset_grab_still` → `cs_media_view`), 미완료 동작·조명·소품 상태 기록, 새 샷 완료 후 앞뒤 경계 스틸 비교(`pass | minor_issue | fail`) 절차.
      - `cs-timeline-editing.md`: 트림·분할·교체·재촬영(`based_on` + `supersedes`)·배경음 볼륨 감쇠(`-18~-12 dB`)·`stale` 클립 재작업 합의·MP4 내보내기 매핑 표.
-     - 기존 절차(`cs-characters.md`, `cs-generate.md`, `cs-documents.md`, `cs-check-media.md`)도 새로 생긴 장소·화풍·공용 라이브러리·계보(`from`, `based_on`)·검수 도구에 맞춰 갱신한다.
+     - 기존 절차(`cs-characters.md`, `cs-generate.md`, `cs-documents.md`, `cs-check-media.md`)도 새로 생긴 장소·화풍·공용 라이브러리·선택적 외부 이미지 도구(`cs_image_generate`, `cs_image_targets`)·계보(`from`, `based_on`)·검수 도구에 맞춰 갱신한다.
   2. `tests/integration/procedures.test.ts`: 모든 절차 스킬이 가리키는 `cs_*` 도구가 실제 등록된 도구 목록에 있는지 전수 검증한다.
   3. **`tests/integration/drama-goal.test.ts`**: 위 "5. 두 번째 목표 — AI 드라마 한 줄기" 전 과정을 가짜 LLM + 가짜 ComfyUI + 가짜 TTS + 실제 `ffmpeg` + 헤드리스 브라우저(캔버스·타임라인·검수 카드·완성 MP4 에셋 확인)로 끝까지 돌려 검증한다.
 - **완료 기준**: `pnpm check` 및 `pnpm test:integration` 전체(`drama-goal.test.ts` 포함) 콘솔·페이지 오류 0건 통과.
