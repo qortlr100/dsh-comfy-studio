@@ -16,4 +16,6 @@ export const OPERATION_LABELS = {
   folderUpdate: "폴더 수정",
   folderDelete: "폴더 삭제",
   list: "에셋 목록",
+  grabStill: "스틸 프레임 추출",
+  cutSegment: "영상 구간 자르기",
 } as const;

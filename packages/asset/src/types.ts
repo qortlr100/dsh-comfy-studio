@@ -23,7 +23,28 @@ export const ASSET_OPERATIONS = {
   folderUpdate: "asset.folder_update",
   folderDelete: "asset.folder_delete",
   list: "asset.list",
+  grabStill: "asset.grab_still",
+  cutSegment: "asset.cut_segment",
 } as const;
+
+/** Target frame position accepted by `asset.grab_still`. */
+export type StillAt = "first" | "last" | number;
+
+/** Report payload written by `asset.grab_still`. */
+export interface AssetStillReport {
+  at: StillAt;
+  width?: number;
+  height?: number;
+}
+
+/** Report payload written by `asset.cut_segment`. */
+export interface AssetSegmentReport {
+  in_sec: number;
+  out_sec: number;
+  width: number;
+  height: number;
+  duration_sec?: number;
+}
 
 /** The routes the component registers on dsh's connection (owner only). */
 export const ASSET_ROUTES = {

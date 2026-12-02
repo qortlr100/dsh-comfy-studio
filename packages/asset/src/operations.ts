@@ -7,7 +7,14 @@
  */
 import { ProjectError } from "@cs/project";
 import type { OperationSpec } from "@cs/project";
-import type { AssetId, ProjectRecord, ProjectState, RecordId, RunRequest } from "@cs/project/types";
+import type {
+  AssetId,
+  ProjectId,
+  ProjectRecord,
+  ProjectState,
+  RecordId,
+  RunRequest,
+} from "@cs/project/types";
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { z as zod } from "zod";
 import { decodeCursor, listAssets, type AssetListQuery } from "./library.ts";
@@ -22,6 +29,7 @@ import {
   type AssetSlice,
   type StoredAsset,
 } from "./types.ts";
+import { assetVideoOperations, type AssetFfmpeg } from "./video-ops.ts";
 
 /** What the operations need from the host. */
 export interface OperationDeps {
@@ -29,6 +37,10 @@ export interface OperationDeps {
   entry(asset: AssetId): StoredAsset | undefined;
   /** The absolute path of the asset's bytes; throws ProjectError `unknown_asset`. */
   path(asset: AssetId): string;
+  /** Absolute path of the asset inside `project`'s own folder, or null if absent there. */
+  pathIn?: (project: ProjectId, asset: AssetId) => string | null;
+  /** Optional `@cs/ffmpeg` runner used by `asset.grab_still` and `asset.cut_segment`. */
+  ffmpeg?: () => AssetFfmpeg | undefined;
   /** The URL that serves the asset. */
   url(asset: AssetId): string;
   /** The agent tool name of a registered operation; null for an unknown operation or one that has no agent tool. */
@@ -674,5 +686,24 @@ export function assetOperations(deps: OperationDeps): OperationSpec[] {
     },
   };
 
-  return [importAssets, review, move, tag, remove, folderCreate, folderUpdate, folderDelete, list];
+  return [
+    importAssets,
+    review,
+    move,
+    tag,
+    remove,
+    folderCreate,
+    folderUpdate,
+    folderDelete,
+    list,
+    ...assetVideoOperations({
+      entry: (asset) => deps.entry(asset),
+      path: (asset) => deps.path(asset),
+      ...(deps.pathIn === undefined ? {} : { pathIn: deps.pathIn }),
+      ...(deps.ffmpeg === undefined ? {} : { ffmpeg: deps.ffmpeg }),
+      inputsOf,
+      libraryOf,
+      requireInLibrary,
+    }),
+  ];
 }

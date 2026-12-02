@@ -45,6 +45,14 @@ export {
   type ChatAttachmentDeps,
 } from "./chat-attachments.ts";
 export { describeAsset, type MentionDeps } from "./mention.ts";
+export {
+  SEGMENT_FILE,
+  STILL_FILE,
+  cutSegment,
+  grabStill,
+  parseStillAt,
+  type AssetFfmpeg,
+} from "./video-ops.ts";
 
 declare module "@deepseek-ai/cordis" {
   interface Context {
@@ -138,6 +146,8 @@ export default class CsAsset extends Service {
     const specs = assetOperations({
       entry: (asset) => this.files.find(asset),
       path: (asset) => this.files.path(asset),
+      pathIn: (project, asset) => this.files.pathIn(project, asset),
+      ffmpeg: () => ctx.get("csFfmpeg"),
       url: (asset) => this.files.url(asset),
       toolOf,
     });

@@ -9,9 +9,9 @@
 | 저장소      | https://github.com/fastvideo-project/dreamverse-harness                                      |
 | 커밋        | `ec0ac62760e3b7b2ba058941eaf6a15c3a16a3cf`                                                    |
 | 라이선스    | MIT                                                                                          |
-| 가져온 것   | `packages/dv/project/`의 `src/`, `tests/`, `CONTRACTS.md`. `packages/dv/api/`의 `src/` 가운데 `index.ts`, `api.ts`, `wire.ts`, `events.ts`, `summaries.ts`, `projects-admin.ts`. `packages/dv/models/`의 `src/index.ts`와 `src/types.ts`의 틀. `packages/dv/ffmpeg/`의 `src/index.ts`와 `tests/ffmpeg.spec.ts`. `packages/dv/asset-pool/`의 `src/index.ts` 가운데 저장소 부분과 `src/types.ts`의 `Asset`. `packages/dv/chat-references/`의 `src/index.ts`와 `src/expand.ts`의 방식 |
-| 이 저장소의 자리 | `packages/project/`(`@cs/project`). 시험은 `src/*.test.ts`와 `src/testing/`으로 옮겼다. `packages/api/`(`@cs/api`). `packages/catalog/`(`@cs/catalog`). `packages/ffmpeg/`(`@cs/ffmpeg`). `packages/asset/src/store.ts`(`@cs/asset`). `packages/chat-references/`(`@cs/chat-references`)와 `packages/asset/src/chat-attachments.ts` |
-| 가져온 때   | 2026-11-27(단계 2-0), 2026-11-28(단계 2-2, 2-1, 3-0), 2026-11-29(단계 2-3b, 2-5)             |
+| 가져온 것   | `packages/dv/project/`의 `src/`, `tests/`, `CONTRACTS.md`. `packages/dv/api/`의 `src/` 가운데 `index.ts`, `api.ts`, `wire.ts`, `events.ts`, `summaries.ts`, `projects-admin.ts`. `packages/dv/models/`의 `src/index.ts`와 `src/types.ts`의 틀. `packages/dv/ffmpeg/`의 `src/index.ts`와 `tests/ffmpeg.spec.ts`. `packages/dv/asset-pool/`의 `src/index.ts` 가운데 저장소와 `asset.grab_still`·`asset.cut_segment` 부분, `src/types.ts`의 `Asset`. `packages/dv/audio-edit/`의 `src/index.ts`와 `tests/audio-edit.spec.ts`. `packages/dv/chat-references/`의 `src/index.ts`와 `src/expand.ts`의 방식 |
+| 이 저장소의 자리 | `packages/project/`(`@cs/project`). 시험은 `src/*.test.ts`와 `src/testing/`으로 옮겼다. `packages/api/`(`@cs/api`). `packages/catalog/`(`@cs/catalog`). `packages/ffmpeg/`(`@cs/ffmpeg`). `packages/asset/src/store.ts`·`packages/asset/src/video-ops.ts`(`@cs/asset`). `packages/audio-edit/`(`@cs/audio-edit`). `packages/chat-references/`(`@cs/chat-references`)와 `packages/asset/src/chat-attachments.ts` |
+| 가져온 때   | 2026-11-27(단계 2-0), 2026-11-28(단계 2-2, 2-1, 3-0), 2026-11-29(단계 2-3b, 2-5), 2026-12-02(단계 6-0) |
 
 `packages/project/`에서 바꾼 것(상세는 `docs/archive/PLAN_2-0.md`):
 
@@ -49,12 +49,17 @@
 - 동작을 고친 곳: ffprobe의 출력이 JSON이 아니면 `FfmpegError`로 거절한다(원본은 `SyntaxError`가 그대로 나간다). 출력은 타입 가드로 읽는다.
 - 시험: 원본의 경우를 옮기고 가짜 실행 파일로 도는 경우를 더했다. 실제 ffmpeg이 필요한 경우는 ffmpeg이 없으면 건너뛴다.
 
-`packages/asset/src/store.ts`에서 가져온 것과 바꾼 것(상세는 같은 문서):
+`packages/asset/src/store.ts`와 `packages/asset/src/video-ops.ts`에서 가져온 것과 바꾼 것(상세는 같은 문서 및 `docs/archive/PLAN_6-0.md`):
 
-- 가져온 것은 저장소다: 바이트의 SHA-256을 id로 프로젝트 폴더에 두는 방식, 추가만 하는 색인, 다른 프로젝트 폴더에서 에셋을 찾는 방식, ffprobe로 크기와 길이를 덧붙이는 방식.
+- 가져온 것은 저장소와 영상 가공 연산(`asset.grab_still`, `asset.cut_segment`)이다: 바이트의 SHA-256을 id로 프로젝트 폴더에 두는 방식, 추가만 하는 색인, 다른 프로젝트 폴더에서 에셋을 찾는 방식, ffprobe로 크기와 길이를 덧붙이는 방식, 마지막 프레임 3단계 폴백과 H.264/AAC 구간 재인코딩.
 - 이름: `@dv/asset-pool` → `@cs/asset`, 디렉터리 `.dreamverse/assets` → `.comfy-studio/assets`.
-- 가져오지 않은 것: 연산(`asset.import`, `asset.grab_still`, `asset.cut_segment`, `asset.place`), 캔버스에 기대는 부분, 인증 없는 날 라우트(`/dv/assets/<id>`). 연산, 리듀서, 라우트, 썸네일은 새로 썼다.
-- 동작을 고친 곳: 파일로 받은 것은 전체를 메모리에 올리지 않고 조각으로 읽어 해시를 내며 복사한다. 색인의 줄은 스키마로 읽고 틀린 줄과 파일이 없는 줄은 건너뛴다.
+- 가져오지 않은 것: 연산(`asset.import`, `asset.place`), 캔버스에 기대는 부분, 인증 없는 날 라우트(`/dv/assets/<id>`). 나머지 연산, 리듀서, 라우트, 썸네일은 새로 썼다.
+- 동작을 고친 곳: 파일로 받은 것은 전체를 메모리에 올리지 않고 조각으로 읽어 해시를 내며 복사한다. 색인의 줄은 스키마로 읽고 틀린 줄과 파일이 없는 줄은 건너뛴다. `asset.grab_still`·`asset.cut_segment`에는 현재 프로젝트 라이브러리·소유권·MIME 검사와 취소 시그널 처리를 추가했다.
+
+`packages/audio-edit/`에서 가져온 것과 바꾼 것(`@dv/audio-edit` → `@cs/audio-edit`, 단계 `6-0`):
+
+- 가져온 것: `audioedit.split`(디코드 뒤 `silencedetect` 1 ms 끝 여백 내부 무음 분할·`at` 시각 분할)과 `audioedit.speed`(`speed`·`duration_sec` 목표 길이 배속 조절), `Config`(`pauseDb`, `minPauseSec`), `cutsAtPauses` 로직과 단위 시험 시나리오.
+- 바꾼 것: 서비스 이름을 `DvAudioEdit` → `CsAudioEdit`(`csAudioEdit`), 라벨을 한국어(`"오디오 분할"`, `"오디오 배속 조절"`)로 바꾸었다. `@cs/asset`에 직접 의존하지 않고 `ctx.csProject.assets()`를 통하며, 현재 프로젝트 라이브러리·소유권·`audio/` MIME 검사, `ffmpeg_unavailable` 실패 코드, `speed > 2` 구간을 `[0.5, 2.0]` 체인으로 쪼개는 `atempoChain`, `stderr` 대신 `ametadata=mode=delete` + `ametadata=mode=print` 메타데이터 파일(`parseSilenceMetadata`)을 통해 무음을 읽는 처리를 더했다.
 
 `packages/chat-references/`와 `packages/asset/src/chat-attachments.ts`가 본으로 삼은 것(상세는 `docs/archive/PLAN_2-5.md`):
 

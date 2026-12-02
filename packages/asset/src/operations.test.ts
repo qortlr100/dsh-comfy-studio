@@ -38,7 +38,7 @@ async function library(): Promise<{ f: Mounted; a: AssetId; b: AssetId; g: Asset
 }
 
 describe("the operation table", () => {
-  it("declares the nine operations with their agent values and flags", async () => {
+  it("declares the eleven operations with their agent values and flags", async () => {
     const f = await mount();
     const table = Object.fromEntries(
       f.operations.map((spec) => [
@@ -47,12 +47,28 @@ describe("the operation table", () => {
           agent: spec.agent ?? "run",
           readOnly: spec.readOnly === true,
           outsideHistory: spec.outsideHistory === true,
+          resource: spec.resource,
+          background: spec.background === true,
+          deterministic: spec.deterministic,
         },
       ]),
     );
-    const plain = { readOnly: false, outsideHistory: false };
+    const plain = {
+      readOnly: false,
+      outsideHistory: false,
+      resource: "none",
+      background: false,
+      deterministic: false,
+    };
     expect(table).toEqual({
-      "asset.import": { agent: "none", readOnly: false, outsideHistory: true },
+      "asset.import": {
+        agent: "none",
+        readOnly: false,
+        outsideHistory: true,
+        resource: "none",
+        background: false,
+        deterministic: false,
+      },
       "asset.review": { agent: "none", ...plain },
       "asset.move": { agent: "run", ...plain },
       "asset.tag": { agent: "run", ...plain },
@@ -60,16 +76,34 @@ describe("the operation table", () => {
       "asset.folder_create": { agent: "run", ...plain },
       "asset.folder_update": { agent: "run", ...plain },
       "asset.folder_delete": { agent: "propose", ...plain },
-      "asset.list": { agent: "run", readOnly: true, outsideHistory: false },
+      "asset.list": {
+        agent: "run",
+        readOnly: true,
+        outsideHistory: false,
+        resource: "none",
+        background: false,
+        deterministic: false,
+      },
+      "asset.grab_still": {
+        agent: "run",
+        readOnly: false,
+        outsideHistory: false,
+        resource: "cpu",
+        background: true,
+        deterministic: true,
+      },
+      "asset.cut_segment": {
+        agent: "run",
+        readOnly: false,
+        outsideHistory: false,
+        resource: "cpu",
+        background: true,
+        deterministic: true,
+      },
     });
     expect(Object.values(ASSET_OPERATIONS).toSorted()).toEqual(Object.keys(table).toSorted());
     for (const spec of f.operations) {
-      expect([spec.component, spec.version, spec.resource, spec.deterministic]).toEqual([
-        "asset",
-        "1",
-        "none",
-        false,
-      ]);
+      expect([spec.component, spec.version]).toEqual(["asset", "1"]);
       expect(spec.description.split(/\s+/).length).toBeLessThanOrEqual(80);
     }
   });
@@ -576,4 +610,62 @@ describe("references the preconditions cannot resolve", () => {
       expect(f.count()).toBe(before + 1);
     },
   );
+});
+
+describe("video operations preconditions", () => {
+  it("refuses invalid params, non-video inputs, and assets not in the library before writing a record", async () => {
+    const f = await mount();
+    const image = f.stored("pic", "image/png");
+    const video = f.stored("clip", "video/mp4");
+    const unstagedVideo = f.stored("unimported", "video/mp4");
+    await f.run("asset.import", {}, { role: "file", assets: [image, video] });
+    const before = f.count();
+
+    for (const at of [true, -0.5, "not-a-time", "   ", Number.POSITIVE_INFINITY]) {
+      expect(
+        (
+          await refusal(
+            f.run(ASSET_OPERATIONS.grabStill, { at }, { role: "video", assets: [video] }),
+          )
+        ).code,
+      ).toBe("invalid_params");
+    }
+
+    for (const params of [
+      { in_sec: -0.1, out_sec: 1 },
+      { in_sec: 2, out_sec: 2 },
+      { in_sec: 3, out_sec: 1 },
+      { in_sec: 0, out_sec: 0.0004 },
+      { in_sec: 0 },
+    ]) {
+      expect(
+        (
+          await refusal(
+            f.run(ASSET_OPERATIONS.cutSegment, params, { role: "video", assets: [video] }),
+          )
+        ).code,
+      ).toBe("invalid_params");
+    }
+
+    // Non-video asset, not-in-library video, missing input, and deleted asset are all refused.
+    expect(
+      (await refusal(f.run(ASSET_OPERATIONS.grabStill, {}, { role: "video", assets: [image] })))
+        .code,
+    ).toBe("invalid_inputs");
+    expect(
+      (
+        await refusal(
+          f.run(
+            ASSET_OPERATIONS.cutSegment,
+            { in_sec: 0, out_sec: 1 },
+            { role: "video", assets: [unstagedVideo] },
+          ),
+        )
+      ).code,
+    ).toBe("invalid_inputs");
+    expect(
+      (await refusal(f.run(ASSET_OPERATIONS.grabStill, {}, { role: "video", assets: [] }))).code,
+    ).toBe("invalid_inputs");
+    expect(f.count()).toBe(before);
+  });
 });

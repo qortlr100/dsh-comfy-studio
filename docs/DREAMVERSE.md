@@ -147,14 +147,14 @@ DreamVerse는 dsh 0.1.7-rc.1에서 갈라졌다. 서버 쪽 코드가 지금 쓰
 | `@dv/api`                                              | **가져왔다**(2-2) | `packages/api`(`@cs/api`)가 됐다. 경로는 `/api/cs/…`와 `/cs/events`다. 에셋 가져오기, 카탈로그, 스킬 업로드 라우트와 타임라인에 기대는 부분은 뺐다(`docs/ARCHITECTURE.md` "화면용 API"). |
 | `@dv/models`(카탈로그 틀)                              | **틀만 가져왔다**(2-1) | `packages/catalog`(`@cs/catalog`)가 됐다. 등록·조회·변경 알림·`whileServing`과 프리미티브마다의 타입 표(선언 병합)를 따랐다. 열쇠, 요청, 결과, 항목의 모양은 ComfyUI에 맞게 새로 정했다. 작업 구분(`TaskMap`), 모델 고르기 도구와 스킬, 대화별 모델 선택, 모델 적재 제어는 가져오지 않았다(`docs/ARCHITECTURE.md` "카탈로그 계약"). |
 | `@dv/generation`, `@dv/image-generate`                 | 참고(2-3d, 6-1b) | 생성 컴포넌트를 만드는 틀이다. 기본 생성(`@cs/generation`, 2-3d)은 ComfyUI 그래프 기반에 맞게 다시 썼고, 선택적 외부 OpenAI 호환 이미지 API(`/v1/images/*`) 생성은 카탈로그 `image`와 `@cs/image-provider`·`@cs/image`(6-1b)로 더한다(2026-12-02). |
-| `@dv/asset-pool`                                       | **가져와 고쳤다**(2-3b) + **추가 이식 예정**(6-0) | 에셋 저장소·폴더·태그·검토 상태를 `@cs/asset`으로 만들었다(2-3b). 빠져 있던 프레임 추출(`grab_still`)과 영상 구간 자르기(`cut_segment`)는 6-0에서 더한다. |
+| `@dv/asset-pool`                                       | **가져와 고쳤다**(2-3b, 6-0) | 에셋 저장소·폴더·태그·검토 상태를 `@cs/asset`으로 만들었고(2-3b), 영상 스틸 프레임 추출(`asset.grab_still`)과 구간 자르기(`asset.cut_segment`)를 6-0에서 이식했다. |
 | `@dv/character`, `@dv/reference-kit`                   | 참고(2-3e, 5-3)  | 버전을 가진 참조 대상의 틀이다. 캐릭터는 `@cs/character`로 새로 썼고(2-3e), 장소·화풍은 5-3에서 같은 참조 틀로 만든다. |
 | `@dv/chat-references` | 본으로 삼음(2-5) + 확장 예정(5-3, 6-2, 7-2) | 채팅에서 가리킨 것을 프로젝트 id로 바꾼다. 언급 풀이는 `@cs/chat-references`로, 첨부를 에셋으로 들이는 것은 `@cs/asset`으로 나눠 다시 썼다. 장소·화풍·타임라인·캔버스 종류의 언급과 캔버스 배치는 해당 단계에서 더한다. |
 | `@dv/inspector`, `@dv/ffmpeg`                          | **참고해 새로 썼다**(2-3b, 2-6) | `@cs/ffmpeg`과 `@cs/media`로 만들었다(2-3b, 2-6).                                                                        |
 | `@dv/canvas`와 `@dv/ui-canvas`                         | 가져와 고친다(7-2) | 가운데 주 작업대로 무한 캔버스(`@cs/canvas`, `@cs/ui-canvas`)를 도입한다(사용자가 정함, 2026-12-02. `docs/PLAN_DRAMA.md`). |
 | 프로바이더 여섯                                        | 가져오지 않는다  | 영상·이미지 모델 서버용이다. 프로바이더 하나의 모양만 본다.                                                              |
 | `@dv/location`, `@dv/style`                            | 가져와 고친다(5-3) | 다회차 드라마의 장소·배경 일관성과 화풍·색감 일관성을 맡는 기능 컴포넌트(`@cs/location`, `@cs/style`)로 옮긴다(2026-12-02). |
-| `@dv/audio-edit`, `@dv/audio-generate`                 | 가져와 고친다(6-0, 6-1) | 무음 기준 대사 분할과 속도 조절(`@cs/audio-edit`, 6-0)을 옮기고, 음성 생성은 카탈로그 `speech`와 `@cs/tts-provider`·`@cs/speech`(6-1) 및 ComfyUI 오디오 워크플로로 맡는다(2026-12-02). |
+| `@dv/audio-edit`, `@dv/audio-generate`                 | **가져와 고쳤다**(6-0) + 이식 예정(6-1) | 무음 기준 대사 분할과 `atempo` 체인 배속 조절은 `@cs/audio-edit`(6-0)로 옮겼고, 음성 생성은 카탈로그 `speech`와 `@cs/tts-provider`·`@cs/speech`(6-1) 및 ComfyUI 오디오 워크플로로 맡는다(2026-12-02). |
 | `@dv/timeline`와 `@dv/ui-timeline`                     | 가져와 고친다(6-2, 7-3) | 멀티트랙 비디오·오디오 타임라인 상태·렌더(`@cs/timeline`, 6-2)와 가운데 타임라인 편집기(`@cs/ui-timeline`, 7-3)로 옮긴다(2026-12-02). |
 | `@dv/workflow-story`와 `video-directing` 스킬          | 가져와 결합한다(8-3) | 스토리보드·샷 연속성·타임라인 조립 절차를 우리 ComfyUI 그래프·5역할 검수 체계에 맞춰 `@cs/procedures`에 이식한다(2026-12-02). |
 | `@dv/shot-render`                                      | 가져오지 않는다  | 프롬프트 기반 단일 샷 렌더다. 우리 구조에서는 ComfyUI 워크플로 실행(`@cs/generation`)이 그 자리를 맡는다.                |

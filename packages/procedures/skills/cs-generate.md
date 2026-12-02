@@ -7,7 +7,7 @@ Use this to make images, video, audio, or retakes by running a project workflow 
 3. Find the target with `cs_gen_targets`, unless the workflow sets a default.
 4. Write prompts with `cs-write-prompts`; load `cs-characters` for characters, and read referenced locations (`cs_loc_get`) or styles (`cs_style_get`).
 5. Set only changed fields (omitted fields keep defaults). Leave seeds alone unless asked; `cs_gen_get` shows seeds.
-6. Pass media inputs (`cs_asset_list` or earlier outputs) paired with matching-kind field IDs.
+6. Pass media inputs (`cs_asset_list` or earlier outputs) paired with matching-kind field IDs. For continuous shots or timing adjustments: extract a frame from a video asset with `cs_asset_grab_still`, trim a clip with `cs_asset_cut_segment`, split dialogue at pauses or timestamps with `cs_audioedit_split`, or retime speech with `cs_audioedit_speed` (all run in the background; call `cs_proj_wait` before passing their outputs).
 7. Use only model files from the graph, field choices, or `cs_workflow_model_files`; offer same-family substitutes if missing.
 8. Run `cs_workflow_readiness`. Missing nodes or model files: tell the user and stop. Family warnings do not block; report them.
 9. Call `cs_gen_run` (keep `count` small). Pass `characters`, `locations`, `styles`, and `source_docs` (IDs or names) when generating from those profiles or documents. For retakes, set `retake_of` (and `replace: true` when superseding that batch so consumers turn stale).
