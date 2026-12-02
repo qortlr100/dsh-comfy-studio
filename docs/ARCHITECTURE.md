@@ -116,7 +116,7 @@ export function apply(ctx: Context): void {
 - `origin`은 누가(`actor`: `user`·`agent`·`system`), 어디서(`surface`: `chat`·`view`·`api`·`history`), 어느 세션·턴·도구 호출에서, 왜(`intent`) 했는지다. 기록마다 남는다. `view`는 우리 화면에서 한 사용자 동작이다.
 - 프로젝트 폴더의 `.comfy-studio/`에 `records.jsonl`(기록 줄과 갱신 줄, 추가만 한다)과 `line.json`(히스토리의 끝 `tip`과 현재 위치 `at`)이 있다. 이 디렉터리는 프로젝트 계층만 읽고 쓴다.
 - 에이전트에게 가는 것: 연산마다의 도구 `cs_<연산 이름>`, 프로젝트 도구 여덟 개(`cs_proj_create`, `_rename`, `_state`, `_history_list`, `_undo`, `_redo`, `_stale_accept`, `_wait`), 시스템 프롬프트의 `cs:project` 절(규칙만), 대화에 덧붙는 프로젝트 상태 메시지와 갱신 메시지. 에이전트가 이 도구들을 받고 규칙 절과 두 메시지가 실제 턴에 붙는다(**띄워 확인**, 2026-11-28: 실제 모델과 조합 시험 `tests/integration/chat.test.ts`. `docs/DSH.md` "실제 모델로 확인한 것").
-- 설정(번들의 `cs-project` 행): `projectsFolder`(새 프로젝트 폴더를 둘 곳. 환경 변수 `CS_PROJECTS_FOLDER`에서 읽고, 없거나 비어 있으면 `<사용자 홈>/comfy-studio-projects`), `cpuConcurrency`(4), `gpuConcurrency`(1), `promptSectionOrder`(4900).
+- 설정(번들의 `cs-project` 행): `projectsFolder`(새 프로젝트 폴더를 둘 곳. 환경 변수 `CS_PROJECTS_FOLDER`에서 읽고, 없거나 비어 있으면 `<사용자 홈>/comfy-studio-projects`), `cpuConcurrency`(4), `gpuConcurrency`(미지정 `gpu` 연산 한도, 기본 1), `gpuPerTargetConcurrency`(`resourceKey`별 한도, 기본 1), `gpuTotalConcurrency`(전체 `gpu` 상한, 기본 4), `promptSectionOrder`(4900). `OperationSpec.resourceKey?(request, state, checkpoint)`로 실행 자리 자원 키를 동적으로 정한다.
 - 프로젝트 규칙 절은 DreamVerse의 것을 뜻 그대로 옮겼다("모든 호출은 바로 히스토리의 단계다. 사용자가 변경을 승인하지 않는다"). 2-3a에서 예외를 더했다: 설명에 제안이라고 적힌 도구는 아무것도 바꾸지 않고 사용자의 결정을 기다린다(아래 "제안과 승인").
 
 ### 끝나지 않은 기록의 진행
@@ -127,14 +127,14 @@ export function apply(ctx: Context): void {
 
 4-2b에서 만들었다(2026-11-30). dsh가 꺼져도 서버(ComfyUI)는 실행을 계속하므로, 다시 뜬 dsh가 그 실행을 따라가 결과를 프로젝트에 넣는다. 사용자가 정한 것은 "이어받는다"이고(`docs/DECISIONS.md` "확정") 만드는 법은 Claude가 정했다("전제").
 
-- **이어받을 수 있는 연산**은 `OperationSpec.resumable`로 선언한다(`gen.run`과 `blender.render`). 그 연산의 `execute`는 실행 중에 `context.saveCheckpoint(값)`으로 체크포인트를 남기고, 다시 불릴 때 `context.checkpoint`로 마지막 값을 받는다(처음 실행이면 null).
+- **이어받을 수 있는 연산**은 `OperationSpec.resumable`로 선언한다(`gen.run`과 `blender.render`). 그 연산의 `execute`는 실행 중에 `context.saveCheckpoint(값)`으로 체크포인트를 남기고, 다시 불릴 때 `context.checkpoint`로 마지막 값을 받는다(처음 실행이면 null). `OperationSpec.resourceKey`가 있으면 재개 시에도 마지막 체크포인트를 함께 넘겨 같은 실행 자리 키를 계산한다.
 - **체크포인트는 기록 파일 밖에 있다**: `<프로젝트 폴더>/.comfy-studio/checkpoints/<기록 id>.json`. 임시 파일에 쓰고 이름을 바꿔 통째로 바꾸며, 기록이 끝나면(어떤 끝이든) 지운다. 기록 파일의 형식, 리듀서, 히스토리, 상태, 화면용 API는 그대로다. 이 파일도 프로젝트 계층만 쓴다. 비밀값을 넣지 않는다.
 - **다시 뜰 때**(`Runner.recover`): `pending` 기록은 전처럼 `cancelled`로 끝낸다. `running` 기록은 읽을 수 있는 체크포인트가 있으면 끝내지 않고 기다리게 두고(상태는 `running` 그대로), 없으면 전처럼 끝낸다. 끝난 기록의 남은 체크포인트 파일은 지운다.
-- **연산이 등록되면 이어서 실행한다.** 기다리는 기록의 연산이 등록되면 다음 작업 차례에 같은 기록으로 `execute`를 다시 부른다: `running`으로 다시 쓰지 않고, 끝나면 보통 실행과 같은 길로 마지막 갱신을 쓴다. 진행과 멈추기, 그 단계를 버리는 쓰기, 프로젝트 빼기도 보통 실행과 같다. 이어받은 실행은 연산이 선언한 자원(`gen.run`은 `gpu`, `blender.render`는 `none`)을 그대로 차지한다.
+- **연산이 등록되면 이어서 실행한다.** 기다리는 기록의 연산이 등록되면 다음 작업 차례에 같은 기록으로 `execute`를 다시 부른다: `running`으로 다시 쓰지 않고, 끝나면 보통 실행과 같은 길로 마지막 갱신을 쓴다. 진행과 멈추기, 그 단계를 버리는 쓰기, 프로젝트 빼기도 보통 실행과 같다. 이어받은 실행은 연산이 선언한 자원(`gen.run`은 `gpu`와 `gpu:<provider>/<target>` 자리 키, `blender.render`는 `none`)을 동기적으로 그대로 차지한다.
 - **기다림에는 끝이 있다.** 서비스가 뜬 뒤 `resumeGraceMs`(구성, 기본 120초) 안에 연산이 등록되지 않은 기록은 전과 같은 문장으로 `cancelled`가 된다. 등록된 연산이 이어받을 수 없는 것이거나 버전이 기록의 것과 다르면 바로 그렇게 끝난다. 기다리는 기록도 사용자가 멈출 수 있다.
 - **내려갈 때는 아무것도 취소하지 않는다.** dsh의 정상 종료는 서버에 취소를 보내지 않고(조합 시험이 본다) 기록은 `running`으로 남는다. 서비스가 내려가는 중에 체크포인트가 있는 실행이 멈추기 없이 실패하면 기록을 끝내지 않고 다음 시작에 넘긴다(내려가는 것이 발밑의 것을 치운 탓일 가능성이 크다). 서버에 취소를 보내는 것은 사용자의 멈추기뿐이다.
 - **같은 프로세스 안에서 서비스만 다시 실리면** 앞의 인스턴스가 아직 따라가는 기록은 이어받지 않고 전처럼 끝낸다(같은 실행을 둘이 따라가지 않게).
-- 확인: 단위 시험(`packages/project/src/resume.test.ts`·`checkpoints.test.ts`, `packages/generation`, `packages/comfy-provider`, `packages/blender`)과 조합 시험 `tests/integration/resume.test.ts`·`tests/integration/blender.test.ts`(실제 dsh를 내렸다 같은 home으로 다시 띄운다. **띄워 확인**, 2026-11-30·2026-12-02). 실제 local ComfyUI로 한 번 봤다(**띄워 확인(실험)**: 재시작이 끊은 실행이 이어받아져 PNG가 검토 대기로 들어왔다). Comfy Cloud와 Modal은 가짜 서버로 같은 것을 봤다(조합 시험 `comfy-kinds`, **띄워 확인**(우리 쪽만), 2026-11-30. 4-3).
+- 확인: 단위 시험(`packages/project/src/resume.test.ts`·`checkpoints.test.ts`·`scheduler.test.ts`, `packages/generation`, `packages/comfy-provider`, `packages/blender`)과 조합 시험 `tests/integration/resume.test.ts`·`tests/integration/blender.test.ts`·`tests/integration/comfy-provider.test.ts`(실제 dsh를 내렸다 같은 home으로 다시 띄운다. **띄워 확인**, 2026-11-30·2026-12-02). 실제 local ComfyUI로 한 번 봤다(**띄워 확인(실험)**: 재시작이 끊은 실행이 이어받아져 PNG가 검토 대기로 들어왔다). Comfy Cloud와 Modal은 가짜 서버로 같은 것을 봤다(조합 시험 `comfy-kinds`, **띄워 확인**(우리 쪽만), 2026-11-30. 4-3). 5-1부터 재개된 `gen.run`의 `gpu:<provider>/<target>` 점유와 다중 서버 병렬 실행도 `resume.test.ts`와 `comfy-provider.test.ts`로 확인했다(**띄워 확인**, 2026-12-02).
 
 ### 변경 하나가 흐르는 길
 
@@ -484,7 +484,7 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 - **중지.** 서버에 취소를 한 번 보낸다. 큐에서 빠졌으면 거절하고, 이미 끝났으면 출력과 `done`까지 낸다. 실행 중이었으면 서버의 끝 상태를 30초까지 기다린다(성공으로 끝났으면 출력을 살리고, 아니면 거절한다). 순회를 일찍 그만두면 끝나지 않은 실행에 취소를 보내고 기다리지 않는다.
 - **출력.** 저장된 출력이 하나라도 있으면 임시 출력은 내지 않는다. 파일 하나를 받지 못하면 그것만 빼고 로그에 적으며, 전부 받지 못한 때만 실행이 실패한다. 파일 하나는 512 MB까지다.
 - **글에 비밀값이 없다.** 사실, 문제, 거절 사유, 오류의 글은 그 서버의 비밀값을 지우고(`csComfyServers.open(id)`가 주는 `scrub`) 1,000자로 자른다. 프로바이더는 키를 받지 않는다.
-- **실행 중에 서버가 등록부에서 빠지면** 그 실행은 이미 쥔 백엔드로 끝까지 간다. 한 항목에서 동시에 도는 실행은 프로바이더가 막지 않는다(프로젝트 계층의 스케줄러가 `gpu` 자원을 하나로 센다).
+- **실행 중에 서버가 등록부에서 빠지면** 그 실행은 이미 쥔 백엔드로 끝까지 간다. 같은 실행 자리(`gpu:<provider>/<target>`)에서는 기본적으로 한 번에 하나씩만 돌고(스케줄러의 `gpuPerTargetConcurrency`), 서로 다른 실행 자리는 전체 상한(`gpuTotalConcurrency`) 안에서 병렬로 돈다.
 - **서버 조회**(`nodeCatalog`, `listModelFiles`, `modelFileMetadata`, `listRuns`)는 백엔드에 그 메서드가 있는 종류의 항목에만 있다. **성공한 답도 그 서버의 `scrub`을 거친다**(4-4, 2026-11-30. `text.ts`의 `scrubAnswer`): 서버는 받은 키를 알고 있어서 노드의 이름·설명·기본값, 파일 이름, 메타데이터, 실행 기록의 그래프에 그것을 실어 보낼 수 있고, 이 답은 에이전트(와 LLM 프로바이더), 브라우저, 기록으로 간다. 비밀값이 든 문자열과 키만 바뀌고(그 자리는 `[redacted]`) 나머지는 그대로다(실패의 글과 달리 길이를 자르지 않고 공백을 접지 않는다: 파일 이름과 기본값은 그래프에 그대로 들어가야 한다). `validate`가 쓰는 노드 카탈로그도 걸러진 것이다. 단위 시험과, 자기 키를 답에 싣는 가짜 서버를 쓰는 조합 시험 `workflow-lookups`로 확인했다(**띄워 확인**). `resume`은 실행 자리가 되는 종류의 항목에 늘 있다(4-2b): 제출 없이 그 실행을 따라가 출력과 `done`을 낸다. 소켓은 열지 않는다(ComfyUI는 실행의 진행을 그 실행을 넣은 클라이언트에게만 보낸다). 그래서 이어받은 실행은 단계 진행 없이 완료 판정과 출력 수집만 하고, 바로 한 번 폴링한다(아무도 따라가지 않는 동안 끝났을 수 있다).
 - **서버가 잊은 실행**(4-2b, 5-0): 자체 호스팅 ComfyUI는 모르는 실행을 "아직"으로 답해서, 서버가 재시작하면 폴링이 끝나지 않는다. 백엔드의 선택 메서드 `knows(실행 id)`(`local`만 있다. 큐의 실행 중·대기 목록을 먼저 보고 그다음 히스토리를 본다)로 묻는다: "아직"인 폴링 열 번마다(`lostCheckEvery`), 이어받은 실행은 첫 폴링에서도. 두 번 이어서 모른다고 답하면 실행을 실패로 끝내고("The ComfyUI server no longer has the run …") 취소는 보내지 않는다. 묻기 자체가 실패하면 답으로 치지 않는다. `backend.result(run)`이 `ComfyUnknownJobError`(Cloud `/api/job/{id}/status` 404)를 두 번 이어서 던져도 같은 문장으로 취소 없이 즉시 실패한다(`comfy-kinds` **띄워 확인**, 2026-12-02). 보통 실행에도 적용된다.
 
@@ -510,7 +510,7 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 - **Modal의 콜드 스타트**는 그동안 `/status`가 `IN_QUEUE`로 답하므로 대기일 뿐이다. 게이트웨이의 일시 오류(503)는 폴링의 실패로 세어 다시 묻는다.
 - **Modal 출력은 다 받은 뒤에만 정리한다**(4-2의 규칙 그대로). 볼륨 경로에 빈·`.`·`..` 조각이 있으면 받지도 지우지도 않는다(라이브러리가 거른다. 4-3).
 - **서버가 결과에 단 글**(Modal 워커의 `errors`, 받을 수 없는 출력)은 라이브러리가 찍지 않고 결과의 `warnings`로 넘긴다. 프로바이더가 그 서버의 `scrub`을 거쳐 로그에 쓴다.
-- **동시에 도는 생성**은 서버가 여럿이어도 전체에서 하나다(프로젝트 계층의 `gpu` 자원 하나. Claude가 고른 4-3의 기본값, `docs/DECISIONS.md` "전제").
+- **동시에 도는 생성**은 5-1부터 실행 자리(`gpu:<provider>/<target>`)마다 1개(`gpuPerTargetConcurrency`), 전체 상한 4개(`gpuTotalConcurrency`)로 돈다(`4-3`의 단일 `gpu` 기본값을 넓힘, `docs/DECISIONS.md` "전제").
 
 ## 두 계약
 

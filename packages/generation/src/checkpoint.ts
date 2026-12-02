@@ -130,3 +130,12 @@ export function readCheckpoint(
   if (!runs.every((run) => run.outputs.every(known))) return null;
   return { v: 1, target, runs, current };
 }
+
+/**
+ * Read only the target key from a saved v1 checkpoint so the scheduler can reserve the same server slot on resume
+ * even when the catalog changed while the host was down.
+ */
+export function readCheckpointTarget(value: unknown): WorkflowTarget | null {
+  const parsed = checkpointSchema.safeParse(value);
+  return parsed.success ? parsed.data.target : null;
+}

@@ -35,7 +35,7 @@ import {
   writeCheckpoint,
 } from "./checkpoints.ts";
 import { discardedSteps } from "./history.ts";
-import type { OperationSpec } from "./operation-types.ts";
+import type { OperationSpec, ResourceKeyCall } from "./operation-types.ts";
 import type { RecordProgresses } from "./progress.ts";
 import type { ReducerRegistry } from "./reducers.ts";
 import type { RecordLineInput, RecordStore } from "./record-store.ts";
@@ -177,6 +177,31 @@ function resolvedAssetsKey(inputs: RecordInput[]): string {
  */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Safely compute an operation's dynamic `gpu` slot key without throwing into `run` or `executeOperation`.
+ * @param spec - the operation specification.
+ * @param request - the call parameters and inputs.
+ * @param state - the project state at the record's parent.
+ * @param checkpoint - the saved checkpoint when resuming; null otherwise.
+ * @param warn - logs a faulty `resourceKey` callback instead of stranding the record.
+ */
+function resolveResourceKey(
+  spec: OperationSpec,
+  request: ResourceKeyCall,
+  state: ProjectState,
+  checkpoint: unknown,
+  warn: (message: string) => void,
+): string | null {
+  if (spec.resource !== "gpu" || spec.resourceKey === undefined) return null;
+  try {
+    const key = spec.resourceKey(request, state, checkpoint);
+    return typeof key === "string" && key !== "" ? key : null;
+  } catch (error: unknown) {
+    warn(`resourceKey of ${spec.name} failed: ${messageOf(error)}`);
+    return null;
+  }
 }
 
 /**
@@ -466,12 +491,16 @@ export class Runner {
           : this.appendStep(request.project, line);
       // Queued under the lock, so that a `cancel` of the record always finds it queued, executing or started.
       if (after !== undefined) {
+        const resourceKey = resolveResourceKey(spec, request, state, null, (message) => {
+          this.warn(message);
+        });
         scheduler.enqueue(
           request.project,
           appended.id,
           spec.resource,
           after,
           spec.pendingInputRoles ?? [],
+          resourceKey,
         );
       } else {
         // Taken under the lock, so the turns of a project are in the order of its records, and a `cancel` or a
@@ -698,30 +727,41 @@ export class Runner {
     signal?.addEventListener("abort", stop, { once: true });
     this.executing.set(record, controller);
     this.executingIn.set(record, project);
-    let running: ProjectRecord;
-    let release: (() => void) | null = null;
-    if (resumed === null) {
-      running = await this.update(project, {
-        update: record,
-        status: "running",
-        started_at: new Date().toISOString(),
-      });
-    } else {
-      running = pending;
-      release = this.deps.scheduler.occupy(project, record, spec.resource);
-      this.deps.progress.open(project, record);
-    }
     const file = resumed?.file ?? (isResumable(spec) ? this.checkpointPath(project, record) : null);
     if (file !== null) {
       this.checkpointFiles.set(record, file);
       EXECUTING_HERE.add(file);
     }
+    let running: ProjectRecord = pending;
+    let release: (() => void) | null = null;
     let scratchDir: string | null = null;
     // Set when the record is left `running` with its checkpoint for the next start (see the catch below).
     let left = false;
     try {
-      // `parents[0]` always exists: an operation record follows at least the project's `proj.create` record.
-      const state = reducers.stateAt(project, running.parents[0] ?? running.id);
+      let state: ProjectState;
+      if (resumed === null) {
+        running = await this.update(project, {
+          update: record,
+          status: "running",
+          started_at: new Date().toISOString(),
+        });
+        // `parents[0]` always exists: an operation record follows at least the project's `proj.create` record.
+        state = reducers.stateAt(project, running.parents[0] ?? running.id);
+      } else {
+        running = pending;
+        state = reducers.stateAt(project, running.parents[0] ?? running.id);
+        const resourceKey = resolveResourceKey(
+          spec,
+          running,
+          state,
+          resumed.checkpoint,
+          (message) => {
+            this.warn(message);
+          },
+        );
+        release = this.deps.scheduler.occupy(project, record, spec.resource, resourceKey);
+        this.deps.progress.open(project, record);
+      }
       scratchDir = await mkdtemp(join(tmpdir(), "cs-operation-"));
       // A user's stop that came before the operation started ends the record without starting it.
       if (controller.signal.reason === USER_STOP)

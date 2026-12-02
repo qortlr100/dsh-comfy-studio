@@ -538,6 +538,81 @@ describe("recover", () => {
     expect(rendered).toBe(1);
     expect(next.store.getRecord(project, render).status).toBe("done");
   });
+
+  it("holds only the resumed record's resourceKey slot so other targets run in parallel", async () => {
+    const m = startModules({ cpu: 4, gpu: 1, gpuPerTarget: 1, gpuTotal: 4 });
+    const project = await createTestProject(m);
+    const id = await leave(m, project, { checkpoint: { target: "a", run: "r-1" } });
+    const next = await restart(m);
+    const held = gate();
+    let resumed = false;
+    const seenCheckpoints: unknown[] = [];
+
+    next.runner.registerOperation(
+      follow({
+        resourceKey(call, _state, checkpoint) {
+          if (checkpoint !== undefined && checkpoint !== null) {
+            seenCheckpoints.push(checkpoint);
+            const target = Reflect.get(checkpoint, "target");
+            if (typeof target === "string") return `gpu:comfy/${target}`;
+          }
+          return typeof call.params["target"] === "string"
+            ? `gpu:comfy/${call.params["target"]}`
+            : "gpu:comfy/a";
+        },
+        execute: async () => {
+          resumed = true;
+          await held.promise;
+          return { outputs: [] };
+        },
+      }),
+    );
+
+    const executed: string[] = [];
+    next.runner.registerOperation(
+      follow({
+        name: "image.render",
+        resumable: false,
+        resourceKey: (call) =>
+          typeof call.params["target"] === "string" ? `gpu:comfy/${call.params["target"]}` : null,
+        execute: (context) => {
+          executed.push(String(context.params["target"]));
+          return Promise.resolve({ outputs: [] });
+        },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(resumed).toBe(true);
+    });
+    expect(seenCheckpoints).toEqual([{ target: "a", run: "r-1" }]);
+
+    const sameTarget = defined(
+      (
+        await next.runner.run({
+          ...request(project, "image.render"),
+          params: { target: "a" },
+        })
+      ).record,
+    ).id;
+    const otherTarget = defined(
+      (
+        await next.runner.run({
+          ...request(project, "image.render"),
+          params: { target: "b" },
+        })
+      ).record,
+    ).id;
+
+    await next.scheduler.wait(project, [otherTarget]);
+    expect(executed).toEqual(["b"]);
+    expect(next.store.getRecord(project, sameTarget).status).toBe("pending");
+
+    held.resolve();
+    await next.scheduler.wait(project, [id, sameTarget]);
+    expect(executed).toEqual(["b", "a"]);
+    expect(next.store.getRecord(project, sameTarget).status).toBe("done");
+  });
 });
 
 describe("ending a waiting record", () => {

@@ -23,10 +23,28 @@ import type { OperationSpec } from "./operation-types.ts";
 import type { RecordStore } from "./record-store.ts";
 import type { ProjectId, ProjectRecord, RecordId, RecordStatus } from "./types.ts";
 
+/** Default concurrent scheduled `gpu` records per non-empty `resourceKey`. */
+export const DEFAULT_GPU_PER_TARGET = 1;
+/** Default ceiling across all concurrent scheduled `gpu` records (targeted and untargeted). */
+export const DEFAULT_GPU_TOTAL = 4;
+
 /** The concurrency limits of the `cpu` and `gpu` resource classes. */
 export interface SchedulerLimits {
   cpu: number;
+  /** Concurrency limit for untargeted `gpu` operations (`resourceKey` omitted or `null`). */
   gpu: number;
+  /** Per-target concurrency limit for `gpu` operations with a non-empty `resourceKey` (default 1). */
+  gpuPerTarget?: number;
+  /** Overall ceiling across all running `gpu` records, targeted and untargeted (default `max(4, gpu)`). */
+  gpuTotal?: number;
+}
+
+/** Normalized concurrency limits held by {@link Scheduler}. */
+interface NormalizedLimits {
+  cpu: number;
+  gpu: number;
+  gpuPerTarget: number;
+  gpuTotal: number;
 }
 
 /** One scheduled record, from `enqueue` until its final update is written. */
@@ -34,6 +52,7 @@ interface ScheduledRecord {
   project: ProjectId;
   record: RecordId;
   resource: OperationSpec["resource"];
+  resourceKey: string | null;
   after: RecordId[];
   /** The operation's `pendingInputRoles`: inputs of these roles are not dependencies. */
   pendingInputRoles: readonly string[];
@@ -52,9 +71,12 @@ export class Scheduler {
   private readonly queue: ScheduledRecord[] = [];
   /** Records that left the queue and whose final update is not written yet (running, or being failed). */
   private readonly active = new Set<ScheduledRecord>();
-  /** Running records per limited resource class. */
+  /** Running records per limited resource class (`gpu` counts both targeted and untargeted records). */
   private readonly running = { cpu: 0, gpu: 0 };
-  /** Pending `wait` calls; each returns true once it resolved and can be dropped. */
+  /** Running untargeted `gpu` records (`resourceKey === null`). */
+  private runningUntargetedGpu = 0;
+  /** Running targeted `gpu` records by normalized `resourceKey`. */
+  private readonly runningByKey = new Map<string, number>();
   /** The pending {@link wait} calls: the project waited on and a check that resolves the call when it holds. */
   private readonly waiters = new Set<{ project: ProjectId; check: (gone?: boolean) => boolean }>();
   private disposed = false;
@@ -63,7 +85,7 @@ export class Scheduler {
 
   private readonly store: RecordStore;
   private readonly execute: (project: ProjectId, record: RecordId) => Promise<ProjectRecord>;
-  private readonly limits: SchedulerLimits;
+  private readonly limits: NormalizedLimits;
 
   /**
    * @param store - the record store.
@@ -77,7 +99,9 @@ export class Scheduler {
   ) {
     this.store = store;
     this.execute = execute;
-    this.limits = limits;
+    const gpuPerTarget = limits.gpuPerTarget ?? DEFAULT_GPU_PER_TARGET;
+    const gpuTotal = limits.gpuTotal ?? Math.max(DEFAULT_GPU_TOTAL, limits.gpu);
+    this.limits = { cpu: limits.cpu, gpu: limits.gpu, gpuPerTarget, gpuTotal };
   }
 
   /**
@@ -87,6 +111,7 @@ export class Scheduler {
    * @param resource - the operation's resource class.
    * @param after - records that must be done first, besides the records of its `{record, output}` inputs.
    * @param pendingInputRoles - the operation's `pendingInputRoles`; the records of those inputs are not waited for.
+   * @param resourceKey - optional dynamic slot key within `gpu`; ignored unless `resource === "gpu"`.
    */
   enqueue(
     project: ProjectId,
@@ -94,8 +119,10 @@ export class Scheduler {
     resource: OperationSpec["resource"],
     after: RecordId[],
     pendingInputRoles: readonly string[] = [],
+    resourceKey: string | null = null,
   ): void {
-    this.queue.push({ project, record, resource, after, pendingInputRoles });
+    const key = normalizeKey(resource, resourceKey);
+    this.queue.push({ project, record, resource, resourceKey: key, after, pendingInputRoles });
     this.pump();
   }
 
@@ -200,15 +227,28 @@ export class Scheduler {
    * @returns the release, to call once the record's final update is written (or could not be); a second call does
    *   nothing.
    */
-  occupy(project: ProjectId, record: RecordId, resource: OperationSpec["resource"]): () => void {
-    const item: ScheduledRecord = { project, record, resource, after: [], pendingInputRoles: [] };
-    if (resource !== "none") this.running[resource] += 1;
+  occupy(
+    project: ProjectId,
+    record: RecordId,
+    resource: OperationSpec["resource"],
+    resourceKey: string | null = null,
+  ): () => void {
+    const key = normalizeKey(resource, resourceKey);
+    const item: ScheduledRecord = {
+      project,
+      record,
+      resource,
+      resourceKey: key,
+      after: [],
+      pendingInputRoles: [],
+    };
+    this.takeSlot(item);
     this.active.add(item);
     let released = false;
     return () => {
       if (released) return;
       released = true;
-      if (resource !== "none") this.running[resource] -= 1;
+      this.freeSlot(item);
       this.active.delete(item);
       this.pump();
     };
@@ -247,12 +287,7 @@ export class Scheduler {
             continue;
           }
           if (readiness.kind === "waiting") continue;
-          if (
-            readiness.kind === "ready" &&
-            item.resource !== "none" &&
-            this.running[item.resource] >= this.limits[item.resource]
-          )
-            continue;
+          if (readiness.kind === "ready" && !this.hasRoom(item)) continue;
           this.queue.splice(this.queue.indexOf(item), 1);
           this.active.add(item);
           if (readiness.kind === "ready") this.start(item);
@@ -295,13 +330,52 @@ export class Scheduler {
     return waiting ? { kind: "waiting" } : { kind: "ready" };
   }
 
+  private hasRoom(item: ScheduledRecord): boolean {
+    if (item.resource === "none") return true;
+    if (item.resource === "cpu") return this.running.cpu < this.limits.cpu;
+    if (this.running.gpu >= this.limits.gpuTotal) return false;
+    if (item.resourceKey !== null) {
+      return (this.runningByKey.get(item.resourceKey) ?? 0) < this.limits.gpuPerTarget;
+    }
+    return this.runningUntargetedGpu < this.limits.gpu;
+  }
+
+  private takeSlot(item: ScheduledRecord): void {
+    if (item.resource === "none") return;
+    if (item.resource === "cpu") {
+      this.running.cpu += 1;
+      return;
+    }
+    this.running.gpu += 1;
+    if (item.resourceKey === null) {
+      this.runningUntargetedGpu += 1;
+    } else {
+      this.runningByKey.set(item.resourceKey, (this.runningByKey.get(item.resourceKey) ?? 0) + 1);
+    }
+  }
+
+  private freeSlot(item: ScheduledRecord): void {
+    if (item.resource === "none") return;
+    if (item.resource === "cpu") {
+      this.running.cpu -= 1;
+      return;
+    }
+    this.running.gpu -= 1;
+    if (item.resourceKey === null) {
+      this.runningUntargetedGpu -= 1;
+      return;
+    }
+    const next = (this.runningByKey.get(item.resourceKey) ?? 0) - 1;
+    if (next <= 0) this.runningByKey.delete(item.resourceKey);
+    else this.runningByKey.set(item.resourceKey, next);
+  }
+
   /**
    * Run a ready record through the runner and release its share of the resource class capacity when it ends.
    * @param item - a record that left the queue.
    */
   private start(item: ScheduledRecord): void {
-    const { resource } = item;
-    if (resource !== "none") this.running[resource] += 1;
+    this.takeSlot(item);
     // Start after the current walk, so that the runner's first steps never run inside it.
     void Promise.resolve()
       .then(() => this.execute(item.project, item.record))
@@ -313,7 +387,7 @@ export class Scheduler {
         },
       )
       .finally(() => {
-        if (resource !== "none") this.running[resource] -= 1;
+        this.freeSlot(item);
         this.active.delete(item);
         this.pump();
       });
@@ -356,4 +430,11 @@ export class Scheduler {
       [...this.active].some((item) => item.project === project)
     );
   }
+}
+
+function normalizeKey(
+  resource: OperationSpec["resource"],
+  resourceKey: string | null,
+): string | null {
+  return resource === "gpu" && resourceKey !== null && resourceKey !== "" ? resourceKey : null;
 }
