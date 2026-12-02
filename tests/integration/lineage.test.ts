@@ -297,6 +297,10 @@ test("propagates upstream document, character, and retake changes across the lin
         expect.arrayContaining([
           expect.objectContaining({
             role: "reference",
+            ref: { workflow, version: 1 },
+          }),
+          expect.objectContaining({
+            role: "reference",
             ref: { character: hanaId, version: 1 },
             resolved_asset: null,
           }),
@@ -384,6 +388,7 @@ test("propagates upstream document, character, and retake changes across the lin
       expect(finalState.components.proj.stale[shot2Id]).toBe(shot1v2.id);
       expect(shot1v2.inputs).toEqual(
         expect.arrayContaining([
+          expect.objectContaining({ role: "reference", ref: { workflow, version: 1 } }),
           expect.objectContaining({ role: "reference", ref: { character: hanaId, version: 2 } }),
           expect.objectContaining({
             role: "reference",
@@ -391,6 +396,22 @@ test("propagates upstream document, character, and retake changes across the lin
           }),
         ]),
       );
+
+      // Replacing the selected workflow with a variant marks shot1v2 stale.
+      const variantRes = await postJson<{ id: string }>(page, "/api/cs/operation", {
+        project: project.id,
+        operation: "workflow.save_variant",
+        params: {
+          workflow,
+          name: "Neon Variant",
+          ops: [{ op: "set", node: "1", input: "text", value: "a neon rain shot" }],
+          replace: true,
+        },
+        surface: "view",
+      });
+      expect(variantRes.status).toBe(200);
+      const afterWorkflowReplace = await stateOf(page, project);
+      expect(afterWorkflowReplace.components.proj.stale[shot1v2.id]).toBe(variantRes.body.id);
 
       expect(llm.requests.map((request) => request.state)).not.toContain("failed");
       expect(session.issues).toEqual([]);

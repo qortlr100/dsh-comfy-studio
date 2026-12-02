@@ -1107,6 +1107,11 @@ describe("gen.run lineage, characters/source_docs, retake_of, and replace", () =
     await f.csProject.wait(f.project, [batch1Id]);
     const batch1 = f.csProject.getRecord(f.project, batch1Id);
     expect(batch1.inputs).toEqual([
+      {
+        role: "reference",
+        ref: { workflow, version: 1 },
+        resolved_asset: expect.any(String),
+      },
       { role: "reference", ref: { character: proseChar, version: 2 }, resolved_asset: null },
       {
         role: "reference",
@@ -1206,5 +1211,64 @@ describe("gen.run lineage, characters/source_docs, retake_of, and replace", () =
     await expect(
       f.run({ workflow, retake_of: brandString<RecordId>("no-such-record") }),
     ).rejects.toMatchObject({ code: "invalid_params" });
+  });
+
+  it("marks gen.run batches stale when the selected workflow is replaced by a variant or deleted", async () => {
+    const { f, workflow } = await mountWithEntry({ outputs: 1 });
+    const batch = await f.runToEnd({ workflow, label: "Plain batch" });
+    expect(batch.inputs).toEqual([
+      { role: "reference", ref: { workflow, version: 1 }, resolved_asset: expect.any(String) },
+    ]);
+
+    // Keeping both workflows (replace omitted) leaves the batch fresh.
+    await f.csProject.run({
+      ...userOrigin(),
+      project: f.project,
+      operation: "workflow.save_variant",
+      params: {
+        workflow,
+        name: "Side Variant",
+        ops: [{ op: "set", node: "6", input: "text", value: "a side dog" }],
+      },
+      inputs: [],
+    });
+    expect(f.state().components.proj.stale[batch.id]).toBeUndefined();
+
+    // Replacing the original workflow marks the ordinary batch stale.
+    const replacingVariant = defined(
+      (
+        await f.csProject.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "workflow.save_variant",
+          params: {
+            workflow,
+            name: "Replacement Variant",
+            ops: [{ op: "set", node: "6", input: "text", value: "a replacement dog" }],
+            replace: true,
+          },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+    expect(f.state().components.proj.stale[batch.id]).toBe(replacingVariant);
+
+    // A batch on the variant turns stale when that variant is deleted.
+    const variantBatch = await f.runToEnd({
+      workflow: replacingVariant,
+      label: "Variant batch",
+    });
+    const deletedVariant = defined(
+      (
+        await f.csProject.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "workflow.delete",
+          params: { workflow: replacingVariant },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+    expect(f.state().components.proj.stale[variantBatch.id]).toBe(deletedVariant);
   });
 });

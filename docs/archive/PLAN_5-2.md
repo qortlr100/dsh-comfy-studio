@@ -48,10 +48,11 @@
 - **`packages/generation/package.json`**: `@cs/character`·`@cs/document`를 의존성에 추가해 `OperationDeps`와 `ReferenceKinds` 타입·테스트 연결을 지원한다.
 - **`plan.ts` · `operations.ts` · `read.ts` · `index.ts`**:
   - `gen.run`에 `inputs.reference`, 선택적 `characters?: string[]`, `source_docs?: string[]`, `retake_of?: RecordId`, `replace?: boolean`(`replace: true`는 `retake_of` 필수)을 더한다.
-  - `deriveInputs`가 `characters`와 `source_docs`를 최신 버전 참조 `{ role: "reference", ref: { character|document, version } }`로 푼다.
+  - `deriveInputs`가 선택한 워크플로(`workflow@1`)와 `characters`·`source_docs`를 최신 버전 참조 `{ role: "reference", ref: { workflow|character|document, version } }`로 푼다.
   - `basedOn`은 `retake_of ?? null`, `supersedes`는 `replace && retake_of ? [retake_of] : []`로 기록한다.
   - `gen.list`(선택 `stale?: boolean` 필터), `gen.get`, `summaryOf`가 `stale`·`stale_by`·`based_on`·`superseded_by`를 명확히 알린다.
-- **`packages/ui-generation/src/client/model.ts`**: `RERUN_PARAMS`에 `characters`, `source_docs`를 포함하고, `rerunOf`가 에셋 없는 버전 참조로 다시 실행을 막지 않으며 `characters`/`source_docs`로 파생된 버전 참조는 중복 없이 최신 버전으로 다시 풀리게 한다.
+- **`packages/ui-generation/src/client/model.ts`**: `RERUN_PARAMS`에 `characters`, `source_docs`를 포함하고, `rerunOf`가 에셋 없는 버전 참조로 다시 실행을 막지 않으며 `workflow` 및 `characters`/`source_docs`로 파생된 버전 참조 ID만 빼고 나머지 명시 버전 참조(`c2@3`, `d2@1`, `w0@1`)는 유지한다.
+- **`packages/procedures/skills/`**: `cs-generate.md`, `cs-documents.md`, `cs-edit-workflow.md`, `cs-characters.md`에 `from`·`characters`·`source_docs`·`retake_of`·`replace`·`stale` 확인과 `cs_proj_stale_accept` 절차를 반영한다.
 
 ## 시험
 
@@ -79,9 +80,10 @@
    - `@cs/document`: `documentReferenceKind`(`"document"`) 등록, 선택적 `revisions` 추적, `doc.create`/`doc.update` `from`·`sources` 이어받기, 본문 변경·`doc.restore`·`doc.delete` `supersedes`(이름만 수정은 제외), `doc.list({ stale })`·`doc.read`·`docReducer.agentSummary`의 `stale` 표시를 구현했다.
    - `@cs/character`: `characterReferenceKind`(`"character"`) 등록, 선택적 `revisions` 추적(`reduceSetRoles` 포함 유지), `char.update`·`add_references`·`remove_reference`·`set_reference`·`delete`에 `supersedes`를 연결했다.
    - `@cs/workflow`: `workflowReferenceKind`(`"workflow"`) 등록, 삭제 후 이력 판정용 `deleted` 추적, `workflow.save_variant` `based_on`과 `replace: true` `supersedes`, `workflow.delete` `supersedes`를 연결했다.
-3. `@cs/generation` · `@cs/ui-generation`:
-   - `gen.run`에 `inputs.reference`, `characters`, `source_docs`, `retake_of`, `replace`와 `deriveInputs`·`basedOn`·`supersedes`를 구현하고, `gen.list({ stale })`·`gen.get`·`summaryOf`에 `stale`/`stale_by`/`based_on`/`superseded_by`를 더했다.
-   - `@cs/ui-generation/src/client/model.ts`: `RERUN_PARAMS`에 `characters`·`source_docs`를 포함하고 `rerunOf`가 에셋 없는 버전 참조로 막히지 않으며 `characters`/`source_docs` 파생 참조를 최신 버전으로 다시 풀도록 고쳤다.
+3. `@cs/generation` · `@cs/ui-generation` · `@cs/procedures`:
+   - `gen.run`에 `inputs.reference`, 선택한 워크플로(`workflow@1`), `characters`, `source_docs`, `retake_of`, `replace`와 `deriveInputs`·`basedOn`·`supersedes`를 구현하고, `gen.list({ stale })`·`gen.get`·`summaryOf`에 `stale`/`stale_by`/`based_on`/`superseded_by`를 더했다.
+   - `@cs/ui-generation/src/client/model.ts`: `RERUN_PARAMS`에 `characters`·`source_docs`를 포함하고 `rerunOf`가 `workflow`·`characters`·`source_docs`에서 파생된 ID만 제외해 최신 버전으로 다시 풀면서 다른 명시 참조는 보존하도록 고쳤다.
+   - `@cs/procedures/skills/`: `cs-generate.md`, `cs-documents.md`, `cs-edit-workflow.md`, `cs-characters.md`에 계보 인자와 `stale` 처리 절차를 반영했다.
 4. 검증 (**띄워 확인**, 2026-12-02):
    - `pnpm check` 통과: `build`, `typecheck`(36개 워크스페이스 + 루트), `oxlint`(752개 파일 경고·오류 0), `prettier --check`, 단위 시험 192개 파일 / 3,003건 통과.
    - `pnpm test:integration` 순차 통과: 62개 파일 / 142건 통과, 6건 건너뜀(실서버 환경변수 미설정 항목 — `tests/integration/lineage.test.ts` 종단 간 계보·`stale` 전파 시험 포함).

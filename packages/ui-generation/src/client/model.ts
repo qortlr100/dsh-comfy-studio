@@ -6,6 +6,8 @@
 import type { WireCatalogEntry, WireState } from "@cs/api/wire";
 import { kindOfMime } from "@cs/asset/types";
 import type { AssetReview } from "@cs/asset/types";
+import type {} from "@cs/character/types";
+import type {} from "@cs/document/types";
 import type { FieldValue } from "@cs/generation/types";
 import type { ProjectRecord, RecordProgress } from "@cs/project/types";
 import type { WorkflowItem, WorkflowTarget } from "@cs/workflow/types";
@@ -187,14 +189,48 @@ function versionRefOf(
 }
 
 /**
+ * Resolve IDs or names listed in `characters` or `source_docs` to the entity IDs `gen.run` derives from them.
+ * @param raw - raw parameter value from `record.params`.
+ * @param items - current slice items keyed by record ID.
+ * @returns entity IDs whose version refs should be omitted on rerun so `deriveInputs` re-resolves them.
+ */
+function derivedEntityIds(
+  raw: unknown,
+  items: Readonly<Record<string, { id: string; name: string }>> | undefined,
+): Set<string> {
+  const ids = new Set<string>();
+  if (!Array.isArray(raw)) return ids;
+  const entries = items === undefined ? [] : Object.entries(items);
+  for (const entry of raw) {
+    if (typeof entry !== "string") continue;
+    const trimmed = entry.trim();
+    if (trimmed === "") continue;
+    ids.add(trimmed);
+    const byId = entries.find(([id]) => id === trimmed);
+    if (byId !== undefined) {
+      ids.add(byId[1].id);
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    const byName = entries.filter(([, item]) => item.name.trim().toLowerCase() === key);
+    if (byName.length === 1 && byName[0] !== undefined) {
+      ids.add(byName[0][1].id);
+    }
+  }
+  return ids;
+}
+
+/**
  * What it takes to run a record again, rebuilt from the state's copy of it.
  * @param record - a `gen.run` record.
  * @param target - the entry the batch ran on (the request's, else the report's); null when unknown.
+ * @param source - lookups from the project's state for resolving param-derived entity IDs.
  * @returns the call, or why it cannot be rebuilt.
  */
 function rerunOf(
   record: ProjectRecord,
   target: WorkflowTarget | null,
+  source: OutputSource,
 ): { call: RerunCall | null; block: "cut" | "media" | "untargeted" | null } {
   const params: Record<string, unknown> = {};
   for (const key of RERUN_PARAMS) {
@@ -205,15 +241,20 @@ function rerunOf(
   // (or of the only entry) cannot move it.
   if (target === null) return { call: null, block: "untargeted" };
   params["target"] = { provider: target.provider, target: target.target };
-  const hasChars = Array.isArray(params["characters"]) && params["characters"].length > 0;
-  const hasDocs = Array.isArray(params["source_docs"]) && params["source_docs"].length > 0;
+  const derivedCharIds = derivedEntityIds(params["characters"], source.characters);
+  const derivedDocIds = derivedEntityIds(params["source_docs"], source.documents);
+  const workflowId = typeof params["workflow"] === "string" ? params["workflow"] : null;
   const inputs: { role: string; ref: string }[] = [];
   const seenVersionRefs = new Set<string>();
   for (const input of record.inputs) {
     const version = versionRefOf(input.ref);
     if (version !== null) {
-      // Characters and source documents listed in params re-resolve to their latest version on rerun.
-      if ((version.kind === "character" && hasChars) || (version.kind === "document" && hasDocs)) {
+      // Param-derived workflow, character, and source document refs re-resolve on rerun; explicit refs remain pinned.
+      if (
+        (version.kind === "workflow" && workflowId !== null && version.id === workflowId) ||
+        (version.kind === "character" && derivedCharIds.has(version.id)) ||
+        (version.kind === "document" && derivedDocIds.has(version.id))
+      ) {
         continue;
       }
       const ref = `${version.id}@${String(version.version)}`;
@@ -235,6 +276,10 @@ interface OutputSource {
   reviews: Map<string, AssetReview>;
   /** The names of the project's workflows, by id. */
   workflowNames: Map<string, string>;
+  /** The project's characters by id, when `@cs/character` is loaded. */
+  characters: Readonly<Record<string, { id: string; name: string }>> | undefined;
+  /** The project's documents by id, when `@cs/document` is loaded. */
+  documents: Readonly<Record<string, { id: string; name: string }>> | undefined;
 }
 
 /**
@@ -250,7 +295,13 @@ function sourceOf(state: WireState): OutputSource {
   const workflowNames = new Map(
     Object.entries(state.components.workflow?.items ?? {}).map(([id, item]) => [id, item.name]),
   );
-  return { files, reviews, workflowNames };
+  return {
+    files,
+    reviews,
+    workflowNames,
+    characters: state.components.char?.items,
+    documents: state.components.doc?.items,
+  };
 }
 
 /**
@@ -315,7 +366,7 @@ function batchOf(record: ProjectRecord, source: OutputSource): Batch {
       };
     });
   const target = targetOf(params["target"]) ?? report?.target ?? null;
-  const rerun = rerunOf(record, target);
+  const rerun = rerunOf(record, target, source);
   return {
     id: record.id,
     label: labelOf(params),

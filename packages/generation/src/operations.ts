@@ -329,7 +329,7 @@ export function runOperation(deps: OperationDeps): OperationSpec {
       reference: {
         type: "any",
         description:
-          "Lineage references (character or document versions, or assets) recorded on the batch without filling graph media fields.",
+          "Lineage references (workflow, character or document versions, or assets) recorded on the batch without filling graph media fields.",
         many: true,
         versioned: true,
       },
@@ -352,7 +352,10 @@ export function runOperation(deps: OperationDeps): OperationSpec {
     },
     deriveInputs(rawParams, state) {
       const parsed = parseRunParams(rawParams);
-      const derived: RunRequest["inputs"] = [];
+      const workflow = deps.workflow(state, parsed.workflow);
+      const derived: RunRequest["inputs"] = [
+        { role: "reference", ref: { workflow: workflow.item.id, version: 1 } },
+      ];
       for (const idOrName of parsed.characters) {
         if (deps.characterVersion === undefined) {
           throw new ProjectError("invalid_params", "Characters are not available in this project.");

@@ -1,7 +1,7 @@
 import type { ProjectAsset, WireCatalogEntry, WireState } from "@cs/api/wire";
 import type { AssetItem } from "@cs/asset/types";
-import type {} from "@cs/character/types";
-import type {} from "@cs/document/types";
+import type { CharacterItem } from "@cs/character/types";
+import type { DocItem } from "@cs/document/types";
 import type { AssetId, ProjectId, ProjectRecord, RecordId, RecordStatus } from "@cs/project/types";
 import type { WorkflowItem } from "@cs/workflow/types";
 
@@ -79,6 +79,10 @@ function stateOf(
   records: ProjectRecord[],
   reviews: Record<string, "pending" | "adopted" | "held"> = {},
   workflows: WorkflowItem[] = [],
+  entities: {
+    characters?: Pick<CharacterItem, "id" | "name">[];
+    documents?: Pick<DocItem, "id" | "name">[];
+  } = {},
 ): WireState {
   const items: Record<AssetId, AssetItem> = {};
   const files: ProjectAsset[] = [];
@@ -100,6 +104,40 @@ function stateOf(
       made_by: "gen.run",
     });
   }
+  const charItems: Record<string, CharacterItem> = {};
+  for (const candidate of entities.characters ?? []) {
+    charItems[candidate.id] = {
+      id: candidate.id,
+      name: candidate.name,
+      summary: "",
+      appearance: "",
+      personality: "",
+      background: "",
+      speech_style: "",
+      restrictions: "",
+      prompt_tags: [],
+      negative_tags: [],
+      notes: "",
+      portrait: null,
+      references: [],
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+    };
+  }
+  const docItems: Record<string, DocItem> = {};
+  for (const candidate of entities.documents ?? []) {
+    docItems[candidate.id] = {
+      id: candidate.id,
+      kind: "markdown",
+      name: candidate.name,
+      content: null,
+      chars: 0,
+      url: null,
+      versions: [],
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+    };
+  }
   return {
     project: { id: projectId("p"), title: "P", created_at: "2026-01-01T00:00:00.000Z", path: "/p" },
     head: recordId("r0"),
@@ -108,6 +146,8 @@ function stateOf(
       proj: { records, stale: {}, superseded: {}, created_by: {}, proposals: {} },
       asset: { items, folders: {}, marks: {} },
       workflow: { items: Object.fromEntries(workflows.map((item) => [item.id, item])) },
+      ...(entities.characters === undefined ? {} : { char: { items: charItems, roles: [] } }),
+      ...(entities.documents === undefined ? {} : { doc: { items: docItems } }),
     },
     progress: {},
     assets: files,
@@ -454,22 +494,34 @@ describe("progressLineOf", () => {
 });
 
 describe("rerun lineage handling", () => {
-  it("keeps characters and source_docs, re-resolves derived refs, preserves explicit refs, and omits retake_of/replace", () => {
+  it("re-resolves param-derived refs while keeping extra explicit refs and omitting retake_of/replace", () => {
     const derived = record("r1", "done", "2026-01-01T00:00:01.000Z", {
       params: {
         workflow: "w1",
         target: { provider: "fake", target: "one" },
-        characters: ["Hana"],
-        source_docs: ["Shot List"],
+        characters: [" Hana "],
+        source_docs: ["shot list"],
         retake_of: "r0",
         replace: true,
       },
       inputs: [
+        {
+          role: "reference",
+          ref: { workflow: recordId("w1"), version: 1 },
+          resolved_asset: assetId("wf1"),
+        },
         { role: "reference", ref: { character: recordId("c1"), version: 1 }, resolved_asset: null },
         {
           role: "reference",
           ref: { document: recordId("d1"), version: 2 },
           resolved_asset: assetId("doc1"),
+        },
+        // Explicit refs to other entities or workflows remain pinned alongside param-derived ones.
+        { role: "reference", ref: { character: recordId("c2"), version: 3 }, resolved_asset: null },
+        {
+          role: "reference",
+          ref: { document: recordId("d2"), version: 1 },
+          resolved_asset: assetId("doc2"),
         },
         {
           role: "reference",
@@ -489,16 +541,31 @@ describe("rerun lineage handling", () => {
       ],
     });
 
-    const [explicitBatch, derivedBatch] = batchesOf(stateOf([derived, explicit]));
+    const [explicitBatch, derivedBatch] = batchesOf(
+      stateOf([derived, explicit], {}, [], {
+        characters: [
+          { id: recordId("c1"), name: "Hana" },
+          { id: recordId("c2"), name: "Minji" },
+        ],
+        documents: [
+          { id: recordId("d1"), name: "Shot List" },
+          { id: recordId("d2"), name: "Style Bible" },
+        ],
+      }),
+    );
     expect(derivedBatch?.rerunBlock).toBeNull();
     expect(derivedBatch?.rerun).toEqual({
       params: {
         workflow: "w1",
         target: { provider: "fake", target: "one" },
-        characters: ["Hana"],
-        source_docs: ["Shot List"],
+        characters: [" Hana "],
+        source_docs: ["shot list"],
       },
-      inputs: [{ role: "reference", ref: "w0@1" }],
+      inputs: [
+        { role: "reference", ref: "c2@3" },
+        { role: "reference", ref: "d2@1" },
+        { role: "reference", ref: "w0@1" },
+      ],
     });
     expect(explicitBatch?.rerunBlock).toBeNull();
     expect(explicitBatch?.rerun).toEqual({
