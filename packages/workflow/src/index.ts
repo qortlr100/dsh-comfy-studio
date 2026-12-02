@@ -26,10 +26,11 @@ import { lookupRoutes } from "./lookup-routes.ts";
 import { Lookups, type GraphEntry } from "./lookups.ts";
 import { describeWorkflow, WORKFLOW_MENTION_KIND } from "./mention.ts";
 import { workflowOperations } from "./operations.ts";
-import { workflowReducer } from "./reducer.ts";
+import { workflowReducer, workflowReferenceKind } from "./reducer.ts";
 import { WORKFLOW_COMPONENT, type WorkflowItem, type WorkflowTarget } from "./types.ts";
 
 export * from "./types.ts";
+export { workflowReferenceKind } from "./reducer.ts";
 
 declare module "@deepseek-ai/cordis" {
   interface Context {
@@ -71,6 +72,10 @@ export default class CsWorkflow extends Service {
     ctx.effect(
       () => ctx.csProject.registerReducer(WORKFLOW_COMPONENT, workflowReducer),
       "csWorkflow reducer",
+    );
+    ctx.effect(
+      () => ctx.csProject.registerReferenceKind(workflowReferenceKind),
+      "csWorkflow reference kind",
     );
     ctx.effect(
       () =>

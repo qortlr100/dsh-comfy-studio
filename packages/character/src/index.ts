@@ -12,10 +12,11 @@ import { characterExporter } from "./export.ts";
 import { CHARACTER_MENTION_KIND, describeCharacter } from "./mention.ts";
 import { characterOperations } from "./operations.ts";
 import { findCharacter, sliceOf } from "./read.ts";
-import { charReducer } from "./reducer.ts";
+import { characterReferenceKind, charReducer } from "./reducer.ts";
 import { CHAR_COMPONENT, type CharacterItem } from "./types.ts";
 
 export * from "./types.ts";
+export { characterReferenceKind } from "./reducer.ts";
 
 declare module "@deepseek-ai/cordis" {
   interface Context {
@@ -41,6 +42,10 @@ export default class CsCharacter extends Service {
     ctx.effect(
       () => ctx.csProject.registerReducer(CHAR_COMPONENT, charReducer),
       "csCharacter reducer",
+    );
+    ctx.effect(
+      () => ctx.csProject.registerReferenceKind(characterReferenceKind),
+      "csCharacter reference kind",
     );
     ctx.effect(
       () =>

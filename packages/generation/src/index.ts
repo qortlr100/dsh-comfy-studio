@@ -7,6 +7,10 @@
  * @module @cs/generation
  */
 import { servesPrimitive } from "@cs/catalog";
+import type {} from "@cs/character";
+import { CHARACTER_REFERENCE_KIND } from "@cs/character/types";
+import type {} from "@cs/document";
+import { DOCUMENT_REFERENCE_KIND } from "@cs/document/types";
 import type {} from "@cs/workflow";
 import { ProjectError } from "@cs/project";
 import type { AssetId } from "@cs/project/types";
@@ -99,6 +103,24 @@ export default class CsGeneration extends Service {
       // The family check is the workflow component's (4-4).
       familyWarnings: (graph, target, signal) =>
         ctx.csWorkflow.familyWarnings(graph, target, signal),
+      characterVersion: (state, idOrName) =>
+        latestEntityVersion(
+          state,
+          idOrName,
+          "character",
+          ctx.get("csCharacter"),
+          CHARACTER_REFERENCE_KIND,
+          (kind, id) => ctx.csProject.latestVersion(state, kind, id),
+        ),
+      documentVersion: (state, idOrName) =>
+        latestEntityVersion(
+          state,
+          idOrName,
+          "document",
+          ctx.get("csDocument"),
+          DOCUMENT_REFERENCE_KIND,
+          (kind, id) => ctx.csProject.latestVersion(state, kind, id),
+        ),
     };
     for (const spec of otherOperations(deps)) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csGeneration ${spec.name}`);
@@ -112,4 +134,54 @@ export default class CsGeneration extends Service {
       "csGeneration gen.run",
     );
   }
+}
+
+/**
+ * Resolve a character or document ID/name through its service and look up its latest version number.
+ * @param state - current project state.
+ * @param idOrName - ID or trimmed name from request params.
+ * @param entity - display word (`"character"` or `"document"`).
+ * @param resolver - mounted service if loaded.
+ * @param kind - reference kind registered on the project layer.
+ * @param latestVersion - version lookup on `csProject`.
+ * @returns resolved entity ID and latest version number.
+ */
+function latestEntityVersion(
+  state: Parameters<NonNullable<OperationDeps["characterVersion"]>>[0],
+  idOrName: string,
+  entity: "character" | "document",
+  resolver:
+    | {
+        resolve(
+          state: Parameters<NonNullable<OperationDeps["characterVersion"]>>[0],
+          ref: string,
+        ):
+          | { id: NonNullable<ReturnType<NonNullable<OperationDeps["characterVersion"]>>>["id"] }
+          | undefined;
+      }
+    | undefined,
+  kind: string,
+  latestVersion: (
+    kind: string,
+    id: NonNullable<ReturnType<NonNullable<OperationDeps["characterVersion"]>>>["id"],
+  ) => number | null,
+): {
+  id: NonNullable<ReturnType<NonNullable<OperationDeps["characterVersion"]>>>["id"];
+  version: number;
+} {
+  if (resolver === undefined) {
+    throw new ProjectError("invalid_params", `The ${entity} component is not available.`);
+  }
+  const item = resolver.resolve(state, idOrName);
+  if (item === undefined) {
+    throw new ProjectError(
+      "invalid_params",
+      `Unknown or ambiguous ${entity} ${JSON.stringify(idOrName)}.`,
+    );
+  }
+  const version = latestVersion(kind, item.id);
+  if (version === null) {
+    throw new ProjectError("invalid_params", `No active version found for ${entity} ${item.id}.`);
+  }
+  return { id: item.id, version };
 }

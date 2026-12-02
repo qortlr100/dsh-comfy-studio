@@ -63,6 +63,10 @@ export interface StateOptions {
   workflows?: Record<string, string>;
   /** The review state of each asset, in the shape of the asset component's slice (read by shape, not by type). */
   reviews?: Record<string, string>;
+  /** Stale markers by consumer record ID -> superseding causal record ID. */
+  stale?: Record<string, string>;
+  /** Superseded markers by replaced record ID -> superseding record ID. */
+  superseded?: Record<string, string>;
 }
 
 /**
@@ -77,8 +81,8 @@ export function stateOf(options: StateOptions = {}): ProjectState {
   const components: Record<string, unknown> = {
     proj: {
       records: options.records ?? [],
-      stale: {},
-      superseded: {},
+      stale: options.stale ?? {},
+      superseded: options.superseded ?? {},
       created_by: {},
       proposals: {},
     },

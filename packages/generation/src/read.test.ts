@@ -273,5 +273,57 @@ describe("summaryOf", () => {
     expect(summary.recent?.map((entry) => entry.id)).toEqual(["07", "06", "05", "04", "03"]);
     expect(summary.recent?.[1]).toEqual({ id: "06", label: "Flow", status: "done", outputs: 2 });
     expect(summary.recent?.[2]?.label).toBe("Five");
+    expect(summary.stale).toBeUndefined();
+  });
+
+  it("filters listReport by stale, attaches lineage metadata when set, and counts stale in summaryOf", () => {
+    const state = stateOf({
+      records: [
+        batch("01", "done", { params: { workflow: "wf", label: "Shot 1" } }),
+        batch("02", "done", {
+          params: { workflow: "wf", label: "Shot 1 retake" },
+          based_on: id("01"),
+        }),
+        batch("03", "done", { params: { workflow: "wf", label: "Fresh" } }),
+      ],
+      stale: { "01": "doc-u1", "02": "char-u2" },
+      superseded: { "01": "02" },
+    });
+
+    const staleOnly = listReport(state, { stale: true });
+    expect(staleOnly.batches.map((entry) => entry.record)).toEqual([id("02"), id("01")]);
+    expect(staleOnly.batches[0]).toMatchObject({
+      record: id("02"),
+      stale: true,
+      stale_by: id("char-u2"),
+      based_on: id("01"),
+    });
+    expect(staleOnly.batches[0]?.superseded_by).toBeUndefined();
+    expect(staleOnly.batches[1]).toMatchObject({
+      record: id("01"),
+      stale: true,
+      stale_by: id("doc-u1"),
+      superseded_by: id("02"),
+    });
+    expect(staleOnly.batches[1]?.based_on).toBeUndefined();
+
+    const freshOnly = listReport(state, { stale: false });
+    expect(freshOnly.batches.map((entry) => entry.record)).toEqual([id("03")]);
+    expect(freshOnly.batches[0]?.stale).toBeUndefined();
+
+    expect(getReport(state, id("01"), store())).toMatchObject({
+      stale: true,
+      stale_by: id("doc-u1"),
+      superseded_by: id("02"),
+    });
+    expect(getReport(state, id("03"), store()).stale).toBeUndefined();
+
+    const summary = summaryOf(state);
+    expect(summary.stale).toBe(2);
+    expect(summary.recent).toEqual([
+      { id: "03", label: "Fresh", status: "done", outputs: 0 },
+      { id: "02", label: "Shot 1 retake", status: "done", outputs: 0, stale: true },
+      { id: "01", label: "Shot 1", status: "done", outputs: 0, stale: true },
+    ]);
   });
 });

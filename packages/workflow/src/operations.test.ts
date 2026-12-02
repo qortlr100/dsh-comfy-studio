@@ -6,8 +6,10 @@
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { describe, expect, it, vi } from "vitest";
 import type { WorkflowParam } from "@cs/comfy/workflow";
+import type { OperationSpec } from "@cs/project";
 import type { OperationContext, RecordId } from "@cs/project/types";
 import { standIn, userOrigin } from "@cs/project/testing/support";
+import { workflowReferenceKind } from "./reducer.ts";
 import { sampleGraph, sampleObjectInfo, pngWithGraph } from "./testing/graphs.ts";
 import { mount } from "./testing/operations.ts";
 import {
@@ -856,5 +858,114 @@ describe("workflow.copy's precondition", () => {
     f.reads.length = 0;
     await f.run("workflow.copy", { project: f.other, workflow: source });
     expect(f.reads).toHaveLength(2);
+  });
+});
+
+describe("workflow lineage and stale propagation", () => {
+  it("tracks workflowReferenceKind, save_variant replace, and delete supersession", async () => {
+    const f = await mount();
+    const spec: OperationSpec = {
+      component: "workflow",
+      name: "workflow.test_consume",
+      version: "1",
+      label: "consume",
+      description: "Test consumer.",
+      params: {},
+      inputs: {
+        reference: { type: "any", description: "reference", many: true, versioned: true },
+      },
+      outputs: [],
+      resource: "none",
+      deterministic: false,
+      summarize: () => "consumed",
+      execute: () => Promise.resolve({ outputs: [] }),
+    };
+    f.modules.runner.registerOperation(spec);
+
+    const parent = await f.make(sampleGraph(), { name: "Base" });
+    const slice1 = f.slice();
+    expect(workflowReferenceKind.assetsOf(slice1, parent, 1)).toEqual([f.item(parent).graph]);
+    expect(workflowReferenceKind.assetsOf(slice1, parent, 2)).toBeNull();
+    expect(workflowReferenceKind.latest(slice1, parent)).toBe(1);
+    expect(workflowReferenceKind.createdBy(slice1, parent, 1)).toBe(parent);
+
+    const consumer = f.defined(
+      (
+        await f.run("workflow.test_consume", {})
+      ) // verify consumer wiring below
+      .record,
+    );
+    expect(consumer.id).toBeDefined();
+
+    // Register a consumer referencing parent workflow@1 using runner directly.
+    const trackedConsumer = f.defined(
+      (
+        await f.modules.runner.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "workflow.test_consume",
+          params: {},
+          inputs: [{ role: "reference", ref: { workflow: parent, version: 1 } }],
+        })
+      ).record,
+    );
+
+    // Non-replacing variant sets based_on but does NOT supersede parent or mark consumer stale.
+    const variantKeep = f.defined(
+      (
+        await f.run("workflow.save_variant", {
+          workflow: parent,
+          ops: SET_PREFIX,
+          name: "Variant Keep",
+        })
+      ).record,
+    );
+    expect(variantKeep.based_on).toBe(parent);
+    expect(variantKeep.supersedes).toEqual([]);
+    expect(
+      f.modules.reducers.getState(f.project).components.proj.stale[trackedConsumer.id],
+    ).toBeUndefined();
+
+    // Replacing variant sets both based_on and supersedes -> marks consumer stale.
+    const variantReplace = f.defined(
+      (
+        await f.run("workflow.save_variant", {
+          workflow: parent,
+          ops: SET_PREFIX,
+          name: "Variant Replace",
+          replace: true,
+        })
+      ).record,
+    );
+    expect(variantReplace.based_on).toBe(parent);
+    expect(variantReplace.supersedes).toEqual([parent]);
+    expect(f.modules.reducers.getState(f.project).components.proj.superseded[parent]).toBe(
+      variantReplace.id,
+    );
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[trackedConsumer.id]).toBe(
+      variantReplace.id,
+    );
+
+    // Deleting a workflow sets supersedes and preserves creatorOf while marking consumers stale.
+    const consumerOfKeep = f.defined(
+      (
+        await f.modules.runner.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "workflow.test_consume",
+          params: {},
+          inputs: [{ role: "reference", ref: { workflow: variantKeep.id, version: 1 } }],
+        })
+      ).record,
+    );
+    const deleted = f.defined(
+      (await f.run("workflow.delete", { workflow: variantKeep.id })).record,
+    );
+    expect(deleted.supersedes).toEqual([variantKeep.id]);
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[consumerOfKeep.id]).toBe(
+      deleted.id,
+    );
+    expect(workflowReferenceKind.createdBy(f.slice(), variantKeep.id, 1)).toBe(variantKeep.id);
+    expect(workflowReferenceKind.latest(f.slice(), variantKeep.id)).toBeNull();
   });
 });

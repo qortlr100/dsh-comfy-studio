@@ -61,6 +61,15 @@ export interface OperationSpec {
   /** The input roles the operation accepts; the runner refuses an input with any other role. */
   inputs: Record<string, OperationInput>;
   /**
+   * Additional input references derived from the call's parameters against the state (such as `from` documents or
+   * named `characters`), merged without duplicates after `request.inputs` before input resolution and `precondition`.
+   */
+  deriveInputs?(
+    params: Record<string, unknown>,
+    state: ProjectState,
+    inputs: ReadonlyArray<{ role: string; ref: RecordInputRef }>,
+  ): Array<{ role: string; ref: RecordInputRef }>;
+  /**
    * Input roles whose `{record, output}` reference may name a record that has not finished `done`. The runner and the
    * scheduler do not wait for those producers and do not fail the record on a null `resolved_asset` for those roles;
    * the record's current form fills `resolved_asset` when the producer is done, and a failed producer leaves it null.

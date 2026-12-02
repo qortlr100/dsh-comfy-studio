@@ -25,6 +25,8 @@
     "@cs/api": "workspace:*",
     "@cs/asset": "workspace:*",
     "@cs/catalog": "workspace:*",
+    "@cs/character": "workspace:*",
+    "@cs/document": "workspace:*",
     "@cs/generation": "workspace:*",
     "@cs/project": "workspace:*",
     "@cs/ui-kit": "workspace:*",

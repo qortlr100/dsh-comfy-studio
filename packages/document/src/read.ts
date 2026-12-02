@@ -5,8 +5,8 @@
  * @module @cs/document/read
  */
 import { ProjectError } from "@cs/project";
-import type { ProjectState } from "@cs/project/types";
-import { emptySlice, newestFirst } from "./reducer.ts";
+import type { ProjectState, RecordId } from "@cs/project/types";
+import { emptySlice, latestBodyRecord, newestFirst } from "./reducer.ts";
 import {
   DOC_LIMITS,
   type DocItem,
@@ -87,9 +87,17 @@ export function requireDocument(slice: DocSlice, ref: string): DocItem {
 
 /**
  * @param item - a document.
+ * @param slice - the document slice (optional, to look up the latest body revision record).
+ * @param staleMap - `proj.stale` map from record ID to superseding record ID.
  * @returns its line in a list.
  */
-export function entryOf(item: DocItem): DocListEntry {
+export function entryOf(
+  item: DocItem,
+  slice?: DocSlice,
+  staleMap: Readonly<Record<string, RecordId>> = {},
+): DocListEntry {
+  const bodyRecord = slice === undefined ? item.id : latestBodyRecord(slice, item.id);
+  const staleBy = Object.hasOwn(staleMap, bodyRecord) ? staleMap[bodyRecord] : undefined;
   return {
     id: item.id,
     name: item.name,
@@ -98,26 +106,39 @@ export function entryOf(item: DocItem): DocListEntry {
     url: item.url,
     updated_at: item.updated_at,
     versions: item.versions.length,
+    ...(staleBy === undefined
+      ? {}
+      : { stale: true as const, stale_record: bodyRecord, stale_by: staleBy }),
   };
 }
 
 /**
  * @param slice - the documents.
  * @param query - words to look for, if any.
+ * @param staleMap - `proj.stale` map to annotate and optionally filter stale documents.
+ * @param onlyStale - when set, keeps only stale (`true`) or fresh (`false`) documents.
  * @returns the documents whose name contains every word (any case), the most recently updated first, at most
  *   `DOC_LIMITS.listItems`.
  */
-export function listReport(slice: DocSlice, query?: string): DocListReport {
+export function listReport(
+  slice: DocSlice,
+  query?: string,
+  staleMap: Readonly<Record<string, RecordId>> = {},
+  onlyStale?: boolean,
+): DocListReport {
   const words = (query ?? "")
     .toLowerCase()
     .split(/\s+/u)
     .filter((word) => word !== "");
-  const matching = newestFirst(slice).filter((item) => {
-    const name = item.name.toLowerCase();
-    return words.every((word) => name.includes(word));
-  });
+  const matching = newestFirst(slice)
+    .filter((item) => {
+      const name = item.name.toLowerCase();
+      return words.every((word) => name.includes(word));
+    })
+    .map((item) => entryOf(item, slice, staleMap))
+    .filter((entry) => onlyStale === undefined || (entry.stale === true) === onlyStale);
   const shown = matching.slice(0, DOC_LIMITS.listItems);
-  return { documents: shown.map(entryOf), more: matching.length - shown.length };
+  return { documents: shown, more: matching.length - shown.length };
 }
 
 /**
@@ -144,7 +165,12 @@ function partEnd(text: string, offset: number): number {
  *   empty text. An offset between the two halves of a surrogate pair starts one unit later, and the answer's `offset`
  *   says so.
  */
-export function readReport(item: DocItem, text: string | null, offset: number): DocReadReport {
+export function readReport(
+  item: DocItem,
+  text: string | null,
+  offset: number,
+  staleInfo?: { record: RecordId; by: RecordId },
+): DocReadReport {
   const whole = text ?? "";
   let start = Math.min(offset, whole.length);
   let given = offset;
@@ -167,5 +193,8 @@ export function readReport(item: DocItem, text: string | null, offset: number): 
     text: whole.slice(start, end),
     next_offset: end < whole.length ? end : null,
     updated_at: item.updated_at,
+    ...(staleInfo === undefined
+      ? {}
+      : { stale: true as const, stale_record: staleInfo.record, stale_by: staleInfo.by }),
   };
 }

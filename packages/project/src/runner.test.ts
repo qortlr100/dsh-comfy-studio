@@ -13,11 +13,13 @@ import {
   createTestProject,
   defined,
   readLines,
+  standIn,
   STAND_IN_COMPONENTS,
   startModules,
   userOrigin,
 } from "./testing/support.ts";
 import type { OperationSpec } from "./operation-types.ts";
+import { ProposalDecider } from "./proposals.ts";
 import { RecordStore } from "./record-store.ts";
 import { projReducer, ReducerRegistry } from "./reducers.ts";
 import { Runner } from "./runner.ts";
@@ -30,7 +32,10 @@ import type {
   ProjectRecord,
   ProjectState,
   RecordId,
+  RecordInput,
   RecordOrigin,
+  Reducer,
+  ReferenceKindSpec,
   RunRequest,
   RunResult,
 } from "./types.ts";
@@ -253,6 +258,152 @@ describe("Runner", () => {
     expect(named.record?.based_on).toBe(first.id);
     const unset = await m.runner.run(request(project, "batch.item_insert"));
     expect(unset.record?.based_on).toBeNull();
+  });
+
+  it("keeps assetless version references on the record, marks stale, and distinguishes deterministic reuse", async () => {
+    const m = startModules();
+    const project = await createTestProject(m);
+    const kind = "runner_note";
+    m.runner.registerComponent("runner_note");
+    type NoteSlice = Record<string, RecordId[]>;
+    const noteReducer: Reducer<never> = standIn({
+      initial: (): NoteSlice => ({}),
+      reduce(slice: NoteSlice, record: ProjectRecord): NoteSlice {
+        if (record.status !== "done" || record.component !== "runner_note") return slice;
+        const id = String(record.params.note);
+        return { ...slice, [id]: [...(slice[id] ?? []), record.id] };
+      },
+    });
+    const noteKind: ReferenceKindSpec<never> = {
+      kind,
+      component: standIn("runner_note"),
+      assetsOf: (slice: NoteSlice, id, version) =>
+        slice[id]?.[version - 1] === undefined ? null : [],
+      createdBy: (slice: NoteSlice, id, version) => slice[id]?.[version - 1] ?? null,
+      latest: (slice: NoteSlice, id) => slice[id]?.length ?? null,
+    };
+    m.reducers.register(standIn<never>("runner_note"), noteReducer);
+    m.reducers.registerKind(noteKind);
+    m.runner.registerOperation(
+      operation({
+        name: "runner_note.write",
+        component: "runner_note",
+        params: { note: { type: "string", required: true } },
+        supersedes: (params, state) => {
+          const prev = state.components.proj.records
+            .filter((r) => r.component === "runner_note" && r.params.note === params.note)
+            .slice(-1);
+          return prev.map((r) => r.id);
+        },
+      }),
+    );
+    let runs = 0;
+    m.runner.registerOperation(
+      operation({
+        name: "image.generate",
+        component: "image",
+        deterministic: true,
+        execute: () => {
+          runs += 1;
+          return Promise.resolve({ outputs: [], report: { run: runs } });
+        },
+      }),
+    );
+    const v1 = (
+      await m.runner.run(
+        request(project, "runner_note.write", userOrigin(), { params: { note: "n1" } }),
+      )
+    ).record!;
+    const ref1 = standIn<RecordInput["ref"]>({ [kind]: "n1", version: 1 });
+    const g1 = (
+      await m.runner.run(
+        request(project, "image.generate", userOrigin(), {
+          params: {},
+          inputs: [{ role: "reference", ref: ref1 }],
+        }),
+      )
+    ).record!;
+    expect(g1.status).toBe("done");
+    expect(g1.inputs).toEqual([{ role: "reference", ref: ref1, resolved_asset: null }]);
+    // Identical call reuses g1; superseding n1@1 into n1@2 creates a different version ref that does not reuse g1.
+    const g1Reuse = (
+      await m.runner.run(
+        request(project, "image.generate", userOrigin(), {
+          params: {},
+          inputs: [{ role: "reference", ref: ref1 }],
+        }),
+      )
+    ).record!;
+    expect(g1Reuse.cost?.reused).toBe(true);
+    const v2 = (
+      await m.runner.run(
+        request(project, "runner_note.write", userOrigin(), { params: { note: "n1" } }),
+      )
+    ).record!;
+    expect(v2.supersedes).toEqual([v1.id]);
+    expect(m.reducers.getState(project).components.proj.stale[g1.id]).toBe(v2.id);
+    const ref2 = standIn<RecordInput["ref"]>({ [kind]: "n1", version: 2 });
+    const g2 = (
+      await m.runner.run(
+        request(project, "image.generate", userOrigin(), {
+          params: {},
+          inputs: [{ role: "reference", ref: ref2 }],
+        }),
+      )
+    ).record!;
+    expect(g2.cost?.reused).toBe(false);
+    expect(runs).toBe(2);
+  });
+
+  it("merges OperationSpec.deriveInputs without duplicates on direct runs and accepted proposals", async () => {
+    const m = startModules();
+    const project = await createTestProject(m);
+    const assetA = m.assets.add("alpha");
+    const assetB = m.assets.add("beta");
+    let seenPrecondition: number[] = [];
+    m.runner.registerOperation(
+      operation({
+        name: "image.generate",
+        component: "image",
+        agent: "propose",
+        params: { extra: { type: "array", items: { type: "string" } } },
+        deriveInputs: (params) => {
+          const extra = Array.isArray(params.extra) ? params.extra : [];
+          return extra.map((id) => ({
+            role: "reference",
+            ref: { asset: brandString<AssetId>(String(id)) },
+          }));
+        },
+        precondition: (req) => {
+          seenPrecondition.push(req.inputs.length);
+          return Promise.resolve();
+        },
+      }),
+    );
+    const direct = await m.runner.run(
+      request(project, "image.generate", userOrigin(), {
+        params: { extra: [assetA, assetB, assetA] },
+        inputs: [{ role: "reference", ref: { asset: assetA } }],
+      }),
+    );
+    expect(direct.record?.inputs.map((i) => i.resolved_asset)).toEqual([assetA, assetB]);
+    expect(seenPrecondition).toEqual([2]);
+
+    seenPrecondition = [];
+    const proposal = await m.runner.propose(
+      request(project, "image.generate", agentOrigin(), {
+        params: { extra: [assetB] },
+        inputs: [{ role: "reference", ref: { asset: assetA } }],
+      }),
+    );
+    const decider = new ProposalDecider({
+      store: m.store,
+      reducers: m.reducers,
+      runner: m.runner,
+    });
+    const decided = await decider.decide(project, proposal.id, "accept", userOrigin());
+    expect(decided.result?.record?.inputs.map((i) => i.resolved_asset)).toEqual([assetA, assetB]);
+    expect(seenPrecondition).toEqual([2, 2]);
   });
 
   it("copies started_by from the request onto the record of a run or a scheduled run", async () => {

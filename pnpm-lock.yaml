@@ -457,9 +457,15 @@ importers:
       '@cs/catalog':
         specifier: workspace:*
         version: link:../catalog
+      '@cs/character':
+        specifier: workspace:*
+        version: link:../character
       '@cs/comfy':
         specifier: workspace:*
         version: link:../comfy
+      '@cs/document':
+        specifier: workspace:*
+        version: link:../document
       '@cs/project':
         specifier: workspace:*
         version: link:../project
@@ -888,6 +894,12 @@ importers:
       '@cs/catalog':
         specifier: workspace:*
         version: link:../catalog
+      '@cs/character':
+        specifier: workspace:*
+        version: link:../character
+      '@cs/document':
+        specifier: workspace:*
+        version: link:../document
       '@cs/generation':
         specifier: workspace:*
         version: link:../generation

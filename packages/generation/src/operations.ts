@@ -12,7 +12,9 @@ import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { NOT_QUEUED, RequestRejected } from "@cs/catalog";
 import type { CatalogEntry, Graph, GraphRequest, GraphRunEvent } from "@cs/catalog/types";
+import type {} from "@cs/character/types";
 import type { ApiGraph } from "@cs/comfy/workflow";
+import type {} from "@cs/document/types";
 import { OperationFailure, ProjectError } from "@cs/project";
 import type { OperationSpec } from "@cs/project";
 import type {
@@ -71,6 +73,10 @@ export interface OperationDeps {
    * for none. Never rejects and gives up after a few seconds.
    */
   familyWarnings(graph: Graph, target: WorkflowTarget, signal: AbortSignal): Promise<string[]>;
+  /** Resolve a character ID or name to its entity ID and latest version; throws `invalid_params` when unknown. */
+  characterVersion?(state: ProjectState, idOrName: string): { id: RecordId; version: number };
+  /** Resolve a document ID or name to its entity ID and latest version; throws `invalid_params` when unknown. */
+  documentVersion?(state: ProjectState, idOrName: string): { id: RecordId; version: number };
 }
 
 const BASE = {
@@ -89,6 +95,7 @@ const listSchema = zod
   .object({
     status: zod.enum(["pending", "running", "done", "failed", "cancelled"]).optional(),
     workflow: zod.string().optional(),
+    stale: zod.boolean().optional(),
     limit: zod.number().int().optional(),
   })
   .strict();
@@ -247,13 +254,11 @@ export function runOperation(deps: OperationDeps): OperationSpec {
     name: GEN_OPERATIONS.run,
     label: OPERATION_LABELS.run,
     description:
-      "Run a workflow on a ComfyUI server. The call is queued and returns at once with status `pending`: call " +
-      "cs_proj_wait with the record to wait, then read the outputs with cs_gen_get. `values` sets form fields by " +
-      "field ID (see cs_workflow_get). `ops` is a one-off graph patch shaped like cs_workflow_save_variant's; the " +
-      "workflow stays unchanged. For media inputs, pass assets in `inputs.media` and name the fields they fill, in " +
-      "the same order, in `media_fields`. `count` repeats the run up to 4 times with fresh seeds. Give `target` " +
-      "(from cs_gen_targets) when the workflow has no default place to run. Outputs enter the asset library as " +
-      "pending; the user adopts them.",
+      "Run a workflow on a ComfyUI server. Queues the batch and returns `pending`; wait with cs_proj_wait, then " +
+      "read outputs with cs_gen_get. Set exposed fields in `values`, pass one-off graph edits in `ops`, and pair " +
+      "`inputs.media` with `media_fields`. Record source `characters`, `source_docs`, or `inputs.reference` for " +
+      "lineage; use `retake_of` (and `replace` to supersede) when retaking a batch. Give `target` (from " +
+      "cs_gen_targets) without a default; `count` runs up to 4 seeds. Outputs enter the library as pending.",
     params: {
       workflow: {
         type: "string",
@@ -283,6 +288,27 @@ export function runOperation(deps: OperationDeps): OperationSpec {
         description:
           "The field IDs the `media` inputs fill, one per input in the same order, each `<node>.<input>`.",
       },
+      characters: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Character IDs or names used by this batch, recorded in `inputs.reference` for lineage.",
+      },
+      source_docs: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Document IDs or names used by this batch, recorded in `inputs.reference` for lineage.",
+      },
+      retake_of: {
+        type: "string",
+        description: "Earlier `gen.run` batch record ID that this batch retakes (`based_on`).",
+      },
+      replace: {
+        type: "boolean",
+        description:
+          "When true with `retake_of`, supersedes that batch so downstream consumers turn stale.",
+      },
       target: TARGET_SPEC,
       count: {
         type: "integer",
@@ -300,8 +326,58 @@ export function runOperation(deps: OperationDeps): OperationSpec {
           "Assets that fill media fields of the graph (a reference image, an audio clip), by asset ID.",
         many: true,
       },
+      reference: {
+        type: "any",
+        description:
+          "Lineage references (workflow, character or document versions, or assets) recorded on the batch without filling graph media fields.",
+        many: true,
+        versioned: true,
+      },
     },
     outputs: [{ role: "output", type: "any" }],
+    basedOn(rawParams) {
+      try {
+        return parseRunParams(rawParams).retakeOf ?? null;
+      } catch {
+        return null;
+      }
+    },
+    supersedes(rawParams) {
+      try {
+        const parsed = parseRunParams(rawParams);
+        return parsed.replace && parsed.retakeOf !== undefined ? [parsed.retakeOf] : [];
+      } catch {
+        return [];
+      }
+    },
+    deriveInputs(rawParams, state) {
+      const parsed = parseRunParams(rawParams);
+      const workflow = deps.workflow(state, parsed.workflow);
+      const derived: RunRequest["inputs"] = [
+        { role: "reference", ref: { workflow: workflow.item.id, version: 1 } },
+      ];
+      for (const idOrName of parsed.characters) {
+        if (deps.characterVersion === undefined) {
+          throw new ProjectError("invalid_params", "Characters are not available in this project.");
+        }
+        const resolved = deps.characterVersion(state, idOrName);
+        derived.push({
+          role: "reference",
+          ref: { character: resolved.id, version: resolved.version },
+        });
+      }
+      for (const idOrName of parsed.sourceDocs) {
+        if (deps.documentVersion === undefined) {
+          throw new ProjectError("invalid_params", "Documents are not available in this project.");
+        }
+        const resolved = deps.documentVersion(state, idOrName);
+        derived.push({
+          role: "reference",
+          ref: { document: resolved.id, version: resolved.version },
+        });
+      }
+      return derived;
+    },
     resource: "gpu",
     resourceKey(request, state, checkpoint) {
       if (checkpoint !== undefined && checkpoint !== null) {
@@ -342,6 +418,17 @@ export function runOperation(deps: OperationDeps): OperationSpec {
     },
     async precondition(request, state) {
       const { params, workflow, assets, plan } = planOf(request, state);
+      if (params.retakeOf !== undefined) requireBatch(state, params.retakeOf);
+      for (const input of request.inputs) {
+        if (input.role !== "reference" || !("record" in input.ref)) continue;
+        const targetRecord = input.ref.record;
+        if (!state.components.proj.records.some((record) => record.id === targetRecord)) {
+          throw new ProjectError(
+            "invalid_inputs",
+            "A reference input names a record outside the current history.",
+          );
+        }
+      }
       // The kind of each asset must be the kind its field takes; an asset that does not exist yet is checked by
       // `execute`.
       const problem = kindProblem(deps, plan, assets);
@@ -748,8 +835,8 @@ export function otherOperations(deps: OperationDeps): OperationSpec[] {
     name: GEN_OPERATIONS.list,
     label: OPERATION_LABELS.list,
     description:
-      "List recent generation batches, newest first: record ID, label, workflow, status, runs asked for and " +
-      "outputs made so far. Filter by `status` or `workflow`; `limit` is 1 to 50, default 10. Read one with cs_gen_get.",
+      "List recent generation batches, newest first: record ID, label, workflow, status, stale state, runs, and " +
+      "outputs. Filter by `status`, `workflow`, or `stale`; `limit` is 1 to 50, default 10. Read details with cs_gen_get.",
     params: {
       status: {
         type: "string",
@@ -757,6 +844,10 @@ export function otherOperations(deps: OperationDeps): OperationSpec[] {
         description: "Only batches in this status.",
       },
       workflow: { type: "string", description: "Only batches of this workflow ID." },
+      stale: {
+        type: "boolean",
+        description: "True for stale batches only; false for non-stale batches only.",
+      },
       limit: {
         type: "integer",
         description: `Batches to list, 1 to ${String(GEN_LIMITS.listLimit)}; default ${String(GEN_LIMITS.listDefault)}.`,
@@ -785,9 +876,8 @@ export function otherOperations(deps: OperationDeps): OperationSpec[] {
     name: GEN_OPERATIONS.get,
     label: OPERATION_LABELS.get,
     description:
-      "Read one generation batch by its record ID: for each run its seeds, its output assets (ID, type, name, URL, " +
-      "review state) and its error, the values used, and the batch's error. A queued batch has no runs yet; wait " +
-      "for it with cs_proj_wait.",
+      "Read one generation batch by record ID: run seeds, outputs (ID, type, name, URL, review state), values, " +
+      "lineage (`stale`, `based_on`, `superseded_by`), and error. Wait for a queued batch with cs_proj_wait.",
     params: {
       record: {
         type: "string",

@@ -3,12 +3,15 @@
  * written, creating, updating with edits and versions, restoring, links, importing files, the reads, agent
  * permissions, undo, and caller-given IDs that are names of prototype members.
  */
+import { brandString } from "@deepseek-ai/dsh-brand";
 import { describe, expect, it } from "vitest";
-import type { AssetId } from "@cs/project/types";
-import { standIn } from "@cs/project/testing/support";
+import type { OperationSpec } from "@cs/project";
+import type { AssetId, SessionId } from "@cs/project/types";
+import { standIn, userOrigin } from "@cs/project/testing/support";
 import { OPERATION_LABELS } from "./strings.ts";
 import { mount } from "./testing/operations.ts";
 import { decodeBlob } from "./text.ts";
+import { docReducer } from "./reducer.ts";
 import {
   DOC_LIMITS,
   DOC_OPERATIONS,
@@ -799,5 +802,294 @@ describe("doc.read", () => {
     await f.run(DOC_OPERATIONS.update, { doc: id, content: "new" });
     const read = f.report<DocReadReport>(await f.run(DOC_OPERATIONS.read, { doc: id }, AS_AGENT));
     expect(read.text).toBe("new");
+  });
+});
+
+describe("document lineage and stale propagation", () => {
+  it("tracks from sources, supersedes body edits, carries sources forward, and clears on stale accept", async () => {
+    const f = await mount();
+    const scriptId = await f.make("Script", "Scene 1");
+    const shotsRes = await f.run(DOC_OPERATIONS.create, {
+      name: "Shot List",
+      content: "Shot A",
+      from: ["Script"],
+    });
+    const shotsId = f.defined(shotsRes.record).id;
+    expect(f.defined(shotsRes.record).inputs).toEqual([
+      {
+        role: "source",
+        ref: { document: scriptId, version: 1 },
+        resolved_asset: f.defined(f.item(scriptId).content),
+      },
+    ]);
+
+    // Rename-only update does not supersede or make downstream stale.
+    const renamed = await f.run(DOC_OPERATIONS.update, { doc: scriptId, name: "Script v1" });
+    expect(f.defined(renamed.record).supersedes).toEqual([]);
+    expect(
+      f.report<DocListReport>(await f.run(DOC_OPERATIONS.list, { stale: true })).documents,
+    ).toEqual([]);
+
+    // Body update supersedes Script v1 -> Shot List turns stale.
+    const u1 = f.defined(
+      (await f.run(DOC_OPERATIONS.update, { doc: scriptId, content: "Scene 1 revised" })).record,
+    );
+    expect(u1.supersedes).toEqual([scriptId]);
+    const staleOnly = f.report<DocListReport>(await f.run(DOC_OPERATIONS.list, { stale: true }));
+    expect(staleOnly.documents.map((doc) => doc.id)).toEqual([shotsId]);
+    expect(staleOnly.documents[0]).toMatchObject({
+      stale: true,
+      stale_record: shotsId,
+      stale_by: u1.id,
+    });
+    const freshOnly = f.report<DocListReport>(await f.run(DOC_OPERATIONS.list, { stale: false }));
+    expect(freshOnly.documents.map((doc) => doc.id)).toEqual([scriptId]);
+    expect(
+      f.report<DocReadReport>(await f.run(DOC_OPERATIONS.read, { doc: shotsId })),
+    ).toMatchObject({
+      stale: true,
+      stale_record: shotsId,
+      stale_by: u1.id,
+    });
+    const stateAfterUpdate = f.modules.reducers.getState(f.project);
+    const docSummary = docReducer.agentSummary?.(
+      f.slice(),
+      { url: () => "" },
+      stateAfterUpdate,
+      standIn<SessionId>("s"),
+    );
+    expect(docSummary).toMatchObject({ stale_documents: 1 });
+
+    // Updating Shot List without `from` carries Script at latest version (v2) and clears stale.
+    const shotsV2 = f.defined(
+      (await f.run(DOC_OPERATIONS.update, { doc: shotsId, content: "Shot A (updated)" })).record,
+    );
+    expect(shotsV2.supersedes).toEqual([shotsId]);
+    expect(shotsV2.inputs).toEqual([
+      {
+        role: "source",
+        ref: { document: scriptId, version: 2 },
+        resolved_asset: f.defined(f.item(scriptId).content),
+      },
+    ]);
+    expect(
+      f.report<DocListReport>(await f.run(DOC_OPERATIONS.list, { stale: true })).documents,
+    ).toEqual([]);
+
+    // Another upstream edit marks Shot List v2 stale; restore and acceptStale work cleanly.
+    await f.run(DOC_OPERATIONS.update, { doc: scriptId, content: "Scene 1 v3" });
+    expect(
+      f
+        .report<DocListReport>(await f.run(DOC_OPERATIONS.list, { stale: true }))
+        .documents.map((d) => d.id),
+    ).toEqual([shotsId]);
+    await f.modules.runner.acceptStale(f.project, shotsV2.id, userOrigin());
+    expect(
+      f.report<DocListReport>(await f.run(DOC_OPERATIONS.list, { stale: true })).documents,
+    ).toEqual([]);
+
+    // Passing from: [] clears upstream sources so later Script edits do not mark Shot List stale.
+    await f.run(DOC_OPERATIONS.update, { doc: shotsId, content: "Detached", from: [] });
+    await f.run(DOC_OPERATIONS.update, { doc: scriptId, content: "Scene 1 v4" });
+    expect(
+      f.report<DocListReport>(await f.run(DOC_OPERATIONS.list, { stale: true })).documents,
+    ).toEqual([]);
+  });
+
+  it("propagates restore and delete to consumers, supports link sources, and refuses bad lineage inputs", async () => {
+    const f = await mount();
+    const spec: OperationSpec = {
+      component: "doc",
+      name: "doc.test_consume",
+      version: "1",
+      label: "consume",
+      description: "Test consumer.",
+      params: {},
+      inputs: {
+        source: { type: "any", description: "source", many: true, versioned: true },
+      },
+      outputs: [],
+      resource: "none",
+      deterministic: false,
+      summarize: () => "consumed",
+      execute: () => Promise.resolve({ outputs: [] }),
+    };
+    f.modules.runner.registerOperation(spec);
+
+    const scriptId = await f.make("Script", "v1");
+    await f.run(DOC_OPERATIONS.update, { doc: scriptId, content: "v2" });
+    const linkRec = f.defined(
+      (await f.run(DOC_OPERATIONS.addLink, { url: "https://example.com", title: "Ref" })).record,
+    );
+
+    const derived = f.defined(
+      (
+        await f.run(DOC_OPERATIONS.create, {
+          name: "Derived",
+          content: "notes",
+          from: [linkRec.id, scriptId],
+        })
+      ).record,
+    );
+    expect(derived.inputs).toEqual([
+      { role: "source", ref: { document: linkRec.id, version: 1 }, resolved_asset: null },
+      {
+        role: "source",
+        ref: { document: scriptId, version: 2 },
+        resolved_asset: f.defined(f.item(scriptId).content),
+      },
+    ]);
+
+    // Deleting link supersedes linkRec.id -> Derived becomes stale.
+    await f.run(DOC_OPERATIONS.delete, { doc: linkRec.id });
+    expect(
+      f
+        .report<DocListReport>(await f.run(DOC_OPERATIONS.list, { stale: true }))
+        .documents.map((d) => d.id),
+    ).toEqual([derived.id]);
+
+    // Consuming Script v2 and restoring Script to v1 marks consumer stale.
+    const consumer = f.defined(
+      (
+        await f.run(
+          "doc.test_consume",
+          {},
+          { inputs: [{ role: "source", ref: { document: scriptId, version: 2 } }] },
+        )
+      ).record,
+    );
+    const restored = f.defined(
+      (await f.run(DOC_OPERATIONS.restore, { doc: scriptId, version: 0 })).record,
+    );
+    expect(restored.supersedes).not.toEqual([]);
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[consumer.id]).toBe(
+      restored.id,
+    );
+
+    // Deleting Script marks any consumer of v3 stale too.
+    const consumerV3 = f.defined(
+      (
+        await f.run(
+          "doc.test_consume",
+          {},
+          { inputs: [{ role: "source", ref: { document: scriptId, version: 3 } }] },
+        )
+      ).record,
+    );
+    const deleted = f.defined((await f.run(DOC_OPERATIONS.delete, { doc: scriptId })).record);
+    expect(deleted.supersedes).toEqual([restored.id]);
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[consumerV3.id]).toBe(
+      deleted.id,
+    );
+
+    // Self-reference and oversized `from` are refused.
+    expect(
+      await refusal(
+        f.run(DOC_OPERATIONS.update, { doc: derived.id, content: "x", from: [derived.id] }),
+      ),
+    ).toMatchObject({
+      code: "invalid_params",
+      message: expect.stringContaining("cannot list itself in `from`"),
+    });
+    expect(
+      (
+        await refusal(
+          f.run(DOC_OPERATIONS.create, {
+            name: "TooMany",
+            content: "x",
+            from: Array.from({ length: 21 }, () => derived.id),
+          }),
+        )
+      ).code,
+    ).toBe("invalid_params");
+    const freshLink = f.defined(
+      (await f.run(DOC_OPERATIONS.addLink, { url: "https://example.org" })).record,
+    );
+    expect(
+      (
+        await refusal(
+          f.run(DOC_OPERATIONS.update, {
+            doc: freshLink.id,
+            name: "Renamed Link",
+            from: [derived.id],
+          }),
+        )
+      ).code,
+    ).toBe("invalid_params");
+  });
+
+  it("preserves non-document source refs (asset and producer output) across updates and restores", async () => {
+    const f = await mount();
+    const imgV1 = f.upload("render v1", "shot1.png", "image/png");
+    const imgV2 = f.upload("render v2", "shot1-retake.png", "image/png");
+    const produce: OperationSpec = {
+      component: "doc",
+      name: "doc.test_produce",
+      version: "1",
+      label: "produce",
+      description: "Test producer.",
+      params: { out: { type: "string", required: true } },
+      inputs: {},
+      outputs: [{ role: "output", type: "image" }],
+      resource: "none",
+      deterministic: false,
+      summarize: () => "produced",
+      execute: (context) => {
+        const asset = brandString<AssetId>(String(context.params["out"]));
+        return Promise.resolve({ outputs: [asset] });
+      },
+    };
+    f.modules.runner.registerOperation(produce);
+
+    const shot1 = f.defined((await f.run("doc.test_produce", { out: imgV1 })).record);
+    const notes = f.defined(
+      (
+        await f.run(
+          DOC_OPERATIONS.create,
+          { name: "Review Notes", content: "v1 notes" },
+          {
+            inputs: [
+              { role: "source", ref: { record: shot1.id, output: 0 } },
+              { role: "source", ref: { asset: imgV1 } },
+            ],
+          },
+        )
+      ).record,
+    );
+
+    // Edit notes without `from` -> both producer output and asset source refs carry forward.
+    const edited = f.defined(
+      (await f.run(DOC_OPERATIONS.update, { doc: notes.id, content: "v2 notes" })).record,
+    );
+    expect(edited.inputs).toEqual([
+      { role: "source", ref: { record: shot1.id, output: 0 }, resolved_asset: imgV1 },
+      { role: "source", ref: { asset: imgV1 }, resolved_asset: imgV1 },
+    ]);
+
+    // Restore back to v1 -> non-document sources also carry forward.
+    const restored = f.defined(
+      (await f.run(DOC_OPERATIONS.restore, { doc: notes.id, version: 0 })).record,
+    );
+    expect(restored.inputs).toEqual([
+      { role: "source", ref: { record: shot1.id, output: 0 }, resolved_asset: imgV1 },
+      { role: "source", ref: { asset: imgV1 }, resolved_asset: imgV1 },
+    ]);
+
+    // Superseding the upstream generation record marks the restored revision stale.
+    const shot1v2 = f.defined(
+      (
+        await f.modules.runner.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "doc.test_produce",
+          params: { out: imgV2 },
+          inputs: [],
+          supersedes: [shot1.id],
+        })
+      ).record,
+    );
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[restored.id]).toBe(
+      shot1v2.id,
+    );
   });
 });

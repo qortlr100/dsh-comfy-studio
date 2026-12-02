@@ -322,6 +322,37 @@ describe("mediaKindOf and parseRunParams", () => {
       target: undefined,
       count: 1,
       label: undefined,
+      characters: [],
+      sourceDocs: [],
+      retakeOf: undefined,
+      replace: false,
     });
+  });
+
+  it("validates and trims characters, source_docs, retake_of, and replace", () => {
+    expect(
+      parseRunParams({
+        workflow: "w",
+        characters: ["  Hana  "],
+        source_docs: [" Shot List "],
+        retake_of: " r1 ",
+        replace: true,
+      }),
+    ).toMatchObject({
+      characters: ["Hana"],
+      sourceDocs: ["Shot List"],
+      retakeOf: "r1",
+      replace: true,
+    });
+
+    expect(() => parseRunParams({ workflow: "w", characters: ["   "] })).toThrow(
+      "Entries of 'characters' must not be empty.",
+    );
+    expect(() => parseRunParams({ workflow: "w", source_docs: ["   "] })).toThrow(
+      "Entries of 'source_docs' must not be empty.",
+    );
+    expect(() => parseRunParams({ workflow: "w", replace: true })).toThrow(
+      "Give 'retake_of' when 'replace' is true.",
+    );
   });
 });

@@ -4,8 +4,10 @@
  * permissions, the two reads, undo, and caller-given IDs that are names of prototype members.
  */
 import { describe, expect, it, vi } from "vitest";
+import type { OperationSpec } from "@cs/project";
 import type { AssetId } from "@cs/project/types";
 import { standIn } from "@cs/project/testing/support";
+import { characterReferenceKind } from "./reducer.ts";
 import { OPERATION_LABELS } from "./strings.ts";
 import { mount } from "./testing/operations.ts";
 import {
@@ -1156,5 +1158,148 @@ describe("IDs that name prototype members", () => {
     expect(Object.keys(entry?.references ?? {}).toSorted()).toEqual(["__proto__", "constructor"]);
     const got = f.report<CharGetReport>(await f.run(CHAR_OPERATIONS.get, { character: id }));
     expect(got.references.map((group) => group.role)).toEqual(["constructor", "__proto__"]);
+  });
+});
+
+describe("character lineage and stale propagation", () => {
+  it("supersedes previous revisions across update, reference edits, and delete, including prose-only characters", async () => {
+    const f = await mount();
+    const spec: OperationSpec = {
+      component: "char",
+      name: "char.test_consume",
+      version: "1",
+      label: "consume",
+      description: "Test consumer.",
+      params: {},
+      inputs: {
+        reference: { type: "any", description: "reference", many: true, versioned: true },
+      },
+      outputs: [],
+      resource: "none",
+      deterministic: false,
+      summarize: () => "consumed",
+      execute: () => Promise.resolve({ outputs: [] }),
+    };
+    f.modules.runner.registerOperation(spec);
+
+    // Prose-only character (0 images): assetsOf is [] yet consumer turns stale when char.update proposal is accepted.
+    const proseId = await f.make("Narrator", { summary: "Calm voice" });
+    expect(characterReferenceKind.assetsOf(f.slice(), proseId, 1)).toEqual([]);
+    const proseConsumer = f.defined(
+      (
+        await f.run(
+          "char.test_consume",
+          {},
+          { refs: [{ role: "reference", ref: { character: proseId, version: 1 } }] },
+        )
+      ).record,
+    );
+    const proposal = await f.propose(CHAR_OPERATIONS.update, {
+      character: proseId,
+      changes: { summary: "Urgent voice" },
+    });
+    const accepted = f.defined(
+      (
+        await f.run(
+          CHAR_OPERATIONS.update,
+          standIn<Record<string, unknown>>(proposal.params["params"]),
+        )
+      ).record,
+    );
+    expect(accepted.supersedes).toEqual([proseId]);
+    expect(characterReferenceKind.latest(f.slice(), proseId)).toBe(2);
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[proseConsumer.id]).toBe(
+      accepted.id,
+    );
+
+    // Image-bearing character: add_references -> set_reference -> remove_reference -> delete; set_roles does not.
+    const [img1, img2] = four(f);
+    const hanaId = await f.make("Hana", {}, { inputs: { portrait: [img1] } });
+    expect(characterReferenceKind.assetsOf(f.slice(), hanaId, 1)).toEqual([img1]);
+    const c1 = f.defined(
+      (
+        await f.run(
+          "char.test_consume",
+          {},
+          { refs: [{ role: "reference", ref: { character: hanaId, version: 1 } }] },
+        )
+      ).record,
+    );
+    const rAdd = f.defined(
+      (
+        await f.run(
+          CHAR_OPERATIONS.addReferences,
+          { character: hanaId, role: "full" },
+          { inputs: { image: [img2] } },
+        )
+      ).record,
+    );
+    expect(rAdd.supersedes).toEqual([hanaId]);
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[c1.id]).toBe(rAdd.id);
+    expect(characterReferenceKind.latest(f.slice(), hanaId)).toBe(2);
+    expect(characterReferenceKind.assetsOf(f.slice(), hanaId, 2)).toEqual([img1, img2]);
+
+    const c2 = f.defined(
+      (
+        await f.run(
+          "char.test_consume",
+          {},
+          { refs: [{ role: "reference", ref: { character: hanaId, version: 2 } }] },
+        )
+      ).record,
+    );
+    const rSet = f.defined(
+      (
+        await f.run(
+          CHAR_OPERATIONS.setReference,
+          { character: hanaId, note: "side view" },
+          { inputs: { image: [img2] } },
+        )
+      ).record,
+    );
+    expect(rSet.supersedes).toEqual([rAdd.id]);
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[c2.id]).toBe(rSet.id);
+
+    const c3 = f.defined(
+      (
+        await f.run(
+          "char.test_consume",
+          {},
+          { refs: [{ role: "reference", ref: { character: hanaId, version: 3 } }] },
+        )
+      ).record,
+    );
+    const rRem = f.defined(
+      (
+        await f.run(
+          CHAR_OPERATIONS.removeReference,
+          { character: hanaId },
+          { inputs: { image: [img2] } },
+        )
+      ).record,
+    );
+    expect(rRem.supersedes).toEqual([rSet.id]);
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[c3.id]).toBe(rRem.id);
+
+    const c4 = f.defined(
+      (
+        await f.run(
+          "char.test_consume",
+          {},
+          { refs: [{ role: "reference", ref: { character: hanaId, version: 4 } }] },
+        )
+      ).record,
+    );
+    const rolesRec = f.defined(
+      (await f.run(CHAR_OPERATIONS.setRoles, { roles: [{ label: "Custom" }] })).record,
+    );
+    expect(rolesRec.supersedes).toEqual([]);
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[c4.id]).toBeUndefined();
+
+    const rDel = f.defined((await f.run(CHAR_OPERATIONS.delete, { character: hanaId })).record);
+    expect(rDel.supersedes).toEqual([rRem.id]);
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[c4.id]).toBe(rDel.id);
+    expect(characterReferenceKind.latest(f.slice(), hanaId)).toBeNull();
+    expect(characterReferenceKind.createdBy(f.slice(), hanaId, 4)).toBe(rRem.id);
   });
 });

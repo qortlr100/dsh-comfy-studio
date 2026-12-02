@@ -50,6 +50,7 @@ interface WorkflowFacts {
   id: string;
   name: string;
   description: string;
+  graph: string;
   fields: Field[];
   target: { provider: string; target: string } | null;
 }
@@ -433,6 +434,7 @@ test("the workflow view: import, edit, fields, outside changes, run, copy, delet
       expect(batch.params["target"]).toEqual({ provider: "fake", target: "one" });
       expect(batch.inputs.map((input) => [input.role, input.resolved_asset])).toEqual([
         ["media", image],
+        ["reference", made.graph],
       ]);
 
       // A fixed seed always goes, even when it equals the default; the reset puts the form back.

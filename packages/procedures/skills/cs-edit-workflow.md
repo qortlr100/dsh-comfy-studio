@@ -1,16 +1,16 @@
 # Edit a Workflow with a Graph Patch
 
-Use this when a workflow must do something its exposed fields cannot: add or remove a node, rewire a link, swap a loader, add a step such as an upscale. If a field already covers the change, set that field in the run instead (`cs-generate`).
+Use this when exposed fields cannot cover a change: add or remove a node, rewire a link, swap a loader, or add a step such as an upscale. If a field already suffices, set it in `cs-generate` instead.
 
 1. Find the workflow with `cs_workflow_list`; read its fields with `cs_workflow_get`. Check that the change is not already a field.
 2. Read the graph with `cs_workflow_graph`. If it returns an outline, read parts with `nodes`. Write the patch from the node IDs and class names you read, never from memory of ComfyUI.
 3. For a class the graph does not have yet, find it with `cs_workflow_node_search` and read its inputs and outputs with `cs_workflow_node`. For a loader swap, pick the file from `cs_workflow_model_files`. These tools exist only while a server is registered; without them, use only classes and files the graph already names, and say so.
 4. Write the smallest patch that does the job, in the op shapes the tool description gives.
-5. Test it with `cs_workflow_check_patch`, with a `target` when you know where it will run, so classes and links are checked against that server. Read the problems and the changed nodes. Fix and test again until it is clean. Warnings are advice, including values that do not suit the base model's family: pass them on, do not hide or quietly correct them.
-6. A one-off change: pass the patch as `ops` to `cs_gen_run` and save nothing. A change the user will want again: `cs_workflow_save_variant` with a clear name and a description.
+5. Test with `cs_workflow_check_patch` (`target` when known), inspect changed nodes, and fix errors before saving. Report family warnings; never hide or quietly override them.
+6. One-off change: pass `ops` to `cs_gen_run` and save nothing. Reusable change: `cs_workflow_save_variant` with a clear name and description; pass `replace: true` only when replacing the original (marks consumers and earlier batches stale), otherwise keep both.
 7. Say what the variant changes, by node, and give its ID: the record ID of the save call, which `cs_workflow_list` also shows. Offer a test run.
 
-The original is a template and stays as it is; the variant keeps it as parent.
+The original stays intact unless `replace: true` is passed; the variant keeps it as parent (`based_on`).
 
 Stop and ask when:
 - The patch would remove or rewire nodes the user did not mention.

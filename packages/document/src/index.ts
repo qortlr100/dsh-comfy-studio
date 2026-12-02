@@ -15,11 +15,12 @@ import { documentExporter } from "./export.ts";
 import { describeDocument, DOCUMENT_MENTION_KIND } from "./mention.ts";
 import { documentOperations } from "./operations.ts";
 import { findDocument, sliceOf } from "./read.ts";
-import { docReducer } from "./reducer.ts";
+import { docReducer, documentReferenceKind } from "./reducer.ts";
 import { readBlobText } from "./text.ts";
 import { DOC_COMPONENT, type DocItem } from "./types.ts";
 
 export * from "./types.ts";
+export { documentReferenceKind } from "./reducer.ts";
 export {
   ChatDocuments,
   isTextAttachment,
@@ -55,6 +56,10 @@ export default class CsDocument extends Service {
       "csDocument reducer",
     );
     ctx.effect(
+      () => ctx.csProject.registerReferenceKind(documentReferenceKind),
+      "csDocument reference kind",
+    );
+    ctx.effect(
       () =>
         ctx.csProject.registerMentionKind({
           kind: DOCUMENT_MENTION_KIND,
@@ -88,7 +93,10 @@ export default class CsDocument extends Service {
         log.warn(message);
       },
     });
-    const specs = documentOperations({ assets: () => ctx.csProject.assets() });
+    const specs = documentOperations({
+      assets: () => ctx.csProject.assets(),
+      latestVersion: (state, kind, id) => ctx.csProject.latestVersion(state, kind, id),
+    });
     for (const spec of specs) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csDocument ${spec.name}`);
     }

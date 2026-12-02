@@ -9,13 +9,21 @@
  */
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { z as zod } from "zod";
-import type { AssetId, ProjectRecord, Reducer, RecordId } from "@cs/project/types";
+import type {
+  AssetId,
+  ProjectRecord,
+  Reducer,
+  RecordId,
+  ReferenceKindSpec,
+} from "@cs/project/types";
 import { workflowParamSchema } from "@cs/comfy/workflow";
 import { ellipsize, trimField } from "./files.ts";
 import { LOOKUP_OPERATIONS } from "./lookup-wire.ts";
 import {
+  WORKFLOW_COMPONENT,
   WORKFLOW_LIMITS,
   WORKFLOW_OPERATIONS,
+  WORKFLOW_REFERENCE_KIND,
   type WorkflowItem,
   type WorkflowSlice,
   type WorkflowTarget,
@@ -91,7 +99,10 @@ function addItem(
     created_at: record.created_at,
     updated_at: record.created_at,
   };
-  return { items: { ...slice.items, [record.id]: item } };
+  return {
+    items: { ...slice.items, [record.id]: item },
+    ...(slice.deleted === undefined ? {} : { deleted: slice.deleted }),
+  };
 }
 
 /**
@@ -110,7 +121,10 @@ function reduceUpdate(slice: WorkflowSlice, record: ProjectRecord): WorkflowSlic
   if (params.data.description !== undefined) next.description = params.data.description.trim();
   if (report.data.fields !== undefined) next.fields = report.data.fields.map(trimField);
   if (params.data.target !== undefined) next.target = params.data.target;
-  return { items: { ...slice.items, [item.id]: next } };
+  return {
+    items: { ...slice.items, [item.id]: next },
+    ...(slice.deleted === undefined ? {} : { deleted: slice.deleted }),
+  };
 }
 
 /**
@@ -128,7 +142,8 @@ function reduceDelete(slice: WorkflowSlice, record: ProjectRecord): WorkflowSlic
   for (const item of Object.values(items)) {
     if (item.parent === gone.id) items[item.id] = { ...item, parent: null };
   }
-  return { items };
+  const deleted: Record<string, true> = { ...slice.deleted, [gone.id]: true };
+  return { items, deleted };
 }
 
 /**
@@ -168,6 +183,28 @@ function reduceRecord(slice: WorkflowSlice, record: ProjectRecord): WorkflowSlic
       return slice;
   }
 }
+
+/** The reference kind `workflow`, resolved against the `workflow` slice (`<id>@1`). */
+export const workflowReferenceKind: ReferenceKindSpec<"workflow"> = {
+  kind: WORKFLOW_REFERENCE_KIND,
+  component: WORKFLOW_COMPONENT,
+  assetsOf(slice, id, version) {
+    if (slice === undefined || version !== 1) return null;
+    const item = find(slice, id);
+    return item === undefined ? null : [item.graph];
+  },
+  createdBy(slice, id, version) {
+    if (slice === undefined || version !== 1) return null;
+    const item = find(slice, id);
+    if (item !== undefined) return item.id;
+    return slice.deleted !== undefined && Object.hasOwn(slice.deleted, id)
+      ? brandString<RecordId>(id)
+      : null;
+  },
+  latest(slice, id) {
+    return slice !== undefined && find(slice, id) !== undefined ? 1 : null;
+  },
+};
 
 /** The reducer of the `workflow` slice. */
 export const workflowReducer: Reducer<"workflow"> = {

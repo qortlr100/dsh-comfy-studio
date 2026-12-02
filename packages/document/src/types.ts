@@ -7,10 +7,13 @@
  *
  * @module @cs/document/types
  */
-import type { AssetId, RecordId } from "@cs/project/types";
+import type { AssetId, RecordId, RecordInputRef } from "@cs/project/types";
 
 /** The component key, the prefix of every operation name, and the key of the state slice. */
 export const DOC_COMPONENT = "doc";
+
+/** The reference kind key documents register in Project (`<id>@<version>`). */
+export const DOCUMENT_REFERENCE_KIND = "document";
 
 /** The operation names of the component. */
 export const DOC_OPERATIONS = {
@@ -83,10 +86,25 @@ export interface DocItem {
   updated_at: string;
 }
 
+/** One body revision of a document tracked in slice state for lineage and `stale` propagation. */
+export interface DocRevision {
+  /** The record that wrote this revision (`doc.create`/`add_link`/`import`, `doc.update`, or `doc.restore`). */
+  record: RecordId;
+  /** The text blob of this revision; null for a link. */
+  content: AssetId | null;
+  /** Distinct source references (`role: "source"`) recorded when writing this revision. */
+  sources: RecordInputRef[];
+}
+
 /** The `doc` slice of the project state. */
 export interface DocSlice {
   /** The documents by ID. */
   items: Record<string, DocItem>;
+  /**
+   * Body revisions per document ID, oldest first (optional so hand-built test slices need not include it; absent when
+   * no document has been written yet). Retained after `doc.delete` so `createdBy` still resolves deleted producers.
+   */
+  revisions?: Record<string, DocRevision[]>;
 }
 
 /** The report of `doc.create`, `doc.add_link` and `doc.import`: the document as it enters the slice. */
@@ -119,6 +137,12 @@ export interface DocListEntry {
   updated_at: string;
   /** The number of versions kept. */
   versions: number;
+  /** Present and true when this document's latest body revision is marked stale in `proj.stale`. */
+  stale?: true;
+  /** Record ID of the document revision carrying the stale mark; present only when stale. */
+  stale_record?: RecordId;
+  /** Record ID that superseded the upstream source/input causing staleness; present only when stale. */
+  stale_by?: RecordId;
 }
 
 /** The answer of `doc.list`. */
@@ -144,6 +168,12 @@ export interface DocReadReport {
   /** The offset to read next, or null when this part reaches the end. */
   next_offset: number | null;
   updated_at: string;
+  /** Present and true when this document's latest body revision is marked stale in `proj.stale`. */
+  stale?: true;
+  /** Record ID of the document revision carrying the stale mark; present only when stale. */
+  stale_record?: RecordId;
+  /** Record ID that superseded the upstream source/input causing staleness; present only when stale. */
+  stale_by?: RecordId;
 }
 
 // Declared here, not in the host entry, so that a browser half that reads this module sees the slice typed.
@@ -151,5 +181,9 @@ declare module "@cs/project/types" {
   interface ComponentStates {
     /** The project's documents; absent while the document component is not loaded. */
     doc?: DocSlice;
+  }
+  interface ReferenceKinds {
+    /** Versioned document reference (`<docId>@<version>`). */
+    document: RecordId;
   }
 }

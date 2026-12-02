@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { AssetId, ProjectRecord, ProjectState, RecordId, SessionId } from "@cs/project/types";
 import { standIn } from "@cs/project/testing/support";
 import { listReport } from "./read.ts";
-import { docReducer, emptySlice } from "./reducer.ts";
+import { docReducer, documentReferenceKind, emptySlice } from "./reducer.ts";
 import { DOC_LIMITS, DOC_OPERATIONS, type DocSlice, type DocVersion } from "./types.ts";
 
 const rid = (text: string): RecordId => brandString<RecordId>(text);
@@ -421,5 +421,63 @@ describe("the agent summary and the mentioned assets", () => {
     );
     expect(docReducer.mentions?.(slice)?.toSorted()).toEqual(["b1", "b2"]);
     expect(docReducer.mentions?.(emptySlice())).toEqual([]);
+  });
+});
+
+describe("documentReferenceKind and stale summary", () => {
+  it("tracks body versions while ignoring rename-only edits and keeping deleted creators", () => {
+    const link = {
+      document: { kind: "link", name: "Ref", content: null, chars: 0, url: "https://a.b" },
+    };
+    const beforeDelete = run(
+      record("r1", DOC_OPERATIONS.create, 1, made("Script", "b1")),
+      record("l1", DOC_OPERATIONS.addLink, 2, link),
+      record("n1", DOC_OPERATIONS.update, 3, { document: "r1", name: "Script 2" }),
+      record("u1", DOC_OPERATIONS.update, 4, changed("b2", version("b1", "Script 2", "u1", 4))),
+    );
+    expect(documentReferenceKind.assetsOf(beforeDelete, "l1", 1)).toEqual([]);
+
+    const slice = run(
+      record("r1", DOC_OPERATIONS.create, 1, made("Script", "b1")),
+      record("l1", DOC_OPERATIONS.addLink, 2, link),
+      record("n1", DOC_OPERATIONS.update, 3, { document: "r1", name: "Script 2" }),
+      record("u1", DOC_OPERATIONS.update, 4, changed("b2", version("b1", "Script 2", "u1", 4))),
+      record("d1", DOC_OPERATIONS.delete, 5, { document: "l1", name: "Ref" }),
+    );
+    expect(documentReferenceKind.assetsOf(slice, "r1", 1)).toEqual([aid("b1")]);
+    expect(documentReferenceKind.assetsOf(slice, "r1", 2)).toEqual([aid("b2")]);
+    expect(documentReferenceKind.assetsOf(slice, "r1", 3)).toBeNull();
+    expect(documentReferenceKind.latest(slice, "r1")).toBe(2);
+    expect(documentReferenceKind.createdBy(slice, "r1", 1)).toBe(rid("r1"));
+    expect(documentReferenceKind.createdBy(slice, "r1", 2)).toBe(rid("u1"));
+
+    expect(documentReferenceKind.assetsOf(slice, "l1", 1)).toBeNull();
+    expect(documentReferenceKind.createdBy(slice, "l1", 1)).toBe(rid("l1"));
+    expect(documentReferenceKind.latest(slice, "l1")).toBeNull();
+  });
+
+  it("reports stale documents in agentSummary only when proj.stale marks their current body", () => {
+    const slice = run(
+      record("r1", DOC_OPERATIONS.create, 1, made("Script", "b1")),
+      record("r2", DOC_OPERATIONS.create, 2, made("Shot List", "s1")),
+      record("u1", DOC_OPERATIONS.update, 3, changed("b2", version("b1", "Script", "u1", 3))),
+    );
+    const staleState = standIn<ProjectState>({
+      components: { proj: { stale: { r2: "u1" } } },
+    });
+    const out = docReducer.agentSummary?.(
+      slice,
+      { url: () => "" },
+      staleState,
+      brandString<SessionId>("s"),
+    );
+    expect(out?.["stale_documents"]).toBe(1);
+    const docs = standIn<Array<Record<string, unknown>>>(out?.["documents"]);
+    expect(docs.find((entry) => entry["id"] === "r2")).toMatchObject({
+      stale: true,
+      stale_record: "r2",
+      stale_by: "u1",
+    });
+    expect(docs.find((entry) => entry["id"] === "r1")?.["stale"]).toBeUndefined();
   });
 });
