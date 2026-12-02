@@ -922,14 +922,70 @@ export function afterCall(slice: Slice, call: TimelineCall): Slice {
   return { timelines: applyCall(slice, call) };
 }
 
+function assetRangeLengthProblem(
+  kindLabel: "Clip" | "Sound",
+  id: string,
+  asset: AssetId | null,
+  operation: string,
+  splitOp: string,
+  params: Record<string, unknown>,
+  durationOf: (asset: AssetId) => number | null,
+): string | null {
+  if (asset === null) return null;
+  const length = durationOf(asset);
+  if (length === null) return null;
+  if (operation === splitOp) {
+    const at = finiteNumber(params["at_sec"]);
+    return at !== null && at < length
+      ? null
+      : `${kindLabel} ${id} does not play ${String(at)}s of its asset; split inside its in and out points.`;
+  }
+  const inSec = finiteNumber(params["in_sec"]) ?? 0;
+  const outSec = finiteNumber(params["out_sec"]);
+  if (inSec >= length) {
+    return `The in point ${String(inSec)}s is not before the end of asset ${asset} (${String(length)}s).`;
+  }
+  if (outSec !== null && outSec > length) {
+    return `The out point ${String(outSec)}s is past the end of asset ${asset} (${String(length)}s).`;
+  }
+  if ((outSec ?? length) - inSec < MIN_CLIP_SEC) {
+    return `The in point ${String(inSec)}s leaves less than ${String(MIN_CLIP_SEC)}s before the end of asset ${asset} (${String(length)}s).`;
+  }
+  return null;
+}
+
+/** Check whether `timeline.clip_split` or `timeline.clip_trim` fits inside the video asset's known length. */
+export function clipLengthProblem(
+  slice: Slice,
+  call: TimelineCall,
+  durationOf: (asset: AssetId) => number | null,
+): string | null {
+  if (call.operation !== OPERATIONS.clipSplit && call.operation !== OPERATIONS.clipTrim) {
+    return null;
+  }
+  const found = findClip(slice, nonEmptyText(call.params["clip"]));
+  if (found === null) return null;
+  return assetRangeLengthProblem(
+    "Clip",
+    found.clip.id,
+    found.clip.asset,
+    call.operation,
+    OPERATIONS.clipSplit,
+    call.params,
+    durationOf,
+  );
+}
+
 /** Check whether `timeline.sound_split` or `timeline.sound_trim` fits inside the sound asset's known length. */
 export function soundLengthProblem(
   slice: Slice,
   call: TimelineCall,
   durationOf: (asset: AssetId) => number | null,
 ): string | null {
-  const { params } = call;
-  const soundId = nonEmptyText(params["sound"]);
+  if (call.operation !== OPERATIONS.soundSplit && call.operation !== OPERATIONS.soundTrim) {
+    return null;
+  }
+  const soundId = nonEmptyText(call.params["sound"]);
   const sound =
     soundId === null
       ? undefined
@@ -937,22 +993,15 @@ export function soundLengthProblem(
           .flatMap((timeline) => timeline.sounds)
           .find((entry) => entry.id === soundId);
   if (sound === undefined) return null;
-  const length = durationOf(sound.asset);
-  if (length === null) return null;
-  if (call.operation === OPERATIONS.soundSplit) {
-    const at = finiteNumber(params["at_sec"]);
-    return at !== null && at < length
-      ? null
-      : `Sound ${sound.id} does not play ${String(at)}s of its asset; split inside its in and out points.`;
-  }
-  const inSec = finiteNumber(params["in_sec"]) ?? 0;
-  const outSec = finiteNumber(params["out_sec"]);
-  if (inSec >= length) {
-    return `The in point ${String(inSec)}s is not before the end of asset ${sound.asset} (${String(length)}s).`;
-  }
-  return outSec !== null && outSec > length
-    ? `The out point ${String(outSec)}s is past the end of asset ${sound.asset} (${String(length)}s).`
-    : null;
+  return assetRangeLengthProblem(
+    "Sound",
+    sound.id,
+    sound.asset,
+    call.operation,
+    OPERATIONS.soundSplit,
+    call.params,
+    durationOf,
+  );
 }
 
 const SAME_TIME = 0.005;

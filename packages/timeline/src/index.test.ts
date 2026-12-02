@@ -512,6 +512,35 @@ describe("CsTimeline service & operations", () => {
     const srtText = Buffer.from(ctx.csProject.assets().read(srtAssetId)).toString("utf8");
     expect(srtText).toContain("00:00:00,200 --> 00:00:01,000\nHana: First line");
     expect(srtText).toContain("00:00:01,300 --> 00:00:02,200\nHana: Second line");
+
+    // Out-of-bounds trim/split against probed video duration (2.0s) is refused before recording.
+    await expect(
+      ctx.csProject.run({
+        ...userOrigin({ session: null }),
+        project,
+        operation: TIMELINE_OPERATIONS.clipTrim,
+        params: { clip: "cl1", in_sec: 20 },
+        inputs: [],
+      }),
+    ).rejects.toThrow(/not before the end/i);
+    await expect(
+      ctx.csProject.run({
+        ...userOrigin({ session: null }),
+        project,
+        operation: TIMELINE_OPERATIONS.clipTrim,
+        params: { clip: "cl1", out_sec: 20 },
+        inputs: [],
+      }),
+    ).rejects.toThrow(/past the end/i);
+    await expect(
+      ctx.csProject.run({
+        ...userOrigin({ session: null }),
+        project,
+        operation: TIMELINE_OPERATIONS.clipSplit,
+        params: { clip: "cl1", at_sec: 20 },
+        inputs: [],
+      }),
+    ).rejects.toThrow(/split inside/i);
   });
 
   it("layers multi-track overlays over a black gap base, rounds odd dims, and optionally burns subtitles", async () => {

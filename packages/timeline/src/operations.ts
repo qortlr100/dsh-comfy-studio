@@ -30,6 +30,7 @@ import {
   afterCall,
   CLIP_PLACING_OPERATIONS,
   clipLength,
+  clipLengthProblem,
   clipProblem,
   laidOutStarts,
   namedTimeline,
@@ -349,11 +350,14 @@ function validateAndCheckOverlap(
     throw new ProjectError("invalid_params", problem);
   }
   const durationOf = durationResolver(deps, state.project.id);
-  if (operation === OPERATIONS.soundSplit || operation === OPERATIONS.soundTrim) {
-    const misfit = soundLengthProblem(slice, call, durationOf);
-    if (misfit !== null) {
-      throw new ProjectError("invalid_params", misfit);
-    }
+  const lengthErr =
+    operation === OPERATIONS.soundSplit || operation === OPERATIONS.soundTrim
+      ? soundLengthProblem(slice, call, durationOf)
+      : operation === OPERATIONS.clipSplit || operation === OPERATIONS.clipTrim
+        ? clipLengthProblem(slice, call, durationOf)
+        : null;
+  if (lengthErr !== null) {
+    throw new ProjectError("invalid_params", lengthErr);
   }
   checkCallAssets(deps, state, operation, params, inputs);
 

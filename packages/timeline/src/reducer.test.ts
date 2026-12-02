@@ -14,6 +14,7 @@ import { standIn } from "@cs/project/testing/support";
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { describe, expect, it } from "vitest";
 import {
+  clipLengthProblem,
   clipProblem,
   FIRST_TIMELINE_ID,
   initialSlice,
@@ -332,6 +333,34 @@ describe("timelineReducer", () => {
         () => 3,
       ),
     ).toContain("past the end");
+    expect(
+      clipLengthProblem(
+        start,
+        edit(TIMELINE_OPERATIONS.clipTrim, { clip: "cl1", in_sec: 20 }),
+        () => 5,
+      ),
+    ).toContain("not before the end");
+    expect(
+      clipLengthProblem(
+        start,
+        edit(TIMELINE_OPERATIONS.clipTrim, { clip: "cl1", out_sec: 8 }),
+        () => 5,
+      ),
+    ).toContain("past the end");
+    expect(
+      clipLengthProblem(
+        start,
+        edit(TIMELINE_OPERATIONS.clipTrim, { clip: "cl1", in_sec: 4.95 }),
+        () => 5,
+      ),
+    ).toContain("less than 0.1s");
+    expect(
+      clipLengthProblem(
+        start,
+        edit(TIMELINE_OPERATIONS.clipSplit, { clip: "cl1", at_sec: 20 }),
+        () => 5,
+      ),
+    ).toContain("split inside");
     expect(
       laidOutStarts(
         {
