@@ -152,6 +152,37 @@
               }
             : undefined
 
+    # External image generation feature component: `image.settings` is always registered so
+    # project histories stay readable, while `cs_image_targets` and `cs_image_generate` are
+    # offered only while the catalog serves at least one `image` entry. Agent generations are
+    # proposals by default (`agent_run: false`).
+    - id: cs-image
+      name: "@cs/image"
+
+    # External OpenAI-compatible image generation/editing provider (`/v1/images/generations` and
+    # `/v1/images/edits`): registers `{ primitive: "image", provider: "image-api", target:
+    # "default" }` on `csCatalog` only when CS_IMAGE_BASE_URL and CS_IMAGE_MODEL are set.
+    # CS_IMAGE_KEY_REF names the credential reference in dsh's credential store (omitted for
+    # keyless local servers); CS_IMAGE_MODELS optionally lists comma-separated `id` or `id:label`
+    # models; CS_IMAGE_SUPPORTS_EDIT="0" or "false" disables `/images/edits`.
+    - id: cs-image-provider
+      name: "@cs/image-provider"
+      config:
+        image: !!js >-
+          process.env.CS_IMAGE_BASE_URL && process.env.CS_IMAGE_MODEL
+            ? {
+                baseURL: process.env.CS_IMAGE_BASE_URL,
+                model: process.env.CS_IMAGE_MODEL,
+                apiKeyEnv: process.env.CS_IMAGE_KEY_REF || undefined,
+                models: process.env.CS_IMAGE_MODELS || undefined,
+                supportsEdit:
+                  process.env.CS_IMAGE_SUPPORTS_EDIT === "0" ||
+                  process.env.CS_IMAGE_SUPPORTS_EDIT === "false"
+                    ? false
+                    : true,
+              }
+            : undefined
+
     # The presets: the user's saved instructions, kept in the dsh home (not in a project). They
     # reach an agent as dsh skills and, for the ones marked so, as a system-prompt section. An
     # agent's change is a proposal the user accepts, except small edits of a preset the user

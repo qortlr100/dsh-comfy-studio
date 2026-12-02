@@ -173,6 +173,9 @@ export const MEDIA_TRANSCRIBE_TOOL = "cs_media_transcribe";
 /** The speech synthesis tools; they exist only with a configured TTS provider. */
 export const SPEECH_TOOLS = ["cs_speech_voices", "cs_speech_synthesize"];
 
+/** The external image API tools; they exist only with a configured image API provider. */
+export const IMAGE_TOOLS = ["cs_image_targets", "cs_image_generate"];
+
 /** The Blender tools; they exist only with a configured render worker. */
 export const BLENDER_TOOLS = ["cs_blender_render", "cs_blender_status"];
 

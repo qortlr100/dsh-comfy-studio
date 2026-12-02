@@ -116,6 +116,29 @@ describe("summarize: per operation", () => {
       { label: "실행 위치", value: "tts / default" },
     ]);
   });
+  it("image.generate shows the external image generation fields and target", () => {
+    expect(
+      summarize("image.generate", {
+        label: "Harbor Key",
+        model: "gpt-image-1",
+        prompt: "Misty harbor pier at dusk",
+        size: "1024x1024",
+        quality: "high",
+        output_format: "png",
+        count: 2,
+        target: { provider: "image-api", target: "default" },
+      }),
+    ).toEqual([
+      { label: "이름표", value: "Harbor Key" },
+      { label: "모델", value: "gpt-image-1" },
+      { label: "프롬프트", value: "Misty harbor pier at dusk" },
+      { label: "크기", value: "1024x1024" },
+      { label: "품질", value: "high" },
+      { label: "형식", value: "png" },
+      { label: "개수", value: "2" },
+      { label: "실행 위치", value: "image-api / default" },
+    ]);
+  });
   it("char.create gives one line per profile field, values cut", () => {
     const lines = summarize("char.create", {
       name: "Mina",

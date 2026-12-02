@@ -10,6 +10,7 @@
  */
 import type { JsonValue } from "@deepseek-ai/dsh-util-values";
 import type { AssetId, AssetStore } from "@cs/project/types";
+import type { ImageDraft, ImageFacts, ImageLookups, ImageRequest, ImageRunEvent } from "./image.ts";
 import type {
   SpeechDraft,
   SpeechFacts,
@@ -18,6 +19,18 @@ import type {
   SpeechRunEvent,
 } from "./speech.ts";
 
+export { IMAGE_BACKGROUNDS, IMAGE_FORMATS, IMAGE_QUALITIES } from "./image.ts";
+export type {
+  ImageBackground,
+  ImageDraft,
+  ImageFacts,
+  ImageFormat,
+  ImageLookups,
+  ImageModel,
+  ImageQuality,
+  ImageRequest,
+  ImageRunEvent,
+} from "./image.ts";
 export { SPEECH_FORMATS } from "./speech.ts";
 export type {
   SpeechDraft,
@@ -47,8 +60,8 @@ export interface GraphNode {
 /**
  * The generation primitives: one row per kind of request, with the facts an entry reports, the draft that `validate`
  * checks, the request, one event of a run, and the entry fields that only this primitive has. The catalog declares
- * `graph` (ComfyUI graphs) and `speech` (TTS synthesis). Another package may declare an additional primitive through
- * declaration merging:
+ * `graph` (ComfyUI graphs), `speech` (TTS synthesis), and `image` (external image generation and editing). Another
+ * package may declare an additional primitive through declaration merging:
  * `declare module "@cs/catalog" { interface PrimitiveTypes { <name>: { facts; draft; request; event; entry } } }`.
  */
 export interface PrimitiveTypes {
@@ -65,6 +78,13 @@ export interface PrimitiveTypes {
     request: SpeechRequest;
     event: SpeechRunEvent;
     entry: SpeechLookups;
+  };
+  image: {
+    facts: ImageFacts;
+    draft: ImageDraft;
+    request: ImageRequest;
+    event: ImageRunEvent;
+    entry: ImageLookups;
   };
 }
 

@@ -5,7 +5,7 @@ import { DESCRIPTION_CHARS, PROCEDURES, procedureText } from "./skills.ts";
 
 /** The components whose tools a procedure may name. */
 const TOOL_NAME =
-  /^cs_(?:proj|asset|audioedit|workflow|gen|char|loc|style|doc|preset|sched|media|blender|library|speech)_[a-z]+(?:_[a-z]+)*$/;
+  /^cs_(?:proj|asset|audioedit|workflow|gen|char|loc|style|doc|preset|sched|media|blender|library|speech|image)_[a-z]+(?:_[a-z]+)*$/;
 
 /**
  * Tools of dsh and of the old app that our agent does not have; a procedure must not send it to them. (`web_search` is

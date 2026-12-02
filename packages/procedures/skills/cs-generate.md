@@ -1,8 +1,8 @@
 # Generate Images, Video or Audio
 
-Use this to run a workflow on ComfyUI, or synthesize dialogue when `cs_speech_voices` and `cs_speech_synthesize` are present.
+Use this to run a ComfyUI workflow, generate or edit images when `cs_image_targets` and `cs_image_generate` exist, or synthesize dialogue when `cs_speech_voices` and `cs_speech_synthesize` exist.
 
-1. Read `cs_proj_state` (workflows, characters, locations, styles, `generation.agent_may_run`, active `speech`); check stale batches with `cs_gen_list` (`stale: true`). Without `cs_gen_run` or `cs_speech_synthesize`, stop and tell the user.
+1. Read `cs_proj_state` (workflows, characters, locations, styles, `generation.agent_may_run`, active `image` or `speech`); check stale batches with `cs_gen_list` (`stale: true`). Without `cs_gen_run`, `cs_image_generate`, or `cs_speech_synthesize`, stop and tell the user.
 2. Pick a workflow (`cs_workflow_list`; ask if several fit) and fields (`cs_workflow_get`), or import from ComfyUI: `cs_workflow_server_runs` + propose `cs_workflow_import_run` (unless `imported`), or `cs_workflow_server_saved` + propose `cs_workflow_import_saved`.
 3. Pick a target (`cs_gen_targets`), unless defaulted.
 4. Write prompts with `cs-write-prompts`; check `cs-characters`, `cs_loc_get`, and `cs_style_get`.
@@ -11,9 +11,10 @@ Use this to run a workflow on ComfyUI, or synthesize dialogue when `cs_speech_vo
 7. Use model files from the graph, choices, or `cs_workflow_model_files`; suggest same-family substitutes if missing.
 8. Run `cs_workflow_readiness`. Missing nodes/models: stop and report. Family warnings do not block; report them.
 9. Call `cs_gen_run` (small `count`), passing `characters`, `locations`, `styles`, and `source_docs`. Retakes set `retake_of` (`replace: true` marks consumers stale).
-10. External TTS (with `cs_speech_voices`): check voices with `cs_speech_voices`, match character `voice_hint` from `cs_char_get`, and call `cs_speech_synthesize` with `characters` and `source_docs` (`retake_of`/`replace: true` for retakes).
-11. For proposals, explain and wait; otherwise call `cs_proj_wait`, then `cs_gen_get` for workflow batches.
-12. Report asset IDs, values, errors, and `warnings` after `cs-check-media`. Outputs arrive pending review.
+10. External image API (with `cs_image_targets`): inspect options with `cs_image_targets`, then call `cs_image_generate` (pass `inputs.images` and optional PNG `inputs.mask` for edits; link `characters`, `locations`, `styles`, `source_docs`, and `retake_of`/`replace: true`).
+11. External TTS (with `cs_speech_voices`): check voices with `cs_speech_voices`, match character `voice_hint` from `cs_char_get`, and call `cs_speech_synthesize` with `characters` and `source_docs` (`retake_of`/`replace: true` for retakes).
+12. For proposals, explain and wait; otherwise call `cs_proj_wait`, then `cs_gen_get` for workflow batches.
+13. Report asset IDs, values, errors, and `warnings` after `cs-check-media`. Outputs arrive pending review.
 
 Stop and ask when:
 - Several workflows or targets fit, or the model family is unclear.

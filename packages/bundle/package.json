@@ -29,6 +29,8 @@
     "@cs/export": "workspace:*",
     "@cs/ffmpeg": "workspace:*",
     "@cs/generation": "workspace:*",
+    "@cs/image": "workspace:*",
+    "@cs/image-provider": "workspace:*",
     "@cs/library": "workspace:*",
     "@cs/location": "workspace:*",
     "@cs/media": "workspace:*",
