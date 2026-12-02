@@ -27,8 +27,16 @@ import type {
 import type { AssetId } from "@cs/project/types";
 import { isCredentialRefName } from "@deepseek-ai/dsh-credentials";
 import { z as zod } from "zod";
-import { hasControlChar, isLoopbackHostname, type ParsedImageConfig } from "./config.ts";
+import { hasControlChar, type ParsedImageConfig } from "./config.ts";
 import { excerpt, readCappedBytes, readCappedText, redact, ImageKeyError } from "./redact.ts";
+import {
+  defaultLookupAddresses,
+  fetchPinnedGet,
+  isPrivateIpLiteral,
+  resolveAndValidateDownload,
+  type AddressPolicy,
+  type LookupAddresses,
+} from "./ssrf.ts";
 import {
   ERROR_BODY_LIMIT_BYTES,
   IMAGE_DIMENSION_BOUNDS,
@@ -78,6 +86,8 @@ export interface ImageEntryDeps {
   fetch: typeof globalThis.fetch;
   /** Resolve the API key fresh for each call; never cached. */
   apiKey: () => Promise<string | undefined>;
+  /** Optional hostname resolver for download SSRF checks (defaults to `node:dns/promises` lookup). */
+  lookup?: LookupAddresses;
 }
 
 function isImageFormat(value: unknown): value is ImageFormat {
@@ -162,20 +172,113 @@ export function sniffImageFormat(
   return null;
 }
 
-function isDisallowedDownloadHost(hostname: string, allowLoopback: boolean): boolean {
-  const lower = hostname.toLowerCase();
-  if (
-    lower === "0.0.0.0" ||
-    lower === "::" ||
-    lower === "[::]" ||
-    lower.startsWith("169.254.") ||
-    lower.startsWith("[::ffff:169.254.") ||
-    lower.startsWith("[::ffff:a9fe:") ||
-    lower.startsWith("[fe80:")
-  ) {
-    return true;
+function downloadPolicy(parsed: ParsedImageConfig, targetUrl: URL): AddressPolicy {
+  const allowLoopback = parsed.isLoopbackOrigin;
+  const allowPrivate =
+    allowLoopback ||
+    isPrivateIpLiteral(parsed.baseUrl.hostname) ||
+    targetUrl.origin === parsed.origin;
+  return { allowLoopback, allowPrivate };
+}
+
+async function downloadImageUrl(
+  rawUrl: string,
+  parsed: ParsedImageConfig,
+  fetchImpl: typeof globalThis.fetch,
+  lookupFn: LookupAddresses,
+  key: string | undefined,
+  signal: AbortSignal,
+  outerSignal: AbortSignal | undefined,
+): Promise<{ bytes: Uint8Array; info: OutputFormatInfo }> {
+  const usePinnedTransport = fetchImpl === globalThis.fetch;
+  let initialTarget: URL;
+  try {
+    initialTarget = new URL(rawUrl);
+  } catch {
+    throw new Error("The image server returned a malformed output URL.");
   }
-  return !allowLoopback && isLoopbackHostname(lower);
+  const initialValidated = await resolveAndValidateDownload(
+    rawUrl,
+    downloadPolicy(parsed, initialTarget),
+    lookupFn,
+  );
+  let current = initialValidated.url;
+  let currentAddresses = initialValidated.addresses;
+  // Only carry the API key while the download stays on the exact API origin.
+  let allowAuth = current.origin === parsed.origin;
+
+  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
+    let response: Response;
+    try {
+      const headers: Record<string, string> = {};
+      if (allowAuth && key !== undefined) headers["Authorization"] = `Bearer ${key}`;
+      response = usePinnedTransport
+        ? await fetchPinnedGet(current, currentAddresses, headers, signal)
+        : await fetchImpl(current, {
+            method: "GET",
+            headers,
+            signal,
+            redirect: "manual",
+          });
+    } catch (error) {
+      if (outerSignal?.aborted) throw abortError(outerSignal);
+      const detail =
+        error instanceof Error ? excerpt(error.message, key) : "download request failed";
+      throw new Error(`Could not download generated image (${detail}).`, { cause: error });
+    }
+
+    if (response.status >= 300 && response.status <= 399) {
+      const location = response.headers.get("location");
+      await response.body?.cancel().catch(() => undefined);
+      if (location === null || location.trim() === "") {
+        throw new Error("Image download redirect did not include a destination.");
+      }
+      if (hop === MAX_REDIRECT_HOPS) {
+        throw new Error("Image download exceeded the maximum redirect hops.");
+      }
+      let nextUrl: URL;
+      try {
+        nextUrl = new URL(location, current);
+      } catch (error) {
+        throw new Error("Invalid image download redirect target.", { cause: error });
+      }
+      const nextValidated = await resolveAndValidateDownload(
+        nextUrl.href,
+        downloadPolicy(parsed, nextUrl),
+        lookupFn,
+      );
+      allowAuth = allowAuth && nextValidated.url.origin === parsed.origin;
+      current = nextValidated.url;
+      currentAddresses = nextValidated.addresses;
+      continue;
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error(`Downloading generated image answered ${String(response.status)}.`);
+    }
+    if (response.status < 200 || response.status > 299) {
+      const read = await readCappedText(response, ERROR_BODY_LIMIT_BYTES);
+      const quoted = excerpt(read.text, key);
+      throw new Error(
+        `Downloading generated image answered ${String(response.status)}${quoted === "" ? "" : `: ${quoted}`}.`,
+      );
+    }
+
+    const received = await readCappedBytes(response, MAX_IMAGE_OUTPUT_BYTES);
+    if (received.over) {
+      throw new Error(
+        `Downloaded image exceeded the ${String(MAX_IMAGE_OUTPUT_BYTES / 1024 / 1024)} MiB limit.`,
+      );
+    }
+    const info = sniffImageFormat(received.bytes, response.headers.get("content-type"));
+    if (info === null) {
+      throw new Error("Downloaded image URL did not return a valid PNG, JPEG, or WebP image.");
+    }
+    return { bytes: received.bytes, info };
+  }
+
+  throw new Error("Image download did not complete.");
 }
 
 /**
@@ -311,106 +414,6 @@ async function assetBlob(
         })
       : new Blob([Uint8Array.from(bytes)], { type: facts.mime });
   return { blob, fileName };
-}
-
-function validateDownloadUrl(rawUrl: string, allowLoopback: boolean): URL {
-  let target: URL;
-  try {
-    target = new URL(rawUrl);
-  } catch {
-    throw new Error("The image server returned a malformed output URL.");
-  }
-  if (target.protocol !== "http:" && target.protocol !== "https:") {
-    throw new Error("The image server returned a non-HTTP output URL.");
-  }
-  if (target.username !== "" || target.password !== "") {
-    throw new Error("The image server returned an output URL carrying embedded credentials.");
-  }
-  if (isDisallowedDownloadHost(target.hostname, allowLoopback)) {
-    throw new Error("The image server returned a restricted output URL address.");
-  }
-  return target;
-}
-
-async function downloadImageUrl(
-  rawUrl: string,
-  parsed: ParsedImageConfig,
-  fetchImpl: typeof globalThis.fetch,
-  key: string | undefined,
-  signal: AbortSignal,
-  outerSignal: AbortSignal | undefined,
-): Promise<{ bytes: Uint8Array; info: OutputFormatInfo }> {
-  let current = validateDownloadUrl(rawUrl, parsed.isLoopbackOrigin);
-  // Only carry the API key while the download stays on the exact API origin.
-  let allowAuth = current.origin === parsed.origin;
-
-  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
-    let response: Response;
-    try {
-      const headers: Record<string, string> = {};
-      if (allowAuth && key !== undefined) headers["Authorization"] = `Bearer ${key}`;
-      response = await fetchImpl(current, {
-        method: "GET",
-        headers,
-        signal,
-        redirect: "manual",
-      });
-    } catch (error) {
-      if (outerSignal?.aborted) throw abortError(outerSignal);
-      const detail =
-        error instanceof Error ? excerpt(error.message, key) : "download request failed";
-      throw new Error(`Could not download generated image (${detail}).`, { cause: error });
-    }
-
-    if (response.status >= 300 && response.status <= 399) {
-      const location = response.headers.get("location");
-      await response.body?.cancel().catch(() => undefined);
-      if (location === null || location.trim() === "") {
-        throw new Error("Image download redirect did not include a destination.");
-      }
-      if (hop === MAX_REDIRECT_HOPS) {
-        throw new Error("Image download exceeded the maximum redirect hops.");
-      }
-      let next: URL;
-      try {
-        next = validateDownloadUrl(new URL(location, current).href, parsed.isLoopbackOrigin);
-      } catch (error) {
-        throw new Error(
-          error instanceof Error ? error.message : "Invalid image download redirect target.",
-          { cause: error },
-        );
-      }
-      allowAuth = allowAuth && next.origin === parsed.origin;
-      current = next;
-      continue;
-    }
-
-    if (response.status === 401 || response.status === 403) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new Error(`Downloading generated image answered ${String(response.status)}.`);
-    }
-    if (response.status < 200 || response.status > 299) {
-      const read = await readCappedText(response, ERROR_BODY_LIMIT_BYTES);
-      const quoted = excerpt(read.text, key);
-      throw new Error(
-        `Downloading generated image answered ${String(response.status)}${quoted === "" ? "" : `: ${quoted}`}.`,
-      );
-    }
-
-    const received = await readCappedBytes(response, MAX_IMAGE_OUTPUT_BYTES);
-    if (received.over) {
-      throw new Error(
-        `Downloaded image exceeded the ${String(MAX_IMAGE_OUTPUT_BYTES / 1024 / 1024)} MiB limit.`,
-      );
-    }
-    const info = sniffImageFormat(received.bytes, response.headers.get("content-type"));
-    if (info === null) {
-      throw new Error("Downloaded image URL did not return a valid PNG, JPEG, or WebP image.");
-    }
-    return { bytes: received.bytes, info };
-  }
-
-  throw new Error("Image download did not complete.");
 }
 
 function decodeBase64Image(encoded: string): { bytes: Uint8Array; info: OutputFormatInfo } {
@@ -671,6 +674,7 @@ export function imageEntry(deps: ImageEntryDeps): CatalogEntry<"image"> {
               item.url.trim(),
               parsed,
               deps.fetch,
+              deps.lookup ?? defaultLookupAddresses,
               key,
               signal,
               options.signal,

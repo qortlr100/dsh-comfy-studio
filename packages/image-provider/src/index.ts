@@ -37,6 +37,14 @@ export {
   redact,
   resolveApiKey,
 } from "./redact.ts";
+export {
+  defaultLookupAddresses,
+  isDisallowedIpAddress,
+  resolveAndValidateDownload,
+  type AddressPolicy,
+  type LookupAddresses,
+  type ResolvedAddress,
+} from "./ssrf.ts";
 export * from "./types.ts";
 
 /** The plugin's name. */

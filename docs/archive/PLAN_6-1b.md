@@ -76,9 +76,9 @@ ComfyUI 워크플로 실행(`gen.run`)과 별개로, 외부 OpenAI 호환 이미
 
 - **구현 완료**:
   - `@cs/catalog`: `image` 프리미티브(`ImageFacts`, `ImageDraft`, `ImageRequest`, `ImageRunEvent`, `ImageLookups`), `PrimitiveTypes.image` 선언 및 `@cs/catalog/image` 클라이언트 안전 타입 진입점, `fakeImageEntry()`·`makeImagePng()` 시험 도구.
-  - `@cs/image-provider`: `CS_IMAGE_BASE_URL`·`CS_IMAGE_MODEL`·`CS_IMAGE_KEY_REF`·`CS_IMAGE_MODELS`·`CS_IMAGE_SUPPORTS_EDIT` 설정 기반 OpenAI 호환 `POST /v1/images/generations`(JSON) 및 `POST /v1/images/edits`(멀티파트 `openAsBlob`/무복사) 카탈로그 프로바이더(`provider: "image-api"`, `target: "default"`), `redirect: "error"` 차단, 다른 출처 서명 URL `Authorization` 헤더 제거·루프백/링크-로컬/자격정보 URL 거부, PNG/JPEG/WebP 매직 바이트 스니핑·64 MiB 상한·`401`/`403` 본문 억제 및 키(원문·`\/`·URL 인코딩)·서명 쿼리(`?…`) 스크러빙.
+  - `@cs/image-provider`: `CS_IMAGE_BASE_URL`·`CS_IMAGE_MODEL`·`CS_IMAGE_KEY_REF`·`CS_IMAGE_MODELS`·`CS_IMAGE_SUPPORTS_EDIT` 설정 기반 OpenAI 호환 `POST /v1/images/generations`(JSON) 및 `POST /v1/images/edits`(멀티파트 `openAsBlob`/무복사) 카탈로그 프로바이더(`provider: "image-api"`, `target: "default"`), `redirect: "error"` 차단, DNS 해석 후 루프백/링크-로컬/사설 IP(및 IPv4 매핑 IPv6) 연결 전 거부 및 검증된 IP 소켓 고정(`ssrf.ts`), 다른 출처 서명 URL `Authorization` 헤더 제거·자격정보 URL 거부, PNG/JPEG/WebP 매직 바이트 스니핑·64 MiB 상한·`401`/`403` 본문 억제 및 키(원문·`\/`·URL 인코딩)·서명 쿼리(`?…`) 스크러빙.
   - `@cs/image`·`@cs/ui-chat-cards`: `image.settings`(`outsideHistory: true`, `agent: "none"`) 상시 등록, `whileServing(["image"])` 안에서만 `image.targets`(`cs_image_targets`)·`image.generate`(`cs_image_generate`) 노출, `gpu:<provider>/<target>` 직렬화, 4종 계보(`characters`·`locations`·`styles`·`source_docs`)·편집 입력(`images` + PNG `mask`)·`retake_of`/`replace` 전파·멀티 출력 `pending` 에셋 적재 및 `image.generate` 채팅 제안 카드 한국어 요약(`프롬프트`·`모델`·`크기`·`품질`·`배경 투명도`).
   - `@cs/bundle`·`@cs/procedures`: `cs-image`·`cs-image-provider` 번들 행 추가, `cs-generate.md` 절차 및 `skills.test.ts` 도구명 규칙 갱신.
 - **검증** (**띄워 확인**, 2026-12-02):
-  - `pnpm format && pnpm check`: `build`(12개 클라이언트 번들)·`typecheck`·`lint`(0경고·0오류)·`format:check`·단위 시험 219개 파일 3,106건 전부 통과.
+  - `pnpm format && pnpm check`: `build`(12개 클라이언트 번들)·`typecheck`·`lint`(0경고·0오류)·`format:check`·단위 시험 219개 파일 3,107건 전부 통과.
   - `pnpm test:integration`: 67개 조합 시험 파일 전부 통과(`149 passed`, 조건부 6건 skipped — `tests/integration/image.test.ts` 2건 포함).
