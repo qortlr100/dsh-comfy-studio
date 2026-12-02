@@ -56,8 +56,10 @@ export const WORKFLOW_TOOLS = [
   "cs_workflow_delete",
   "cs_workflow_get",
   "cs_workflow_graph",
+  "cs_workflow_import_shared",
   "cs_workflow_list",
   "cs_workflow_save_variant",
+  "cs_workflow_sync_shared",
 ];
 
 /**
@@ -94,8 +96,10 @@ export const CHAR_TOOLS = [
   "cs_char_add_references",
   "cs_char_create",
   "cs_char_get",
+  "cs_char_import_shared",
   "cs_char_list",
   "cs_char_remove_reference",
+  "cs_char_sync_shared",
   "cs_char_update",
 ];
 
@@ -108,8 +112,10 @@ export const LOC_TOOLS = [
   "cs_loc_create",
   "cs_loc_delete",
   "cs_loc_get",
+  "cs_loc_import_shared",
   "cs_loc_list",
   "cs_loc_remove_reference",
+  "cs_loc_sync_shared",
   "cs_loc_update",
 ];
 
@@ -122,8 +128,10 @@ export const STYLE_TOOLS = [
   "cs_style_create",
   "cs_style_delete",
   "cs_style_get",
+  "cs_style_import_shared",
   "cs_style_list",
   "cs_style_remove_reference",
+  "cs_style_sync_shared",
   "cs_style_update",
 ];
 
@@ -161,6 +169,9 @@ export const MEDIA_TRANSCRIBE_TOOL = "cs_media_transcribe";
 /** The Blender tools; they exist only with a configured render worker. */
 export const BLENDER_TOOLS = ["cs_blender_render", "cs_blender_status"];
 
+/** The shared library read-only list tool (@cs/library). */
+export const LIBRARY_TOOLS = ["cs_library_list"];
+
 /** Every tool of ours that reaches an agent with the bundle alone (no generation provider). */
 export const BUNDLE_TOOLS = [
   ...PROJECT_TOOLS,
@@ -174,6 +185,7 @@ export const BUNDLE_TOOLS = [
   ...PRESET_TOOLS,
   ...SCHED_TOOLS,
   ...MEDIA_TOOLS,
+  ...LIBRARY_TOOLS,
 ];
 
 export const STEP_TIMEOUT_MS = 10_000;

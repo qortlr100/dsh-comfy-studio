@@ -40,7 +40,7 @@ import {
   variantFields,
 } from "./files.ts";
 import { getReport, graphReport, listReport, patchReport } from "./read.ts";
-import { emptySlice } from "./reducer.ts";
+import { emptySlice, latestWorkflowRecord } from "./reducer.ts";
 import { OPERATION_LABELS } from "./strings.ts";
 import {
   WORKFLOW_COMPONENT,
@@ -422,7 +422,8 @@ export function workflowOperations(deps: OperationDeps): OperationSpec[] {
       const parsed = variantParams.safeParse(params);
       if (!parsed.success || parsed.data.replace !== true) return [];
       try {
-        return [requireItem(sliceOf(state), parsed.data.workflow).id];
+        const slice = sliceOf(state);
+        return [latestWorkflowRecord(slice, requireItem(slice, parsed.data.workflow).id)];
       } catch {
         return [];
       }
@@ -541,6 +542,8 @@ export function workflowOperations(deps: OperationDeps): OperationSpec[] {
         nodes: item.nodes,
         name: item.name,
         description: item.description,
+        ...(item.shared_id === undefined ? {} : { shared_id: item.shared_id }),
+        ...(item.shared_rev === undefined ? {} : { shared_rev: item.shared_rev }),
       };
       return Promise.resolve({ outputs: [], report: { ...made } });
     },
@@ -561,7 +564,8 @@ export function workflowOperations(deps: OperationDeps): OperationSpec[] {
       const parsed = workflowParams.safeParse(params);
       if (!parsed.success) return [];
       try {
-        return [requireItem(sliceOf(state), parsed.data.workflow).id];
+        const slice = sliceOf(state);
+        return [latestWorkflowRecord(slice, requireItem(slice, parsed.data.workflow).id)];
       } catch {
         return [];
       }

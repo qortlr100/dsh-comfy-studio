@@ -1,6 +1,7 @@
 /**
  * A mounted project layer for unit tests of the style operations.
  */
+import { createMemoryLibrary } from "@cs/library/testing/memory";
 import { ProjectError } from "@cs/project";
 import type {
   AssetFacts,
@@ -21,6 +22,7 @@ import {
 } from "@cs/project/testing/support";
 import { styleOperations } from "../operations.ts";
 import { styleReducer, styleReferenceKind } from "../reducer.ts";
+import { sharedStyleOperations, styleLibraryProvider } from "../shared.ts";
 import { STYLE_OPERATIONS, type StyleItem, type StyleSlice } from "../types.ts";
 
 /** Options for test calls beyond operation name and params. */
@@ -52,26 +54,29 @@ export async function mount() {
     }
     return id;
   };
-  const operations = styleOperations({
-    assets: () => ({
-      has: (asset) => blobs.has(asset),
-      get: (asset): AssetFacts => {
-        const blob = blobs.get(asset);
-        if (blob === undefined) throw new ProjectError("unknown_asset", `Unknown asset ${asset}.`);
-        return { mime: blob.mime, name: blob.name, size_bytes: blob.bytes.length };
-      },
-      read: (asset) => {
-        const blob = blobs.get(asset);
-        if (blob === undefined) throw new ProjectError("unknown_asset", `Unknown asset ${asset}.`);
-        return blob.bytes;
-      },
-    }),
-    stateOf: (id) => m.reducers.getState(id),
+  const assetStore = () => ({
+    has: (asset: AssetId) => blobs.has(asset),
+    get: (asset: AssetId): AssetFacts => {
+      const blob = blobs.get(asset);
+      if (blob === undefined) throw new ProjectError("unknown_asset", `Unknown asset ${asset}.`);
+      return { mime: blob.mime, name: blob.name, size_bytes: blob.bytes.length };
+    },
+    read: (asset: AssetId) => {
+      const blob = blobs.get(asset);
+      if (blob === undefined) throw new ProjectError("unknown_asset", `Unknown asset ${asset}.`);
+      return blob.bytes;
+    },
   });
+  const stateOf = (id: ProjectId) => m.reducers.getState(id);
+  const operations = styleOperations({ assets: assetStore, stateOf });
+  const library = createMemoryLibrary();
+  library.service.registerProvider(styleLibraryProvider({ assets: assetStore, stateOf }));
+  const sharedOperations = sharedStyleOperations({ library: () => library.service });
+  const allOperations = [...operations, ...sharedOperations];
   m.runner.registerComponent("style");
   m.reducers.register("style", styleReducer);
   m.reducers.registerKind(styleReferenceKind);
-  for (const spec of operations) m.runner.registerOperation(spec);
+  for (const spec of allOperations) m.runner.registerOperation(spec);
 
   const requestOf = (
     operation: string,
@@ -93,7 +98,8 @@ export async function mount() {
     modules: m,
     project,
     other,
-    operations,
+    operations: allOperations,
+    library: library.service,
     blobs,
     defined,
     upload(name: string, mime = "image/png", inProject: ProjectId = project): AssetId {
@@ -148,6 +154,12 @@ export async function mount() {
         supersedes: standIn<RecordId[]>(proposal.params["supersedes"] ?? []),
       });
       return { result };
+    },
+    async undo(id: ProjectId = project): Promise<void> {
+      await m.store.lock(id, () => m.history.undo(id));
+    },
+    async redo(id: ProjectId = project): Promise<void> {
+      await m.store.lock(id, () => m.history.redo(id));
     },
   };
   return f;

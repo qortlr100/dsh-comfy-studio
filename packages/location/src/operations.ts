@@ -116,7 +116,7 @@ const setRolesParams = zod.object({
 const copyParams = zod.object({ from_project: text, location: text, name: text.optional() });
 const listParams = zod.object({ query: text.max(100).optional() });
 
-function parseParams<T>(schema: zod.ZodType<T>, params: Record<string, unknown>): T {
+export function parseParams<T>(schema: zod.ZodType<T>, params: Record<string, unknown>): T {
   const parsed = schema.safeParse(params);
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0];
@@ -210,14 +210,14 @@ function cleanChanges(changes: zod.infer<typeof changesSchema> | undefined): Cha
   return cleaned;
 }
 
-function nameTaken(slice: LocSlice, name: string, except?: RecordId): boolean {
+export function nameTaken(slice: LocSlice, name: string, except?: RecordId): boolean {
   const key = nameKey(name);
   return Object.values(slice.items).some(
     (item) => item.id !== except && nameKey(item.name) === key,
   );
 }
 
-function takenError(name: string, given: boolean): ProjectError {
+export function takenError(name: string, given: boolean): ProjectError {
   return new ProjectError(
     "invalid_params",
     `This project already has a location named ${JSON.stringify(name)}; names are unique, whatever the case.${given ? "" : " Pass `name` to copy it under another name."}`,
@@ -363,26 +363,26 @@ function quotedName(record: ProjectRecord): string {
   return name === null ? "a location" : JSON.stringify(name);
 }
 
-function madeName(record: ProjectRecord): string {
+export function madeName(record: ProjectRecord): string {
   const location: unknown = record.report?.["location"];
   const name: unknown =
     typeof location === "object" && location !== null ? Reflect.get(location, "name") : null;
   return typeof name === "string" ? JSON.stringify(name) : "a location";
 }
 
-function recordOf(context: OperationContext): ProjectRecord {
+export function recordOf(context: OperationContext): ProjectRecord {
   if (context.record === null) throw new Error("A write operation runs with a record.");
   return context.record;
 }
 
-const BASE = {
+export const BASE = {
   component: LOC_COMPONENT,
   version: "1",
   resource: "none",
   deterministic: false,
 } as const;
 
-const LOCATION_PARAM = {
+export const LOCATION_PARAM = {
   type: "string",
   description:
     "The location's ID or name (the whole name, any case), from the project summary or cs_loc_list. May be left out when the project has one location.",
@@ -495,7 +495,7 @@ function planRoles(params: zod.infer<typeof setRolesParams>): LocationRole[] {
   return roles;
 }
 
-function supersedeLocation(state: ProjectState, ref: string | undefined): RecordId[] {
+export function supersedeLocation(state: ProjectState, ref: string | undefined): RecordId[] {
   const slice = sliceOf(state);
   const item =
     ref === undefined || ref.trim() === ""
@@ -1006,6 +1006,8 @@ export function locationOperations(deps: OperationDeps): OperationSpec[] {
         created_at: record.created_at,
         updated_at: record.created_at,
         copied_from: { project: brandString<ProjectId>(params.from_project), location: source.id },
+        ...(source.shared_id === undefined ? {} : { shared_id: source.shared_id }),
+        ...(source.shared_rev === undefined ? {} : { shared_rev: source.shared_rev }),
       };
       const made: LocMadeReport = { location, new_roles: newRoles };
       return Promise.resolve({ outputs: [], report: { ...made } });
@@ -1078,7 +1080,7 @@ export function locationOperations(deps: OperationDeps): OperationSpec[] {
   ];
 }
 
-function sourceAssets(item: LocationItem): AssetId[] {
+export function sourceAssets(item: LocationItem): AssetId[] {
   const assets = new Set<AssetId>();
   if (item.portrait !== null) assets.add(item.portrait);
   for (const reference of item.references) assets.add(reference.asset);

@@ -152,6 +152,8 @@ export function listReport(slice: StyleSlice, query?: string): StyleListReport {
         summary: item.summary,
         portrait: item.portrait,
         references: Object.fromEntries(counts),
+        ...(item.shared_id === undefined ? {} : { shared_id: item.shared_id }),
+        ...(item.shared_rev === undefined ? {} : { shared_rev: item.shared_rev }),
       };
     }),
     more: matching.length - shown.length,

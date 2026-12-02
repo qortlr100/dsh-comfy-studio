@@ -4,6 +4,7 @@
  * the bytes it is given.
  */
 import type { ApiGraph, ObjectInfo } from "@cs/comfy/workflow";
+import { createMemoryLibrary } from "@cs/library/testing/memory";
 import { ProjectError } from "@cs/project";
 import type {
   AssetId,
@@ -24,6 +25,7 @@ import {
 import { tellFamilies } from "../families.ts";
 import { workflowOperations } from "../operations.ts";
 import { workflowReducer, workflowReferenceKind } from "../reducer.ts";
+import { sharedWorkflowOperations, workflowLibraryProvider } from "../shared.ts";
 import {
   WORKFLOW_OPERATIONS,
   type WorkflowItem,
@@ -104,10 +106,22 @@ export async function mount(setup: { objectInfo?: ObjectInfo; withHas?: boolean 
     familyOf: async (graphs) =>
       (await tellFamilies(graphs, null, { maxFiles: 0, waitMs: 0 })).resolver,
   });
+  const library = createMemoryLibrary();
+  library.service.registerProvider(
+    workflowLibraryProvider({
+      read: (asset) => {
+        reads.push(asset);
+        return blobOf(asset).bytes;
+      },
+      stateOf: (id) => m.reducers.getState(id),
+    }),
+  );
+  const sharedOperations = sharedWorkflowOperations({ library: () => library.service });
+  const allOperations = [...operations, ...sharedOperations];
   m.runner.registerComponent("workflow");
   m.reducers.register("workflow", workflowReducer);
   m.reducers.registerKind(workflowReferenceKind);
-  for (const spec of operations) m.runner.registerOperation(spec);
+  for (const spec of allOperations) m.runner.registerOperation(spec);
 
   /** @returns the request for a call. */
   const requestOf = (
@@ -127,7 +141,8 @@ export async function mount(setup: { objectInfo?: ObjectInfo; withHas?: boolean 
     modules: m,
     project,
     other,
-    operations,
+    operations: allOperations,
+    library: library.service,
     blobs,
     objectInfoCalls,
     /** The assets the operations read through the host. */
@@ -188,8 +203,30 @@ export async function mount(setup: { objectInfo?: ObjectInfo; withHas?: boolean 
     history(): Array<string | null> {
       return m.history.list({ project }).map((entry) => entry.record.operation);
     },
-    async undo(): Promise<void> {
-      await m.store.lock(project, () => m.history.undo(project));
+    async undo(id: ProjectId = project): Promise<void> {
+      await m.store.lock(id, () => m.history.undo(id));
+    },
+    async redo(id: ProjectId = project): Promise<void> {
+      await m.store.lock(id, () => m.history.redo(id));
+    },
+    async decide(
+      proposal: ProjectRecord,
+      decision: "accept" | "reject",
+      callProject: ProjectId = project,
+    ): Promise<{ result: RunResult | null }> {
+      if (decision === "reject") return { result: null };
+      const op = standIn<string>(proposal.params["operation"]);
+      const params = standIn<Record<string, unknown>>(proposal.params["params"]);
+      const inputs = standIn<RunRequest["inputs"]>(proposal.params["inputs"]);
+      return {
+        result: await m.runner.run({
+          ...userOrigin(),
+          project: callProject,
+          operation: op,
+          params,
+          inputs,
+        }),
+      };
     },
     /** How many records the project has written. */
     count(id: ProjectId = project): number {

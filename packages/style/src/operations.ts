@@ -116,7 +116,7 @@ const setRolesParams = zod.object({
 const copyParams = zod.object({ from_project: text, style: text, name: text.optional() });
 const listParams = zod.object({ query: text.max(100).optional() });
 
-function parseParams<T>(schema: zod.ZodType<T>, params: Record<string, unknown>): T {
+export function parseParams<T>(schema: zod.ZodType<T>, params: Record<string, unknown>): T {
   const parsed = schema.safeParse(params);
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0];
@@ -210,14 +210,14 @@ function cleanChanges(changes: zod.infer<typeof changesSchema> | undefined): Cha
   return cleaned;
 }
 
-function nameTaken(slice: StyleSlice, name: string, except?: RecordId): boolean {
+export function nameTaken(slice: StyleSlice, name: string, except?: RecordId): boolean {
   const key = nameKey(name);
   return Object.values(slice.items).some(
     (item) => item.id !== except && nameKey(item.name) === key,
   );
 }
 
-function takenError(name: string, given: boolean): ProjectError {
+export function takenError(name: string, given: boolean): ProjectError {
   return new ProjectError(
     "invalid_params",
     `This project already has a style named ${JSON.stringify(name)}; names are unique, whatever the case.${given ? "" : " Pass `name` to copy it under another name."}`,
@@ -363,26 +363,26 @@ function quotedName(record: ProjectRecord): string {
   return name === null ? "a style" : JSON.stringify(name);
 }
 
-function madeName(record: ProjectRecord): string {
+export function madeName(record: ProjectRecord): string {
   const style: unknown = record.report?.["style"];
   const name: unknown =
     typeof style === "object" && style !== null ? Reflect.get(style, "name") : null;
   return typeof name === "string" ? JSON.stringify(name) : "a style";
 }
 
-function recordOf(context: OperationContext): ProjectRecord {
+export function recordOf(context: OperationContext): ProjectRecord {
   if (context.record === null) throw new Error("A write operation runs with a record.");
   return context.record;
 }
 
-const BASE = {
+export const BASE = {
   component: STYLE_COMPONENT,
   version: "1",
   resource: "none",
   deterministic: false,
 } as const;
 
-const STYLE_PARAM = {
+export const STYLE_PARAM = {
   type: "string",
   description:
     "The style's ID or name (the whole name, any case), from the project summary or cs_style_list. May be left out when the project has one style.",
@@ -509,7 +509,7 @@ function planRoles(params: zod.infer<typeof setRolesParams>): StyleRole[] {
   return roles;
 }
 
-function supersedeStyle(state: ProjectState, ref: string | undefined): RecordId[] {
+export function supersedeStyle(state: ProjectState, ref: string | undefined): RecordId[] {
   const slice = sliceOf(state);
   const item =
     ref === undefined || ref.trim() === ""
@@ -1024,6 +1024,8 @@ export function styleOperations(deps: OperationDeps): OperationSpec[] {
         created_at: record.created_at,
         updated_at: record.created_at,
         copied_from: { project: brandString<ProjectId>(params.from_project), style: source.id },
+        ...(source.shared_id === undefined ? {} : { shared_id: source.shared_id }),
+        ...(source.shared_rev === undefined ? {} : { shared_rev: source.shared_rev }),
       };
       const made: StyleMadeReport = { style, new_roles: newRoles };
       return Promise.resolve({ outputs: [], report: { ...made } });
@@ -1096,7 +1098,7 @@ export function styleOperations(deps: OperationDeps): OperationSpec[] {
   ];
 }
 
-function sourceAssets(item: StyleItem): AssetId[] {
+export function sourceAssets(item: StyleItem): AssetId[] {
   const assets = new Set<AssetId>();
   if (item.portrait !== null) assets.add(item.portrait);
   for (const reference of item.references) assets.add(reference.asset);

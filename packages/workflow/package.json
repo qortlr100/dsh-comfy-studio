@@ -18,6 +18,7 @@
   "dependencies": {
     "@cs/catalog": "workspace:*",
     "@cs/comfy": "workspace:*",
+    "@cs/library": "workspace:*",
     "@cs/project": "workspace:*",
     "@deepseek-ai/dsh-brand": "0.2.2-rc.5",
     "zod": "4.6.6"

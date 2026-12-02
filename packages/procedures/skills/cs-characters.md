@@ -8,6 +8,7 @@ Use this when a request names a character that may exist in the project, or the 
 4. References: check the workflow's media fields with `cs_workflow_get`. If it has an image input that suits references, pass the character's reference assets to `cs_gen_run` as media inputs, picking roles that fit the shot (closeup for face, full body for pose); otherwise use the tags only. Include the character in `cs_gen_run` `characters` so lineage stays linked, and tell the user which references you used.
 5. To keep a good result as a reference, call `cs_char_add_references` with an existing role from `cs_char_list` and a short note. It runs at once, so add only images the user chose or accepted, never unreviewed outputs.
 6. `cs_char_create`, `cs_char_update` and `cs_char_remove_reference` write proposals; nothing changes until the user accepts. For an update, read `cs_char_get` just before and send the complete new text of each field you change. Say what you proposed and do not call again for the same change. A field the user edited meanwhile keeps their edit.
+7. Cross-episode sharing: use `cs_library_list` (`kind: "character"`) when asked to pull a character from another episode, then propose `cs_char_import_shared` (or `cs_char_sync_shared` to update an already imported character to a newer shared revision).
 
 Stop and ask when:
 - Two characters could be meant, or none exists and the user may want one made.

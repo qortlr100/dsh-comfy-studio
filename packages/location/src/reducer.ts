@@ -80,6 +80,8 @@ const itemSchema = zod.object({
   created_at: zod.string(),
   updated_at: zod.string(),
   copied_from: zod.object({ project: zod.string(), location: zod.string() }).optional(),
+  shared_id: zod.string().min(1).optional(),
+  shared_rev: zod.number().int().positive().optional(),
 });
 const madeSchema = zod.object({ location: itemSchema, new_roles: zod.array(roleSchema) });
 const updateSchema = zod.object({
@@ -257,6 +259,8 @@ function itemOf(parsed: zod.infer<typeof itemSchema>, record: ProjectRecord): Lo
             location: parsed.copied_from.location,
           },
         }),
+    ...(parsed.shared_id === undefined ? {} : { shared_id: parsed.shared_id }),
+    ...(parsed.shared_rev === undefined ? {} : { shared_rev: parsed.shared_rev }),
   };
 }
 
@@ -290,6 +294,27 @@ function reduceMade(slice: LocSlice, record: ProjectRecord): LocSlice {
     [made.id]: [{ record: record.id, assets: locationAssets(made) }],
   };
   return put(slice, made, withRoles(slice.roles, report.data.new_roles), revisions);
+}
+
+function reduceSync(slice: LocSlice, record: ProjectRecord): LocSlice {
+  const report = madeSchema.safeParse(record.report);
+  if (!report.success) return slice;
+  const parsed = report.data.location;
+  const prev = find(slice, parsed.id);
+  if (prev === undefined) return slice;
+  const candidate = itemOf(parsed, record);
+  const synced: LocationItem = {
+    ...candidate,
+    id: prev.id,
+    name: nameHeld(slice, candidate.name, prev.id) ? prev.name : candidate.name,
+    created_at: prev.created_at,
+    updated_at: record.created_at,
+  };
+  const revisions: Record<string, LocRevision[]> = {
+    ...slice.revisions,
+    [prev.id]: [...revisionsOf(slice, prev), { record: record.id, assets: locationAssets(synced) }],
+  };
+  return put(slice, synced, withRoles(slice.roles, report.data.new_roles), revisions);
 }
 
 function reduceUpdate(slice: LocSlice, record: ProjectRecord): LocSlice {
@@ -441,7 +466,10 @@ function reduceRecord(slice: LocSlice, record: ProjectRecord): LocSlice {
   switch (record.operation) {
     case LOC_OPERATIONS.create:
     case LOC_OPERATIONS.copy:
+    case LOC_OPERATIONS.importShared:
       return reduceMade(slice, record);
+    case LOC_OPERATIONS.syncShared:
+      return reduceSync(slice, record);
     case LOC_OPERATIONS.update:
       return reduceUpdate(slice, record);
     case LOC_OPERATIONS.delete:
@@ -531,6 +559,8 @@ export const locReducer: Reducer<"loc"> = {
         id: item.id,
         name: item.name,
         summary: ellipsize(item.summary, LOC_LIMITS.summaryLineChars),
+        ...(item.shared_id === undefined ? {} : { shared_id: item.shared_id }),
+        ...(item.shared_rev === undefined ? {} : { shared_rev: item.shared_rev }),
       })),
       ...(more > 0 ? { locations_more: more } : {}),
       roles: (slice ?? initialSlice()).roles.map((role) => role.key),

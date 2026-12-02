@@ -25,6 +25,8 @@ export const CHAR_OPERATIONS = {
   setReference: "char.set_reference",
   setRoles: "char.set_roles",
   copy: "char.copy",
+  importShared: "char.import_shared",
+  syncShared: "char.sync_shared",
   list: "char.list",
   get: "char.get",
 } as const;
@@ -122,6 +124,10 @@ export interface CharacterItem extends CharacterProfile {
   updated_at: string;
   /** Where the character was copied from, for one made by `char.copy`. */
   copied_from?: { project: ProjectId; character: string };
+  /** Shared library item ID when imported from `@cs/library`. */
+  shared_id?: string;
+  /** Shared library revision last imported or synced into this character. */
+  shared_rev?: number;
 }
 
 /** One reference role of the project's vocabulary. */
@@ -197,6 +203,8 @@ export interface CharListEntry {
   portrait: AssetId | null;
   /** The number of reference images by role key. */
   references: Record<string, number>;
+  shared_id?: string;
+  shared_rev?: number;
 }
 
 /** The answer of `char.list`. */

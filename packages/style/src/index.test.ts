@@ -1,9 +1,16 @@
 import { join } from "node:path";
 import { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { createMemoryLibrary } from "@cs/library/testing/memory";
 import CsProject from "@cs/project";
 import type { ProjectId } from "@cs/project/types";
-import { MemoryAssets, agentOrigin, tempRoot, userOrigin } from "@cs/project/testing/support";
+import {
+  MemoryAssets,
+  agentOrigin,
+  standIn,
+  tempRoot,
+  userOrigin,
+} from "@cs/project/testing/support";
 import { chatProject, provideChatServices } from "@cs/project/testing/workspaces";
 import CsStyle from "./index.ts";
 import { STYLE_OPERATIONS } from "./types.ts";
@@ -69,5 +76,35 @@ describe("CsStyle service", () => {
     );
     expect(deleted.proposal.status).toBe("accepted");
     expect(context.csStyle.resolve(context.csProject.getState(project), id)).toBeUndefined();
+
+    const lib = createMemoryLibrary();
+    context.provide("csLibrary", standIn(lib.service));
+    await Promise.resolve();
+    const ops = context.csProject
+      .listOperations()
+      .filter((spec) => spec.component === "style")
+      .map((spec) => spec.name);
+    expect(ops).toContain("style.import_shared");
+    expect(ops).toContain("style.sync_shared");
+    const madeProp = await context.csProject.propose({
+      ...agentOrigin(),
+      project,
+      operation: STYLE_OPERATIONS.create,
+      params: { name: "Watercolor", summary: "Soft wash" },
+      inputs: [],
+    });
+    const madeRes = await context.csProject.decideProposal(
+      project,
+      madeProp.id,
+      "accept",
+      userOrigin(),
+    );
+    const published = await lib.service.publish({
+      kind: "style",
+      project,
+      item: madeRes.result!.record!.id,
+    });
+    expect(published.kind).toBe("style");
+    expect(published.name).toBe("Watercolor");
   });
 });

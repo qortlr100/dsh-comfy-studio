@@ -16,6 +16,7 @@ import { LOCATION_REFERENCE_KIND } from "@cs/location/types";
 import type {} from "@cs/style";
 import { STYLE_REFERENCE_KIND } from "@cs/style/types";
 import type {} from "@cs/workflow";
+import { WORKFLOW_REFERENCE_KIND } from "@cs/workflow/types";
 import { ProjectError } from "@cs/project";
 import type { AssetId } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
@@ -107,6 +108,8 @@ export default class CsGeneration extends Service {
       // The family check is the workflow component's (4-4).
       familyWarnings: (graph, target, signal) =>
         ctx.csWorkflow.familyWarnings(graph, target, signal),
+      workflowVersion: (state, id) =>
+        ctx.csProject.latestVersion(state, WORKFLOW_REFERENCE_KIND, id) ?? 1,
       characterVersion: (state, idOrName) =>
         latestEntityVersion(
           state,

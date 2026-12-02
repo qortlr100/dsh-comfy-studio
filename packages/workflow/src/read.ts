@@ -57,6 +57,8 @@ export function listReport(slice: WorkflowSlice, q?: string): WorkflowListReport
       fields: item.fields.length,
       parent: item.parent,
       updated_at: item.updated_at,
+      ...(item.shared_id === undefined ? {} : { shared_id: item.shared_id }),
+      ...(item.shared_rev === undefined ? {} : { shared_rev: item.shared_rev }),
     })),
   };
 }
@@ -86,6 +88,8 @@ export function getReport(slice: WorkflowSlice, id: RecordId): WorkflowGetReport
     target: item.target,
     parent: parent === undefined ? null : { id: parent.id, name: parent.name },
     variants: variants.map((variant) => ({ id: variant.id, name: variant.name })),
+    ...(item.shared_id === undefined ? {} : { shared_id: item.shared_id }),
+    ...(item.shared_rev === undefined ? {} : { shared_rev: item.shared_rev }),
   };
 }
 

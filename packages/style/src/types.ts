@@ -25,6 +25,8 @@ export const STYLE_OPERATIONS = {
   setReference: "style.set_reference",
   setRoles: "style.set_roles",
   copy: "style.copy",
+  importShared: "style.import_shared",
+  syncShared: "style.sync_shared",
   list: "style.list",
   get: "style.get",
 } as const;
@@ -129,6 +131,10 @@ export interface StyleItem extends StyleProfile {
   updated_at: string;
   /** Where the style was copied from, for one made by `style.copy`. */
   copied_from?: { project: ProjectId; style: string };
+  /** Shared library item ID when imported from `@cs/library`. */
+  shared_id?: string;
+  /** Shared library revision last imported or synced into this style. */
+  shared_rev?: number;
 }
 
 /** One reference role of the project's style vocabulary. */
@@ -200,6 +206,8 @@ export interface StyleListEntry {
   portrait: AssetId | null;
   /** Count of reference images by role key; roles with zero images are omitted. */
   references: Record<string, number>;
+  shared_id?: string;
+  shared_rev?: number;
 }
 
 /** The answer of `style.list`. */

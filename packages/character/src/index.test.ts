@@ -6,12 +6,14 @@
 import { join } from "node:path";
 import { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { createMemoryLibrary } from "@cs/library/testing/memory";
 import CsProject from "@cs/project";
 import type { AssetId, ProjectId, RecordId } from "@cs/project/types";
 import {
   agentOrigin,
   asError,
   MemoryAssets,
+  standIn,
   tempRoot,
   userOrigin,
 } from "@cs/project/testing/support";
@@ -225,5 +227,29 @@ describe("CsCharacter", () => {
       copied_from: { project: other },
     });
     expect(f.assets.has(portrait)).toBe(true);
+  });
+
+  it("registers shared provider and char.import_shared/char.sync_shared when csLibrary is mounted", async () => {
+    const f = await mount();
+    const lib = createMemoryLibrary();
+    f.context.provide("csLibrary", standIn(lib.service));
+    await Promise.resolve();
+    const ops = f.csProject
+      .listOperations()
+      .filter((spec) => spec.component === "char")
+      .map((spec) => spec.name);
+    expect(ops).toContain("char.import_shared");
+    expect(ops).toContain("char.sync_shared");
+    const created = await f.decide(
+      (await f.propose("char.create", { name: "Nora", summary: "Pilot" })).id,
+      "accept",
+    );
+    const published = await lib.service.publish({
+      kind: "character",
+      project: f.project,
+      item: created.result!.record!.id,
+    });
+    expect(published.kind).toBe("character");
+    expect(published.name).toBe("Nora");
   });
 });

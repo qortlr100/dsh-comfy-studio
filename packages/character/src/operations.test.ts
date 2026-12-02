@@ -68,6 +68,8 @@ describe("the operation table", () => {
       "char.set_reference": { agent: "none", readOnly: false },
       "char.set_roles": { agent: "none", readOnly: false },
       "char.copy": { agent: "none", readOnly: false },
+      "char.import_shared": { agent: "propose", readOnly: false },
+      "char.sync_shared": { agent: "propose", readOnly: false },
       "char.list": { agent: "run", readOnly: true },
       "char.get": { agent: "run", readOnly: true },
     });
@@ -1301,5 +1303,260 @@ describe("character lineage and stale propagation", () => {
     expect(f.modules.reducers.getState(f.project).components.proj.stale[c4.id]).toBe(rDel.id);
     expect(characterReferenceKind.latest(f.slice(), hanaId)).toBeNull();
     expect(characterReferenceKind.createdBy(f.slice(), hanaId, 4)).toBe(rRem.id);
+  });
+
+  it("publishes, imports, syncs shared characters, propagates stale, and supports undo/redo", async () => {
+    const f = await mount();
+    const consumerSpec: OperationSpec = {
+      component: "char",
+      name: "char.test_shared_consume",
+      version: "1",
+      label: "consume",
+      description: "Test consumer.",
+      params: {},
+      inputs: {
+        reference: { type: "any", description: "reference", many: true, versioned: true },
+      },
+      outputs: [],
+      resource: "none",
+      deterministic: false,
+      summarize: () => "consumed",
+      execute: () => Promise.resolve({ outputs: [] }),
+    };
+    f.modules.runner.registerOperation(consumerSpec);
+
+    const portrait1 = f.upload("hana-v1.png");
+    const ref1 = f.upload("hana-side.png");
+    const ep1Id = await f.make(
+      "Hana",
+      { summary: "V1", prompt_tags: ["silver hair"] },
+      { inputs: { portrait: [portrait1] } },
+    );
+    await f.run(
+      CHAR_OPERATIONS.addReferences,
+      { character: ep1Id, role: "custom-side", note: "side" },
+      { inputs: { image: [ref1] } },
+    );
+
+    const shared1 = await f.library.publish({ kind: "character", project: f.project, item: ep1Id });
+    expect(shared1.rev).toBe(1);
+
+    const importProp = await f.propose(
+      CHAR_OPERATIONS.importShared,
+      { shared_id: shared1.id },
+      { project: f.other },
+    );
+    expect(importProp.params["params"]).toMatchObject({
+      shared_id: shared1.id,
+      shared_name: "Hana",
+    });
+    const accepted = await f.decide(importProp, "accept", f.other);
+    const ep2Id = f.defined(accepted.result?.record).id;
+    const imported = f.item(ep2Id, f.other);
+    expect(imported.shared_id).toBe(shared1.id);
+    expect(imported.shared_rev).toBe(1);
+    expect(imported.prompt_tags).toEqual(["silver hair"]);
+    expect(imported.references).toHaveLength(1);
+    expect(f.slice(f.other).roles.some((r) => r.key === "custom-side")).toBe(true);
+
+    // Duplicate shared_id refused in same project; already synced refused.
+    expect(
+      (
+        await refusal(
+          f.run(CHAR_OPERATIONS.importShared, { shared_id: shared1.id }, { project: f.other }),
+        )
+      ).code,
+    ).toBe("invalid_params");
+    expect(
+      (await refusal(f.run(CHAR_OPERATIONS.syncShared, { character: ep2Id }, { project: f.other })))
+        .code,
+    ).toBe("invalid_params");
+
+    const consumer = f.defined(
+      (
+        await f.run(
+          "char.test_shared_consume",
+          {},
+          {
+            project: f.other,
+            refs: [{ role: "reference", ref: { character: ep2Id, version: 1 } }],
+          },
+        )
+      ).record,
+    );
+
+    // Modify in EP01 and republish -> rev 2.
+    const portrait2 = f.upload("hana-v2.png");
+    await f.run(
+      CHAR_OPERATIONS.update,
+      {
+        character: ep1Id,
+        changes: { summary: "V2 scarred", prompt_tags: ["scar", "silver hair"] },
+      },
+      { inputs: { portrait: [portrait2] } },
+    );
+    const shared2 = await f.library.publish({ kind: "character", project: f.project, item: ep1Id });
+    expect(shared2.rev).toBe(2);
+
+    const syncedRes = await f.run(
+      CHAR_OPERATIONS.syncShared,
+      { character: ep2Id },
+      { project: f.other },
+    );
+    const syncRecord = f.defined(syncedRes.record);
+    expect(syncRecord.supersedes).toEqual([ep2Id]);
+    expect(f.item(ep2Id, f.other).summary).toBe("V2 scarred");
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(2);
+    expect(characterReferenceKind.latest(f.slice(f.other), ep2Id)).toBe(2);
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBe(
+      syncRecord.id,
+    );
+
+    await f.undo(f.other);
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(1);
+    expect(f.item(ep2Id, f.other).summary).toBe("V1");
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBeUndefined();
+
+    await f.redo(f.other);
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(2);
+    expect(f.item(ep2Id, f.other).summary).toBe("V2 scarred");
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBe(
+      syncRecord.id,
+    );
+  });
+
+  it("preserves user edits made after a sync_shared proposal and refuses when every change conflicts", async () => {
+    const f = await mount();
+    const portrait1 = f.upload("hana-v1.png");
+    const extraRef = f.upload("hana-extra-ref.png");
+    const ep1Id = await f.make(
+      "Hana",
+      { summary: "V1", appearance: "Short hair", notes: "Initial notes" },
+      { inputs: { portrait: [portrait1] } },
+    );
+    const shared1 = await f.library.publish({ kind: "character", project: f.project, item: ep1Id });
+    const importProp = await f.propose(
+      CHAR_OPERATIONS.importShared,
+      { shared_id: shared1.id },
+      { project: f.other },
+    );
+    const ep2Id = f.defined((await f.decide(importProp, "accept", f.other)).result?.record).id;
+
+    // Publish rev 2 changing summary and appearance, then propose sync_shared in EP02.
+    await f.run(CHAR_OPERATIONS.update, {
+      character: ep1Id,
+      changes: { summary: "V2 scarred", appearance: "Long coat" },
+    });
+    const shared2 = await f.library.publish({ kind: "character", project: f.project, item: ep1Id });
+    expect(shared2.rev).toBe(2);
+
+    const syncProp = await f.propose(
+      CHAR_OPERATIONS.syncShared,
+      { character: ep2Id },
+      { project: f.other },
+    );
+
+    // User edits appearance and adds a reference after the proposal.
+    await f.run(
+      CHAR_OPERATIONS.update,
+      { character: ep2Id, changes: { appearance: "User custom haircut" } },
+      { project: f.other },
+    );
+    await f.run(
+      CHAR_OPERATIONS.addReferences,
+      { character: ep2Id, role: "closeup", note: "user pick" },
+      { project: f.other, inputs: { image: [f.upload("user-pick.png", "image/png", f.other)] } },
+    );
+
+    const decided = await f.decide(syncProp, "accept", f.other);
+    const syncRec = f.defined(decided.result?.record);
+    expect(syncRec.report?.["skipped"]).toEqual(["appearance", "references"]);
+    expect(f.item(ep2Id, f.other)).toMatchObject({
+      summary: "V2 scarred",
+      appearance: "User custom haircut",
+      shared_rev: 2,
+    });
+    expect(f.item(ep2Id, f.other).references).toHaveLength(1);
+
+    // Separate item where the only shared change (notes) is edited by user after proposal -> refuses.
+    const cleanEp1 = await f.make("Clean", { notes: "Initial" });
+    const sharedClean = await f.library.publish({
+      kind: "character",
+      project: f.project,
+      item: cleanEp1,
+    });
+    const cleanEp2 = f.defined(
+      (
+        await f.decide(
+          await f.propose(
+            CHAR_OPERATIONS.importShared,
+            { shared_id: sharedClean.id },
+            { project: f.other },
+          ),
+          "accept",
+          f.other,
+        )
+      ).result?.record,
+    ).id;
+    await f.run(CHAR_OPERATIONS.update, {
+      character: cleanEp1,
+      changes: { notes: "Shared v2 notes" },
+    });
+    await f.library.publish({ kind: "character", project: f.project, item: cleanEp1 });
+    const conflictProp = await f.propose(
+      CHAR_OPERATIONS.syncShared,
+      { character: cleanEp2 },
+      { project: f.other },
+    );
+    await f.run(
+      CHAR_OPERATIONS.update,
+      { character: cleanEp2, changes: { notes: "User private notes" } },
+      { project: f.other },
+    );
+    expect((await refusal(f.decide(conflictProp, "accept", f.other))).code).toBe("invalid_params");
+    expect(f.item(cleanEp2, f.other)).toMatchObject({
+      notes: "User private notes",
+      shared_rev: 1,
+    });
+
+    // Ensure ref-only changes in shared rev 3 also skip and refuse when user modified references after proposal.
+    const refEp1 = await f.make("RefOnly", { summary: "S1" });
+    const sharedRef1 = await f.library.publish({
+      kind: "character",
+      project: f.project,
+      item: refEp1,
+    });
+    const refEp2 = f.defined(
+      (
+        await f.decide(
+          await f.propose(
+            CHAR_OPERATIONS.importShared,
+            { shared_id: sharedRef1.id },
+            { project: f.other },
+          ),
+          "accept",
+          f.other,
+        )
+      ).result?.record,
+    ).id;
+    await f.run(
+      CHAR_OPERATIONS.addReferences,
+      { character: refEp1, role: "full", note: "shared full" },
+      { inputs: { image: [extraRef] } },
+    );
+    await f.library.publish({ kind: "character", project: f.project, item: refEp1 });
+    const refProp = await f.propose(
+      CHAR_OPERATIONS.syncShared,
+      { character: refEp2 },
+      { project: f.other },
+    );
+    await f.run(
+      CHAR_OPERATIONS.addReferences,
+      { character: refEp2, role: "outfit", note: "user ref 2" },
+      { project: f.other, inputs: { image: [f.upload("user-ref2.png", "image/png", f.other)] } },
+    );
+    expect((await refusal(f.decide(refProp, "accept", f.other))).code).toBe("invalid_params");
+    expect(f.item(refEp2, f.other).references).toHaveLength(1);
+    expect(f.item(refEp2, f.other).shared_rev).toBe(1);
   });
 });

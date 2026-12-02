@@ -75,6 +75,8 @@ export interface OperationDeps {
    * for none. Never rejects and gives up after a few seconds.
    */
   familyWarnings(graph: Graph, target: WorkflowTarget, signal: AbortSignal): Promise<string[]>;
+  /** Resolve a workflow ID to its latest version; defaults to 1 when omitted. */
+  workflowVersion?: (state: ProjectState, id: RecordId) => number;
   /** Resolve a character ID or name to its entity ID and latest version; throws `invalid_params` when unknown. */
   characterVersion?: (state: ProjectState, idOrName: string) => { id: RecordId; version: number };
   /** Resolve a location ID or name to its entity ID and latest version; throws `invalid_params` when unknown. */
@@ -387,8 +389,9 @@ export function runOperation(deps: OperationDeps): OperationSpec {
     deriveInputs(rawParams, state) {
       const parsed = parseRunParams(rawParams);
       const workflow = deps.workflow(state, parsed.workflow);
+      const workflowVersion = deps.workflowVersion?.(state, workflow.item.id) ?? 1;
       const derived: RunRequest["inputs"] = [
-        { role: "reference", ref: { workflow: workflow.item.id, version: 1 } },
+        { role: "reference", ref: { workflow: workflow.item.id, version: workflowVersion } },
       ];
       appendDerivedRefs(
         derived,

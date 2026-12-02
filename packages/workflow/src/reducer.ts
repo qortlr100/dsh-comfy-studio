@@ -25,6 +25,7 @@ import {
   WORKFLOW_OPERATIONS,
   WORKFLOW_REFERENCE_KIND,
   type WorkflowItem,
+  type WorkflowRevision,
   type WorkflowSlice,
   type WorkflowTarget,
 } from "./types.ts";
@@ -41,6 +42,19 @@ const madeReportSchema = zod.object({
   nodes: zod.number().int().nonnegative(),
   name: zod.string(),
   description: zod.string(),
+  shared_id: zod.string().min(1).optional(),
+  shared_rev: zod.number().int().positive().optional(),
+});
+const syncReportSchema = zod.object({
+  workflow: zod.string(),
+  graph: zod.string().min(1),
+  fields: fieldsSchema,
+  nodes: zod.number().int().nonnegative(),
+  name: zod.string(),
+  description: zod.string(),
+  target: targetSchema.nullable(),
+  shared_id: zod.string().min(1),
+  shared_rev: zod.number().int().positive(),
 });
 const updateReportSchema = zod.object({ fields: fieldsSchema.optional() });
 
@@ -56,6 +70,7 @@ const updateParamsSchema = zod.object({
 });
 const deleteParamsSchema = zod.object({ workflow: zod.string() });
 const importReportSchema = zod.object({ target: targetSchema });
+const importSharedReportSchema = zod.object({ target: targetSchema.nullable() });
 
 /** @returns the slice before any record. */
 export function emptySlice(): WorkflowSlice {
@@ -71,10 +86,47 @@ function find(slice: WorkflowSlice, key: string): WorkflowItem | undefined {
   return Object.hasOwn(slice.items, key) ? slice.items[brandString<RecordId>(key)] : undefined;
 }
 
+function revisionsOf(slice: WorkflowSlice, item: WorkflowItem): WorkflowRevision[] {
+  const stored =
+    slice.revisions !== undefined && Object.hasOwn(slice.revisions, item.id)
+      ? slice.revisions[item.id]
+      : undefined;
+  return stored !== undefined && stored.length > 0
+    ? stored
+    : [{ record: item.id, graph: item.graph }];
+}
+
+/**
+ * @param slice - the workflow slice.
+ * @param id - a workflow ID.
+ * @returns the record that wrote the workflow's current state (or `id` when no sync revision exists).
+ */
+export function latestWorkflowRecord(slice: WorkflowSlice, id: RecordId): RecordId {
+  const revs =
+    slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+      ? slice.revisions[id]
+      : undefined;
+  return revs?.at(-1)?.record ?? id;
+}
+
+/**
+ * @param slice - the workflow slice.
+ * @param id - a workflow ID.
+ * @returns current 1-based version number, or null when no live workflow has that ID.
+ */
+export function latestWorkflowVersion(slice: WorkflowSlice, id: string): number | null {
+  if (!Object.hasOwn(slice.items, id)) return null;
+  const revs =
+    slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+      ? slice.revisions[id]
+      : undefined;
+  return revs !== undefined && revs.length > 0 ? revs.length : 1;
+}
+
 /**
  * Add the workflow a creating record made.
  * @param slice - the slice before.
- * @param record - a done `create`, `save_variant`, `copy`, `import_run` or `import_saved` record.
+ * @param record - a done `create`, `save_variant`, `copy`, `import_run`, `import_saved` or `import_shared` record.
  * @param parent - the workflow the new one is a variant of, when it is in the slice.
  * @param target - the default run target the new workflow gets.
  * @returns the slice after; the same slice when the report does not parse.
@@ -98,9 +150,48 @@ function addItem(
     nodes: report.data.nodes,
     created_at: record.created_at,
     updated_at: record.created_at,
+    ...(report.data.shared_id === undefined ? {} : { shared_id: report.data.shared_id }),
+    ...(report.data.shared_rev === undefined ? {} : { shared_rev: report.data.shared_rev }),
   };
   return {
     items: { ...slice.items, [record.id]: item },
+    ...(slice.revisions === undefined ? {} : { revisions: slice.revisions }),
+    ...(slice.deleted === undefined ? {} : { deleted: slice.deleted }),
+  };
+}
+
+/**
+ * @param slice - the slice before.
+ * @param record - a done `workflow.sync_shared` record.
+ * @returns the slice after, with updated workflow item and appended revision.
+ */
+function reduceSync(slice: WorkflowSlice, record: ProjectRecord): WorkflowSlice {
+  const report = syncReportSchema.safeParse(record.report);
+  if (!report.success) return slice;
+  const prev = find(slice, report.data.workflow);
+  if (prev === undefined) return slice;
+  const graph = brandString<AssetId>(report.data.graph);
+  const next: WorkflowItem = {
+    id: prev.id,
+    name: report.data.name,
+    description: report.data.description,
+    graph,
+    fields: report.data.fields.map(trimField),
+    parent: prev.parent,
+    target: report.data.target,
+    nodes: report.data.nodes,
+    created_at: prev.created_at,
+    updated_at: record.created_at,
+    shared_id: report.data.shared_id,
+    shared_rev: report.data.shared_rev,
+  };
+  const revisions: Record<string, WorkflowRevision[]> = {
+    ...slice.revisions,
+    [prev.id]: [...revisionsOf(slice, prev), { record: record.id, graph }],
+  };
+  return {
+    items: { ...slice.items, [prev.id]: next },
+    revisions,
     ...(slice.deleted === undefined ? {} : { deleted: slice.deleted }),
   };
 }
@@ -123,6 +214,7 @@ function reduceUpdate(slice: WorkflowSlice, record: ProjectRecord): WorkflowSlic
   if (params.data.target !== undefined) next.target = params.data.target;
   return {
     items: { ...slice.items, [item.id]: next },
+    ...(slice.revisions === undefined ? {} : { revisions: slice.revisions }),
     ...(slice.deleted === undefined ? {} : { deleted: slice.deleted }),
   };
 }
@@ -143,7 +235,11 @@ function reduceDelete(slice: WorkflowSlice, record: ProjectRecord): WorkflowSlic
     if (item.parent === gone.id) items[item.id] = { ...item, parent: null };
   }
   const deleted: Record<string, true> = { ...slice.deleted, [gone.id]: true };
-  return { items, deleted };
+  return {
+    items,
+    ...(slice.revisions === undefined ? {} : { revisions: slice.revisions }),
+    deleted,
+  };
 }
 
 /**
@@ -175,6 +271,12 @@ function reduceRecord(slice: WorkflowSlice, record: ProjectRecord): WorkflowSlic
       const report = importReportSchema.safeParse(record.report);
       return report.success ? addItem(slice, record, null, report.data.target) : slice;
     }
+    case WORKFLOW_OPERATIONS.importShared: {
+      const report = importSharedReportSchema.safeParse(record.report);
+      return report.success ? addItem(slice, record, null, report.data.target) : slice;
+    }
+    case WORKFLOW_OPERATIONS.syncShared:
+      return reduceSync(slice, record);
     case WORKFLOW_OPERATIONS.update:
       return reduceUpdate(slice, record);
     case WORKFLOW_OPERATIONS.delete:
@@ -184,25 +286,38 @@ function reduceRecord(slice: WorkflowSlice, record: ProjectRecord): WorkflowSlic
   }
 }
 
-/** The reference kind `workflow`, resolved against the `workflow` slice (`<id>@1`). */
+/** The reference kind `workflow`, resolved against the `workflow` slice (`<id>@<version>`). */
 export const workflowReferenceKind: ReferenceKindSpec<"workflow"> = {
   kind: WORKFLOW_REFERENCE_KIND,
   component: WORKFLOW_COMPONENT,
   assetsOf(slice, id, version) {
-    if (slice === undefined || version !== 1) return null;
+    if (slice === undefined || !Number.isInteger(version) || version < 1) return null;
     const item = find(slice, id);
-    return item === undefined ? null : [item.graph];
+    if (item === undefined) return null;
+    const rev =
+      slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+        ? slice.revisions[id]?.[version - 1]
+        : version === 1
+          ? { graph: item.graph }
+          : undefined;
+    return rev === undefined ? null : [rev.graph];
   },
   createdBy(slice, id, version) {
-    if (slice === undefined || version !== 1) return null;
+    if (slice === undefined || !Number.isInteger(version) || version < 1) return null;
+    const revs =
+      slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+        ? slice.revisions[id]
+        : undefined;
+    const rev = revs?.[version - 1];
+    if (rev !== undefined) return rev.record;
     const item = find(slice, id);
-    if (item !== undefined) return item.id;
-    return slice.deleted !== undefined && Object.hasOwn(slice.deleted, id)
+    if (item !== undefined) return version === 1 ? item.id : null;
+    return version === 1 && slice.deleted !== undefined && Object.hasOwn(slice.deleted, id)
       ? brandString<RecordId>(id)
       : null;
   },
   latest(slice, id) {
-    return slice !== undefined && find(slice, id) !== undefined ? 1 : null;
+    return slice === undefined ? null : latestWorkflowVersion(slice, id);
   },
 };
 
@@ -228,6 +343,8 @@ export const workflowReducer: Reducer<"workflow"> = {
         ...(item.fields.length > SUMMARY_FIELDS
           ? { fields_more: item.fields.length - SUMMARY_FIELDS }
           : {}),
+        ...(item.shared_id === undefined ? {} : { shared_id: item.shared_id }),
+        ...(item.shared_rev === undefined ? {} : { shared_rev: item.shared_rev }),
       })),
       ...(more > 0 ? { workflows_more: more } : {}),
     };

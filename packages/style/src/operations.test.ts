@@ -47,6 +47,8 @@ describe("style operation table", () => {
       "style.set_reference": { agent: "none", readOnly: false },
       "style.set_roles": { agent: "none", readOnly: false },
       "style.copy": { agent: "none", readOnly: false },
+      "style.import_shared": { agent: "propose", readOnly: false },
+      "style.sync_shared": { agent: "propose", readOnly: false },
       "style.list": { agent: "run", readOnly: true },
       "style.get": { agent: "run", readOnly: true },
     });
@@ -267,5 +269,195 @@ describe("style operations", () => {
         )
       ).code,
     ).toBe("invalid_inputs");
+  });
+
+  it("publishes, imports, syncs shared styles, propagates stale, and supports undo/redo", async () => {
+    const f = await mount();
+    const consumerSpec: OperationSpec = {
+      component: "style",
+      name: "style.test_shared_consume",
+      version: "1",
+      label: "consume",
+      description: "Test consumer.",
+      params: {},
+      inputs: {
+        reference: { type: "any", description: "reference", many: true, versioned: true },
+      },
+      outputs: [],
+      resource: "none",
+      deterministic: false,
+      summarize: () => "consumed",
+      execute: () => Promise.resolve({ outputs: [] }),
+    };
+    f.modules.runner.registerOperation(consumerSpec);
+
+    const portrait1 = f.upload("noir-v1.png");
+    const ref1 = f.upload("noir-grain.png");
+    const ep1Id = await f.make(
+      "Film Noir",
+      { summary: "Silver shadows", lighting_mood: "Hard tungsten", prompt_tags: ["film noir"] },
+      { inputs: { portrait: [portrait1] } },
+    );
+    await f.run(
+      STYLE_OPERATIONS.addReferences,
+      { style: ep1Id, role: "custom-grain", note: "halations" },
+      { inputs: { image: [ref1] } },
+    );
+
+    const shared1 = await f.library.publish({ kind: "style", project: f.project, item: ep1Id });
+    expect(shared1.rev).toBe(1);
+
+    const prop = await f.propose(
+      STYLE_OPERATIONS.importShared,
+      { shared_id: shared1.id },
+      { project: f.other },
+    );
+    expect(prop.params["params"]).toMatchObject({
+      shared_id: shared1.id,
+      shared_name: "Film Noir",
+    });
+    const accepted = await f.decide(prop, "accept", f.other);
+    const ep2Id = f.defined(accepted.result?.record).id;
+    expect(f.item(ep2Id, f.other).shared_id).toBe(shared1.id);
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(1);
+    expect(f.slice(f.other).roles.some((r) => r.key === "custom-grain")).toBe(true);
+
+    expect(
+      (
+        await refusal(
+          f.run(STYLE_OPERATIONS.importShared, { shared_id: shared1.id }, { project: f.other }),
+        )
+      ).code,
+    ).toBe("invalid_params");
+    expect(
+      (await refusal(f.run(STYLE_OPERATIONS.syncShared, { style: ep2Id }, { project: f.other })))
+        .code,
+    ).toBe("invalid_params");
+
+    const consumer = f.defined(
+      (
+        await f.run(
+          "style.test_shared_consume",
+          {},
+          { project: f.other, refs: [{ role: "reference", ref: { style: ep2Id, version: 1 } }] },
+        )
+      ).record,
+    );
+
+    const portrait2 = f.upload("noir-v2.png");
+    await f.run(
+      STYLE_OPERATIONS.update,
+      { style: ep1Id, changes: { lighting_mood: "Chiaroscuro venetian blinds" } },
+      { inputs: { portrait: [portrait2] } },
+    );
+    const shared2 = await f.library.publish({ kind: "style", project: f.project, item: ep1Id });
+    expect(shared2.rev).toBe(2);
+
+    const syncRes = await f.run(
+      STYLE_OPERATIONS.syncShared,
+      { style: ep2Id },
+      { project: f.other },
+    );
+    const syncRec = f.defined(syncRes.record);
+    expect(syncRec.supersedes).toEqual([ep2Id]);
+    expect(f.item(ep2Id, f.other).lighting_mood).toBe("Chiaroscuro venetian blinds");
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(2);
+    expect(styleReferenceKind.latest(f.slice(f.other), ep2Id)).toBe(2);
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBe(
+      syncRec.id,
+    );
+
+    await f.undo(f.other);
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(1);
+    expect(f.item(ep2Id, f.other).lighting_mood).toBe("Hard tungsten");
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBeUndefined();
+
+    await f.redo(f.other);
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(2);
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBe(
+      syncRec.id,
+    );
+  });
+
+  it("preserves user edits made after a style.sync_shared proposal and refuses all-conflicting sync", async () => {
+    const f = await mount();
+    const ep1Id = await f.make("Noir", {
+      summary: "V1",
+      lighting_mood: "Hard tungsten",
+      notes: "N1",
+    });
+    const shared1 = await f.library.publish({ kind: "style", project: f.project, item: ep1Id });
+    const ep2Id = f.defined(
+      (
+        await f.decide(
+          await f.propose(
+            STYLE_OPERATIONS.importShared,
+            { shared_id: shared1.id },
+            { project: f.other },
+          ),
+          "accept",
+          f.other,
+        )
+      ).result?.record,
+    ).id;
+
+    await f.run(STYLE_OPERATIONS.update, {
+      style: ep1Id,
+      changes: { summary: "V2 contrast", lighting_mood: "Chiaroscuro" },
+    });
+    await f.library.publish({ kind: "style", project: f.project, item: ep1Id });
+
+    const syncProp = await f.propose(
+      STYLE_OPERATIONS.syncShared,
+      { style: ep2Id },
+      { project: f.other },
+    );
+    await f.run(
+      STYLE_OPERATIONS.update,
+      { style: ep2Id, changes: { lighting_mood: "Soft haze" } },
+      { project: f.other },
+    );
+    const decided = await f.decide(syncProp, "accept", f.other);
+    expect(f.defined(decided.result?.record).report?.["skipped"]).toEqual(["lighting_mood"]);
+    expect(f.item(ep2Id, f.other)).toMatchObject({
+      summary: "V2 contrast",
+      lighting_mood: "Soft haze",
+      shared_rev: 2,
+    });
+
+    const cleanEp1 = await f.make("CleanStyle", { notes: "N1" });
+    const sharedClean = await f.library.publish({
+      kind: "style",
+      project: f.project,
+      item: cleanEp1,
+    });
+    const cleanEp2 = f.defined(
+      (
+        await f.decide(
+          await f.propose(
+            STYLE_OPERATIONS.importShared,
+            { shared_id: sharedClean.id },
+            { project: f.other },
+          ),
+          "accept",
+          f.other,
+        )
+      ).result?.record,
+    ).id;
+    await f.run(STYLE_OPERATIONS.update, { style: cleanEp1, changes: { notes: "Shared v2" } });
+    await f.library.publish({ kind: "style", project: f.project, item: cleanEp1 });
+    const allConflict = await f.propose(
+      STYLE_OPERATIONS.syncShared,
+      { style: cleanEp2 },
+      { project: f.other },
+    );
+    await f.run(
+      STYLE_OPERATIONS.update,
+      { style: cleanEp2, changes: { notes: "User notes" } },
+      { project: f.other },
+    );
+    await expect(f.decide(allConflict, "accept", f.other)).rejects.toThrow();
+    expect(f.item(cleanEp2, f.other).notes).toBe("User notes");
+    expect(f.item(cleanEp2, f.other).shared_rev).toBe(1);
   });
 });
