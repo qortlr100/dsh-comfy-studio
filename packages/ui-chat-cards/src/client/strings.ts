@@ -7,6 +7,7 @@ const profileFields: Readonly<Record<string, string>> = {
   personality: "성격",
   background: "배경",
   speech_style: "말투",
+  voice_hint: "음성 힌트",
   space: "공간",
   era_time: "시대·시간대",
   lighting: "조명",
@@ -99,6 +100,10 @@ export const strings = {
     sharedItem: "공용 항목",
     keepLocalName: "이름 유지",
     description: "설명",
+    voice: "보이스",
+    speed: "배속",
+    format: "형식",
+    speechText: "대사",
     /** The label of each character profile field, by its key. */
     profileFields,
   },

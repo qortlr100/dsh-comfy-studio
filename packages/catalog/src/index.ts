@@ -20,6 +20,7 @@ import type {
 } from "./types.ts";
 
 export { NOT_QUEUED, RequestRejected } from "./rejected.ts";
+export { SPEECH_FORMATS } from "./speech.ts";
 export type * from "./types.ts";
 
 declare module "@deepseek-ai/cordis" {
@@ -227,12 +228,17 @@ export default class CsCatalog extends Service {
           }, this.config.factsTimeoutMs);
         });
         // The facts of an unreachable or slow server are unknown; the entry still lists its key and description.
-        const read = Promise.resolve()
-          .then(() => entry.facts())
-          .then(
-            (facts) => ({ facts, problem: null }),
-            (error: unknown) => ({ facts: null, problem: messageOf(error) }),
-          );
+        const read = (async (): Promise<{
+          facts: CatalogSummaryItem["facts"];
+          problem: string | null;
+        }> => {
+          try {
+            const facts: CatalogSummaryItem["facts"] = await entry.facts();
+            return { facts, problem: null };
+          } catch (error: unknown) {
+            return { facts: null, problem: messageOf(error) };
+          }
+        })();
         const { facts, problem } = await Promise.race([read, late]);
         clearTimeout(timer);
         return {

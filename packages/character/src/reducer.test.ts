@@ -72,6 +72,7 @@ function item(id: string, over: Partial<CharacterItem> = {}): CharacterItem {
     personality: "",
     background: "",
     speech_style: "",
+    voice_hint: "",
     restrictions: "",
     prompt_tags: [],
     negative_tags: [],
@@ -580,6 +581,34 @@ describe("agent summary and mentions", () => {
         standInSession(),
       ),
     ).toEqual({});
+  });
+
+  it("replays pre-stage-6-1 character records lacking voice_hint with empty string default", () => {
+    const legacy = Object.fromEntries(
+      Object.entries(item("legacy1", { name: "OldChar" })).filter(([key]) => key !== "voice_hint"),
+    );
+    const slice = reduce({
+      id: "r1",
+      operation: CHAR_OPERATIONS.create,
+      time: 1,
+      report: { character: legacy, new_roles: [] },
+    });
+    expect(slice.items[rid("r1")]?.voice_hint).toBe("");
+    const updated = reduce(
+      {
+        id: "r1",
+        operation: CHAR_OPERATIONS.create,
+        time: 1,
+        report: { character: legacy, new_roles: [] },
+      },
+      {
+        id: "r2",
+        operation: CHAR_OPERATIONS.update,
+        time: 2,
+        report: { character: "r1", changed: { voice_hint: "nova" } },
+      },
+    );
+    expect(updated.items[rid("r1")]?.voice_hint).toBe("nova");
   });
 
   it("mentions the portrait and the reference images, each once", () => {

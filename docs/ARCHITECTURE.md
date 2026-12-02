@@ -323,7 +323,7 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 프로젝트의 캐릭터(프로필과 레퍼런스 이미지)를 맡는 기능 컴포넌트다(2-3e. 컴포넌트 열쇠 `char`). 아래는 단위 시험과 조합 시험 `tests/integration/character.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-3e.md`.
 
 - **캐릭터는 프로젝트의 기록이다.** 프로젝트마다 따로 있고, 다른 프로젝트의 것은 복사해 온다(`char.copy`. 프로필, 대표 이미지, 레퍼런스가 같이 온다). 기존 앱의 "프로젝트에 연결"은 없다. 프로필의 버전은 따로 두지 않는다: 프로젝트의 히스토리가 그것이다.
-- **프로필**: 이름(프로젝트 안에서 대소문자 무시하고 하나), 한 줄 소개, 외형·성격·배경·말투·금지 사항(글), 프롬프트 태그와 네거티브 태그(목록), 메모(Markdown), 대표 이미지. 태그만 프롬프트에 그대로 들어가는 글이고, 나머지는 에이전트가 읽고 프롬프트를 쓴다. 그래프에 자동으로 넣지 않는다.
+- **프로필**: 이름(프로젝트 안에서 대소문자 무시하고 하나), 한 줄 소개, 외형·성격·배경·말투·음성 힌트(`voice_hint`, 6-1)·금지 사항(글), 프롬프트 태그와 네거티브 태그(목록), 메모(Markdown), 대표 이미지. 태그만 프롬프트에 그대로 들어가는 글이고, 나머지는 에이전트가 읽고 프롬프트를 쓴다. 그래프에 자동으로 넣지 않는다(`voice_hint`는 멘션·내보내기·공용 라이브러리 개정에도 포함되며 구버전 기록은 빈 문자열로 읽는다).
 - **레퍼런스**: 이미지 에셋에 역할과 메모를 붙인 것이다. 에셋 하나는 캐릭터 하나에서 역할 하나다(다른 역할로 다시 더하면 옮겨진다). 역할은 프로젝트의 낱말이고 여섯으로 시작한다(클로즈업, 버스트샷, 전신, 캐릭터 시트, 의상, 표정). 모르는 역할로 더하면 역할이 생기고, 역할을 지워도 레퍼런스는 열쇠를 가진 채 남는다. 리듀서의 `mentions`가 대표 이미지와 레퍼런스를 낸다.
 - **에이전트는 프로필을 직접 쓰지 않는다.** 만들기와 프로필 수정은 제안이고 사용자가 승인한다. **제안한 뒤에 사용자가 고친 칸은 덮어쓰지 않는다**: 제안이 써질 때 바꾸려는 칸의 그때 값(`base`)이 제안에 같이 실리고(프로젝트 계층의 `OperationSpec.proposed`), 승인으로 실행될 때 지금 값이 `base`와 다른 칸은 건너뛴다(기록의 `report.skipped`). 전부 건너뛰게 되면 실행이 거절되고 제안은 대기로 남는다.
 - **계보와 변경 전파**(5-2, **띄워 확인**, 2026-12-02): 참조 종류 `character`와 개정 이력을 유지해 `char.update`·`add_references`·`remove_reference`·`set_reference`·`delete`가 직전 상태 기록을 `supersedes`한다(`char.set_roles`는 비전파, 레퍼런스 없는 텍스트 전용 캐릭터도 전파).
@@ -462,6 +462,14 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 - `blender.status`(읽기): 작업 서버의 상태와 우리 한도, 에이전트의 렌더가 바로 도는지. `record`를 주면 돌고 있는 그 렌더의 진행.
 - **재시작 뒤 이어받기**(5-0, **띄워 확인**, 2026-12-02): `blender.render`는 `resumable: true`다. 작업 서버에서 작업이 시작되면(`POST /start` 직후) `.comfy-studio/checkpoints/<기록 id>.json`에 `{ v: 1, job, started_at }`(비밀값·서버 주소·스크립트·경로 제외)을 남긴다. dsh가 내려가도 작업을 취소하지 않고(`CsBlender` 종료 시 작업 유지), 다시 뜬 dsh가 `resumeRender`(`started_at`으로 재시작 전 경과 시간 누적)로 결과를 받아 검토 대기 에셋으로 들이고 작업을 지운다. 작업 서버가 재시작 중 작업을 잃었으면 404를 받고 `worker_lost`로 끝낸다. 사용자가 실행 중 명시적으로 멈추면 작업 서버에 취소를 보내고 작업을 지운다.
 
+### 대사 음성(TTS) — `@cs/speech`, `@cs/tts-provider`
+
+6-1에서 외부 OpenAI 호환 TTS 서버(`/v1/audio/speech`)로 대사 음성을 합성하는 계층을 더했다(**띄워 확인**, 2026-12-02. 단위 시험·조합 시험 `tests/integration/speech.test.ts`. 상세는 `docs/archive/PLAN_6-1.md`).
+
+- **프로바이더 (`@cs/tts-provider`, 번들 행 `cs-tts-provider`)**: `CS_TTS_BASE_URL`과 `CS_TTS_MODEL`이 모두 설정됐을 때만 카탈로그에 `{ primitive: "speech", provider: "tts", target: "default" }`를 등록한다(부분·오류 설정은 경고 후 미등록). 선택 `CS_TTS_KEY_REF`(dsh 자격 증명·환경 변수에서 매 호출마다 해석해 메모리에 두지 않고 `Authorization: Bearer`로만 전달)와 `CS_TTS_VOICES`(쉼표 구분 `id` 또는 `id:label`)를 받는다. 리다이렉트(`redirect: "error"`·3xx), JSON/텍스트 200 응답, 64 MiB 초과 응답을 거절하고, `401`/`403` 본문을 인용하지 않으며 원문·JSON 이스케이프(`\/`)·URL 인코딩 비밀값을 모든 오류와 로그에서 제거한다.
+- **기능 컴포넌트 (`@cs/speech`, 서비스 `ctx.csSpeech`, 번들 행 `cs-speech`)**: `speechReducer`와 `speech.settings`(`agent: "none"`, `outsideHistory: true`)는 항상 등록해 과거 기록 재생과 설정 유지를 보장하고, `speech.voices`(`cs_speech_voices`)·`speech.synthesize`(`cs_speech_synthesize`)는 `ctx.csCatalog.whileServing(["speech"], ...)` 안에서만 등록한다(미설정 시 도구 비노출, ComfyUI 오디오 워크플로로 전환).
+- **제안·실행·계보 (`speech.synthesize`)**: 기본 `agent_run: false`에서는 채팅 제안 카드(`@cs/ui-chat-cards`)로 승인을 받고 `speech.settings`로 켠 뒤 바로 실행한다. `resource: "gpu"` 및 동적 `resourceKey: "gpu:<provider>/<target>"`로 실행 자리마다 직렬화하고, `deriveInputs`로 `characters`·`source_docs` 최신 버전 계보와 선택 `reference_audio`·`retake_of`/`replace`를 연결하며 출력 오디오를 `@cs/asset` 검토 대기(`pending`) 에셋으로 들인다.
+
 ### 내보내기와 백업 — `@cs/export`
 
 프로젝트를 파일로 꺼내는 두 길이다(2-8). 둘 다 로그인한 사용자의 화면용 라우트이고 에이전트 도구가 아니다. 읽기만 한다. 아래는 조합 시험 `tests/integration/export.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-8.md`.
@@ -556,7 +564,7 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 
 생성 프로바이더가 꽂히는 자리다. 2-1에서 정하고 만들었다(`packages/catalog`, 호스트 절반만 있다). 서비스는 `ctx.csCatalog`이고 번들의 행은 `cs-catalog`다. 사용자가 고른 모양이다(2026-11-28, `docs/DECISIONS.md` "확정"): 항목은 등록된 서버 하나, 요청은 완성된 그래프이고 결과는 이벤트 스트림, 검증은 기록 전에 하고 서버의 거절은 실행으로 세지 않는다. 틀(프리미티브마다의 타입 표와 선언 병합, 등록·조회·변경 알림)은 DreamVerse `@dv/models`를 따랐고, 요청과 항목의 모양은 ComfyUI에 맞게 새로 정했다. 아래의 동작은 단위 시험과 조합 시험으로 확인했다(**띄워 확인**, 2026-11-28: 가짜 생성 프로바이더로 실제 dsh 안에서 돌렸다. 실제 ComfyUI 서버로는 돌리지 않았다. 4-2의 일이다).
 
-**항목.** 카탈로그는 "어디서 돌릴 수 있는가"의 목록이다. 열쇠는 `{ primitive, provider, target }`이고, 지금 프리미티브는 `graph` 하나다. `graph` 항목 하나는 프로바이더가 등록한 ComfyUI 서버 하나이고 `target`이 그 서버의 id다. 워크플로(템플릿)는 카탈로그에 없다. 워크플로 기능 컴포넌트의 데이터다. 그래프가 아닌 생성이 생기면 그 패키지가 선언 병합으로 프리미티브를 더한다.
+**항목.** 카탈로그는 "어디서 돌릴 수 있는가"의 목록이다. 열쇠는 `{ primitive, provider, target }`이고, `graph` 프리미티브(ComfyUI 서버, `@cs/comfy-provider`)와 `speech` 프리미티브(대사 음성 TTS 서버, `@cs/tts-provider`, 6-1)가 있다. `graph` 항목 하나는 프로바이더가 등록한 ComfyUI 서버 하나이고 `target`이 그 서버의 id다. 워크플로(템플릿)는 카탈로그에 없다. 워크플로 기능 컴포넌트의 데이터다. 새 생성 유형이 생기면 `@cs/catalog/speech`처럼 전용 타입 모듈과 선언 병합으로 프리미티브를 더한다.
 
 | 항목의 멤버 | 하는 일 |
 | --- | --- |
@@ -971,11 +979,13 @@ packages/
   catalog/           @cs/catalog       카탈로그 계약(2-1): 계약 타입, 서비스 ctx.csCatalog, 시험용 가짜 생성 프로바이더
   comfy/             @cs/comfy         ComfyUI 연동 라이브러리(4-0): 서버 종류별 클라이언트, 그래프와 패치, 프로토콜, 모델 계열. dsh에 의존하지 않는다. 플러그인이 아니라 번들의 행이 없다
   comfy-provider/    @cs/comfy-provider 생성 프로바이더(4-2): 등록된 서버를 카탈로그의 graph 항목으로, 제출·따라가기·출력 수집·취소
+  tts-provider/      @cs/tts-provider  외부 TTS 생성 프로바이더(6-1): CS_TTS_* 설정 시 OpenAI 호환 /v1/audio/speech를 카탈로그 speech 항목으로 등록, 키 스크러빙
   asset/             @cs/asset         에셋 기능 컴포넌트(2-3b, 6-0): 저장소, 라이브러리의 리듀서와 연산(영상 스틸 추출·구간 자르기 포함), 파일 라우트
   audio-edit/        @cs/audio-edit    오디오 가공(6-0): 디코드 뒤 무음·시각 분할(`audioedit.split`)과 피치 유지 배속 조절(`audioedit.speed`)
   ffmpeg/            @cs/ffmpeg        ffmpeg·ffprobe를 실행하는 서비스 ctx.csFfmpeg(2-3b). 연산이 없다
   workflow/          @cs/workflow      워크플로 기능 컴포넌트(2-3c): 그래프 템플릿과 필드, 패치를 변형으로 저장, 읽기 도구
   generation/        @cs/generation    생성 기능 컴포넌트(2-3d): 워크플로를 카탈로그의 graph 항목으로 실행, 배치, 설정
+  speech/            @cs/speech        대사 음성 기능 컴포넌트(6-1): whileServing("speech")로 speech.voices·speech.synthesize 노출, 계보·pending 오디오 출력, speech.settings
   character/         @cs/character     캐릭터 기능 컴포넌트(2-3e): 프로필(제안 후 승인), 역할별 레퍼런스, 다른 프로젝트에서 복사
   document/          @cs/document      프로젝트 문서 기능 컴포넌트(2-3g): 글 문서와 링크, 부분 수정, 버전
   comfy-servers/     @cs/comfy-servers 서버 등록(4-1): dsh home의 저장소에 서버 목록, 자격 증명 저장소에 키, 연결 테스트와 모델 목록의 라우트. 에이전트 도구가 없다

@@ -6,7 +6,7 @@
 // The second test runs only when CS_TEST_COMFY_URL names a real ComfyUI server (a self-hosted one
 // that needs no key); the address is never written here.
 
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
   FAKE_DEVICE,
   FAKE_MODELS,
@@ -54,7 +54,8 @@ function filesHolding(dir: string, needle: string): string[] {
   const walk = (current: string): void => {
     for (const entry of readdirSync(current)) {
       const path = join(current, entry);
-      const stat = statSync(path);
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink()) continue;
       if (stat.isDirectory()) walk(path);
       else if (stat.size < 20_000_000 && readFileSync(path).includes(needle)) found.push(path);
     }

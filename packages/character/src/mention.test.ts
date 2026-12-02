@@ -21,6 +21,7 @@ function character(id: string, fields: Partial<CharacterItem> = {}): CharacterIt
     personality: "",
     background: "",
     speech_style: "",
+    voice_hint: "",
     restrictions: "",
     prompt_tags: [],
     negative_tags: [],
@@ -52,6 +53,7 @@ describe("describeCharacter", () => {
         negative_tags: ["hat"],
         restrictions: "Never smiles",
         appearance: "Tall",
+        voice_hint: "nova — steady calm cadence",
         portrait: asset("p1"),
         references: [
           { asset: asset("a1"), role: "front", note: "" },
@@ -67,6 +69,7 @@ describe("describeCharacter", () => {
     expect(text).toContain("Negative tags: hat");
     expect(text).toContain("Restrictions: Never smiles");
     expect(text).toContain("Appearance: Tall");
+    expect(text).toContain("Voice hint: nova — steady calm cadence");
     expect(text).toContain("Reference images by role: front 2, side 1.");
     expect(text).toContain("Portrait: asset p1.");
     expect(text?.split("\n").at(-1)).toBe(

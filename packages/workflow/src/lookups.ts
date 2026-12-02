@@ -31,7 +31,6 @@ import { inline } from "./server-text.ts";
 import { WORKFLOW_LIMITS, type WorkflowSlice } from "./types.ts";
 
 /** A catalog entry of the `graph` primitive: one place to run. */
-// oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- "graph" is the only primitive today; it is not the default by design.
 export type GraphEntry = CatalogEntry<"graph">;
 
 /** The longest failure message of an entry put into an answer. */

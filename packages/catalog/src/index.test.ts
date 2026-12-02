@@ -5,7 +5,7 @@ import { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { defined } from "@cs/project/testing/support";
 import CsCatalog from "./index.ts";
-import { fakeGraphEntry } from "./testing/fake-provider.ts";
+import { fakeGraphEntry, fakeSpeechEntry, makeSpeechWav } from "./testing/fake-provider.ts";
 
 /**
  * Mount the service on a fresh context, which is disposed when the test finishes.
@@ -249,5 +249,57 @@ describe("whileServing with a consumer that changes the catalog itself", () => {
     expect(stops).toBe(1);
     expect(starts).toBe(1);
     expect(catalog.list()).toEqual([]);
+  });
+});
+
+describe("speech primitive", () => {
+  it("registers alongside graph entries, notifies speech whileServing, and summarizes facts", async () => {
+    const catalog = await mount();
+    const disposeSpeech = vi.fn();
+    const startSpeech = vi.fn(() => disposeSpeech);
+    catalog.whileServing(["speech"], startSpeech);
+
+    const removeGraph = catalog.register(fakeGraphEntry({ target: "g1" }));
+    expect(startSpeech).not.toHaveBeenCalled();
+
+    const speech = fakeSpeechEntry({ target: "s1", label: "Studio TTS" });
+    const removeSpeech = catalog.register(speech);
+    expect(startSpeech).toHaveBeenCalledTimes(1);
+    expect(catalog.list({ primitive: "speech" })).toEqual([speech]);
+    expect(catalog.get({ primitive: "speech", provider: "fake-tts", target: "s1" })).toBe(speech);
+
+    const items = await catalog.summary();
+    expect(items.find((item) => item.primitive === "speech")).toEqual({
+      primitive: "speech",
+      provider: "fake-tts",
+      target: "s1",
+      description: "A fake speech synthesis provider for tests.",
+      abilities: [],
+      facts: {
+        label: "Studio TTS",
+        model: "fake-tts-1",
+        voices: [
+          { id: "alloy", label: "Alloy" },
+          { id: "nova", label: "Nova" },
+        ],
+        formats: ["wav", "mp3", "opus", "aac", "flac"],
+        defaultFormat: "wav",
+        speedRange: [0.25, 4],
+        supportsReferenceAudio: false,
+      },
+      problem: null,
+    });
+
+    removeGraph();
+    expect(disposeSpeech).not.toHaveBeenCalled();
+    removeSpeech();
+    expect(disposeSpeech).toHaveBeenCalledTimes(1);
+  });
+
+  it("produces a valid WAV header in makeSpeechWav", () => {
+    const wav = makeSpeechWav(100);
+    expect(Buffer.from(wav.subarray(0, 4)).toString("ascii")).toBe("RIFF");
+    expect(Buffer.from(wav.subarray(8, 12)).toString("ascii")).toBe("WAVE");
+    expect(wav.byteLength).toBe(44 + 1600 * 2);
   });
 });

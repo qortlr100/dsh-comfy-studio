@@ -7,6 +7,7 @@
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./speech": "./src/speech.ts",
     "./types": "./src/types.ts",
     "./testing/fake-provider": "./src/testing/fake-provider.ts",
     "./package.json": "./package.json"

@@ -10,6 +10,24 @@
  */
 import type { JsonValue } from "@deepseek-ai/dsh-util-values";
 import type { AssetId, AssetStore } from "@cs/project/types";
+import type {
+  SpeechDraft,
+  SpeechFacts,
+  SpeechLookups,
+  SpeechRequest,
+  SpeechRunEvent,
+} from "./speech.ts";
+
+export { SPEECH_FORMATS } from "./speech.ts";
+export type {
+  SpeechDraft,
+  SpeechFacts,
+  SpeechFormat,
+  SpeechLookups,
+  SpeechRequest,
+  SpeechRunEvent,
+  SpeechVoice,
+} from "./speech.ts";
 
 /**
  * A ComfyUI graph in API format: nodes by ID, each with its class and its inputs (a literal, or a link
@@ -29,7 +47,8 @@ export interface GraphNode {
 /**
  * The generation primitives: one row per kind of request, with the facts an entry reports, the draft that `validate`
  * checks, the request, one event of a run, and the entry fields that only this primitive has. The catalog declares
- * only `graph`. A package that defines another primitive declares its row through declaration merging:
+ * `graph` (ComfyUI graphs) and `speech` (TTS synthesis). Another package may declare an additional primitive through
+ * declaration merging:
  * `declare module "@cs/catalog" { interface PrimitiveTypes { <name>: { facts; draft; request; event; entry } } }`.
  */
 export interface PrimitiveTypes {
@@ -39,6 +58,13 @@ export interface PrimitiveTypes {
     request: GraphRequest;
     event: GraphRunEvent;
     entry: GraphLookups;
+  };
+  speech: {
+    facts: SpeechFacts;
+    draft: SpeechDraft;
+    request: SpeechRequest;
+    event: SpeechRunEvent;
+    entry: SpeechLookups;
   };
 }
 

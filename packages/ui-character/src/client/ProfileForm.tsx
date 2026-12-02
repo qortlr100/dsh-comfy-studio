@@ -52,6 +52,7 @@ const LONG_FIELDS = [
   "personality",
   "background",
   "speech_style",
+  "voice_hint",
   "restrictions",
   "notes",
 ] as const;

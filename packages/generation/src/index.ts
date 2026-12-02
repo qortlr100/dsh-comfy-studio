@@ -92,7 +92,7 @@ export default class CsGeneration extends Service {
             provider: item.provider,
             target: item.target,
             label: item.facts?.label ?? null,
-            kind: item.facts?.kind ?? null,
+            kind: item.facts !== null && "kind" in item.facts ? item.facts.kind : null,
             description: item.description,
             problem: item.problem,
           }));

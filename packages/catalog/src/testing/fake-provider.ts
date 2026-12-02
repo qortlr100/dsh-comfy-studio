@@ -8,7 +8,18 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AssetId } from "@cs/project/types";
 import { RequestRejected } from "../rejected.ts";
-import type { CatalogEntry, Graph, GraphRequest, GraphRunEvent, RunOptions } from "../types.ts";
+import type {
+  CatalogEntry,
+  Graph,
+  GraphRequest,
+  GraphRunEvent,
+  RunOptions,
+  SpeechFacts,
+  SpeechFormat,
+  SpeechRequest,
+  SpeechRunEvent,
+  SpeechVoice,
+} from "../types.ts";
 
 /** What the fake does; every field is optional. */
 export interface FakeGraphOptions {
@@ -41,7 +52,6 @@ export interface FakeGraphOptions {
 }
 
 /** The fake entry and what it recorded. */
-// oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- "graph" is the only primitive today; it is not the default by design.
 export interface FakeGraphEntry extends CatalogEntry<"graph"> {
   /** Every request `run()` received, in order. */
   readonly runs: GraphRequest[];
@@ -268,4 +278,180 @@ export function fakeGraphEntry(options: FakeGraphOptions = {}): FakeGraphEntry {
       );
   }
   return entry;
+}
+
+/**
+ * Build a valid 16 kHz mono 16-bit PCM RIFF/WAVE buffer with audible sine samples so ffprobe,
+ * ffmpeg, and media tools inspect and measure its real duration.
+ * @param durationMs - length in milliseconds (default 250).
+ * @param hz - sine frequency in Hz (default 440).
+ * @returns complete WAV bytes.
+ */
+export function makeSpeechWav(durationMs = 250, hz = 440): Uint8Array {
+  const sampleRate = 16_000;
+  const samples = Math.max(1, Math.round((sampleRate * durationMs) / 1000));
+  const dataSize = samples * 2;
+  const buffer = Buffer.alloc(44 + dataSize);
+  buffer.write("RIFF", 0, "ascii");
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  buffer.write("WAVE", 8, "ascii");
+  buffer.write("fmt ", 12, "ascii");
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36, "ascii");
+  buffer.writeUInt32LE(dataSize, 40);
+  for (let i = 0; i < samples; i += 1) {
+    const sample = Math.round(Math.sin((2 * Math.PI * hz * i) / sampleRate) * 8000);
+    buffer.writeInt16LE(sample, 44 + i * 2);
+  }
+  return Uint8Array.from(buffer);
+}
+
+/** Options for {@link fakeSpeechEntry}. Every field is optional. */
+export interface FakeSpeechOptions {
+  provider?: string;
+  target?: string;
+  label?: string;
+  model?: string;
+  voices?: SpeechVoice[];
+  formats?: SpeechFormat[];
+  defaultFormat?: SpeechFormat;
+  speedRange?: readonly [number, number] | null;
+  supportsReferenceAudio?: boolean;
+  problems?: string[];
+  rejected?: string[];
+  rejectedLate?: string[];
+  failure?: string;
+  unreachable?: string;
+  hold?: Promise<void>;
+  onAbort?: "cancelled" | "finished";
+  /** Fixed bytes written per run; defaults to a distinct valid 16 kHz PCM WAV per run. */
+  outputBytes?: Uint8Array;
+}
+
+/** A fake `speech` catalog entry recording its requests and cancellations. */
+export interface FakeSpeechEntry extends CatalogEntry<"speech"> {
+  readonly runs: SpeechRequest[];
+  readonly cancelled: string[];
+}
+
+const MIME_BY_FORMAT: Record<SpeechFormat, string> = {
+  wav: "audio/wav",
+  mp3: "audio/mpeg",
+  opus: "audio/opus",
+  aac: "audio/aac",
+  flac: "audio/flac",
+};
+
+/**
+ * Make a fake `speech` catalog entry for tests without a live TTS server.
+ * @param options - behaviour overrides.
+ * @returns the fake entry.
+ */
+export function fakeSpeechEntry(options: FakeSpeechOptions = {}): FakeSpeechEntry {
+  const runs: SpeechRequest[] = [];
+  const cancelled: string[] = [];
+  let counter = 0;
+  const voices = options.voices ?? [
+    { id: "alloy", label: "Alloy" },
+    { id: "nova", label: "Nova" },
+  ];
+  const formats = options.formats ?? ["wav", "mp3", "opus", "aac", "flac"];
+  const defaultFormat = options.defaultFormat ?? "wav";
+  const speedRange = options.speedRange === undefined ? ([0.25, 4] as const) : options.speedRange;
+  const supportsReferenceAudio = options.supportsReferenceAudio ?? false;
+
+  async function* runSpeech(
+    request: SpeechRequest,
+    runOptions: RunOptions,
+  ): AsyncIterable<SpeechRunEvent> {
+    if (runOptions.signal?.aborted) {
+      throw runOptions.signal.reason instanceof Error
+        ? runOptions.signal.reason
+        : new Error("The run was cancelled.");
+    }
+    runs.push(structuredClone(request));
+    if (options.rejected !== undefined) throw new RequestRejected(options.rejected);
+    counter += 1;
+    const id = `fake-speech-${String(counter)}`;
+    let finished = false;
+    try {
+      yield { kind: "queued", run: id };
+      if (options.rejectedLate !== undefined) throw new RequestRejected(options.rejectedLate);
+      if (options.hold !== undefined) {
+        const aborted = whenAborted(runOptions.signal);
+        try {
+          await Promise.race([options.hold, aborted.promise]);
+        } finally {
+          aborted.stop();
+        }
+      }
+      if (runOptions.signal?.aborted) {
+        if (options.onAbort !== "finished") {
+          cancelled.push(id);
+          finished = true;
+          throw runOptions.signal.reason instanceof Error
+            ? runOptions.signal.reason
+            : new Error("The run was cancelled.");
+        }
+      }
+      yield { kind: "progress", value: 1, max: 1 };
+      if (options.failure !== undefined) {
+        finished = true;
+        throw new Error(options.failure);
+      }
+      const format = request.format ?? defaultFormat;
+      const mime = MIME_BY_FORMAT[format];
+      const name = `speech-${String(counter)}.${format}`;
+      const path = join(runOptions.dir, name);
+      const bytes = options.outputBytes ?? makeSpeechWav(250, 440 + ((counter - 1) % 8) * 30);
+      writeFileSync(path, bytes);
+      yield { kind: "output", name, mime, path };
+      finished = true;
+      yield { kind: "done" };
+    } finally {
+      if (!finished && !cancelled.includes(id)) cancelled.push(id);
+    }
+  }
+
+  const facts = (): Promise<SpeechFacts> => {
+    if (options.unreachable !== undefined) return Promise.reject(new Error(options.unreachable));
+    return Promise.resolve({
+      label: options.label ?? "Fake TTS",
+      model: options.model ?? "fake-tts-1",
+      voices: voices.map((voice) => ({ ...voice })),
+      formats: [...formats],
+      defaultFormat,
+      speedRange,
+      supportsReferenceAudio,
+    });
+  };
+
+  return {
+    primitive: "speech",
+    provider: options.provider ?? "fake-tts",
+    target: options.target ?? "default",
+    description: "A fake speech synthesis provider for tests.",
+    runs,
+    cancelled,
+    facts,
+    validate(draft) {
+      const problems = [...(options.problems ?? [])];
+      if (draft.text.trim() === "") problems.push("Text is empty.");
+      if (draft.voice.trim() === "") problems.push("Voice is empty.");
+      else if (voices.length > 0 && !voices.some((v) => v.id === draft.voice.trim())) {
+        problems.push(`Unknown voice ${JSON.stringify(draft.voice)}.`);
+      }
+      if (draft.hasReferenceAudio === true && !supportsReferenceAudio) {
+        problems.push("This speech target does not accept reference_audio.");
+      }
+      return Promise.resolve(problems);
+    },
+    run: runSpeech,
+  };
 }

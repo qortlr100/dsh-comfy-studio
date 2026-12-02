@@ -158,7 +158,7 @@ export function targetChoices(catalog: readonly WireCatalogEntry[] | null): Targ
       value: targetValue(key),
       key,
       label,
-      kind: entry.facts?.kind ?? "",
+      kind: entry.facts !== null && "kind" in entry.facts ? entry.facts.kind : "",
       problem: entry.problem,
     });
   }

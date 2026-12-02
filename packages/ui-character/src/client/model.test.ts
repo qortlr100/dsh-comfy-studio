@@ -45,6 +45,7 @@ function character(id: string, name: string, extra: Partial<CharacterItem> = {})
     personality: "",
     background: "",
     speech_style: "",
+    voice_hint: "",
     restrictions: "",
     notes: "",
     prompt_tags: [],

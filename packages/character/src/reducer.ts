@@ -75,6 +75,8 @@ const itemSchema = zod.object({
   personality: zod.string(),
   background: zod.string(),
   speech_style: zod.string(),
+  // Optional default preserves replay compatibility with records created before stage 6-1.
+  voice_hint: zod.string().default(""),
   restrictions: zod.string(),
   prompt_tags: zod.array(zod.string()),
   negative_tags: zod.array(zod.string()),
@@ -97,6 +99,7 @@ const updateSchema = zod.object({
     personality: zod.string().optional(),
     background: zod.string().optional(),
     speech_style: zod.string().optional(),
+    voice_hint: zod.string().optional(),
     restrictions: zod.string().optional(),
     notes: zod.string().optional(),
     prompt_tags: zod.array(zod.string()).optional(),
@@ -240,6 +243,7 @@ function itemOf(parsed: zod.infer<typeof itemSchema>, record: ProjectRecord): Ch
     personality: parsed.personality,
     background: parsed.background,
     speech_style: parsed.speech_style,
+    voice_hint: parsed.voice_hint,
     restrictions: parsed.restrictions,
     prompt_tags: [...parsed.prompt_tags],
     negative_tags: [...parsed.negative_tags],
@@ -365,6 +369,7 @@ function reduceUpdate(slice: CharSlice, record: ProjectRecord): CharSlice {
   if (changed.personality !== undefined) next.personality = changed.personality;
   if (changed.background !== undefined) next.background = changed.background;
   if (changed.speech_style !== undefined) next.speech_style = changed.speech_style;
+  if (changed.voice_hint !== undefined) next.voice_hint = changed.voice_hint;
   if (changed.restrictions !== undefined) next.restrictions = changed.restrictions;
   if (changed.notes !== undefined) next.notes = changed.notes;
   if (changed.prompt_tags !== undefined) next.prompt_tags = [...changed.prompt_tags];

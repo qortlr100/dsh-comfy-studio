@@ -41,7 +41,6 @@ export interface EntryDeps {
 }
 
 /** A `graph` entry of one server, with what its plugin needs to keep it current. */
-// oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- "graph" is the only primitive today; it is not the default by design.
 export interface ComfyEntry extends CatalogEntry<"graph"> {
   /** Forget the facts and the node catalog the entry holds, after the server's record or secrets changed. */
   invalidate(): void;

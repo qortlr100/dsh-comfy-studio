@@ -21,6 +21,7 @@ const TEXT_LIMITS: Record<CharTextField, number> = {
   personality: CHAR_LIMITS.proseChars,
   background: CHAR_LIMITS.proseChars,
   speech_style: CHAR_LIMITS.proseChars,
+  voice_hint: CHAR_LIMITS.proseChars,
   restrictions: CHAR_LIMITS.proseChars,
   notes: CHAR_LIMITS.notesChars,
 };

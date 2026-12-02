@@ -11,7 +11,7 @@
 //
 // The fakes follow the wire format our clients speak; the real services are not reached (미확인).
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
@@ -168,7 +168,8 @@ function filesHolding(dir: string, needle: string): string[] {
   const walk = (current: string): void => {
     for (const entry of readdirSync(current)) {
       const path = join(current, entry);
-      const stat = statSync(path);
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink()) continue;
       if (stat.isDirectory()) walk(path);
       else if (stat.size < 20_000_000 && readFileSync(path).includes(needle)) found.push(path);
     }

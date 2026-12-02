@@ -127,6 +127,31 @@
     - id: cs-comfy-provider
       name: "@cs/comfy-provider"
 
+    # Dialogue speech synthesis feature component: `speech.settings` is always registered so
+    # project histories stay readable, while `cs_speech_voices` and `cs_speech_synthesize` are
+    # offered only while the catalog serves at least one `speech` entry. Agent syntheses are
+    # proposals by default (`agent_run: false`).
+    - id: cs-speech
+      name: "@cs/speech"
+
+    # External OpenAI-compatible TTS provider (`/v1/audio/speech`): registers `{ primitive:
+    # "speech", provider: "tts", target: "default" }` on `csCatalog` only when CS_TTS_BASE_URL
+    # and CS_TTS_MODEL are set. CS_TTS_KEY_REF names the credential reference in dsh's
+    # credential store (omitted for keyless local servers); CS_TTS_VOICES optionally lists
+    # comma-separated `id` or `id:label` voices.
+    - id: cs-tts-provider
+      name: "@cs/tts-provider"
+      config:
+        tts: !!js >-
+          process.env.CS_TTS_BASE_URL && process.env.CS_TTS_MODEL
+            ? {
+                baseURL: process.env.CS_TTS_BASE_URL,
+                model: process.env.CS_TTS_MODEL,
+                apiKeyEnv: process.env.CS_TTS_KEY_REF || undefined,
+                voices: process.env.CS_TTS_VOICES || undefined,
+              }
+            : undefined
+
     # The presets: the user's saved instructions, kept in the dsh home (not in a project). They
     # reach an agent as dsh skills and, for the ones marked so, as a system-prompt section. An
     # agent's change is a proposal the user accepts, except small edits of a preset the user

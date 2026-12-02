@@ -89,6 +89,7 @@ const profileShape = {
   personality: text.optional(),
   background: text.optional(),
   speech_style: text.optional(),
+  voice_hint: text.optional(),
   restrictions: text.optional(),
   notes: text.optional(),
   prompt_tags: tags.optional(),
@@ -491,6 +492,11 @@ const PROFILE_PARAMS = {
   personality: { type: "string", description: "Temperament, manner, motives." },
   background: { type: "string", description: "History and setting." },
   speech_style: { type: "string", description: "How the character talks." },
+  voice_hint: {
+    type: "string",
+    description:
+      "Preferred TTS voice ID, vocal tone, speaking pace, or reference audio asset notes for consistent speech synthesis.",
+  },
   restrictions: {
     type: "string",
     description: "What must never be violated when writing or generating this character.",
@@ -640,7 +646,7 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
     name: CHAR_OPERATIONS.create,
     label: OPERATION_LABELS.create,
     description:
-      "Make a character: a name, a profile (summary, appearance, personality, background, speech style, " +
+      "Make a character: a name, a profile (summary, appearance, personality, background, speech style, voice hint, " +
       "restrictions, prompt and negative tags, notes) and optionally a portrait image. Your call writes a proposal: " +
       "the user decides, nothing changes until then; do not call it again for the same character. Names are unique " +
       "in the project, whatever the case. The profile's prose is for you to read; only the tags go into prompts as " +
@@ -689,6 +695,7 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
         personality: prose("personality"),
         background: prose("background"),
         speech_style: prose("speech_style"),
+        voice_hint: prose("voice_hint"),
         restrictions: prose("restrictions"),
         prompt_tags: list("prompt_tags"),
         negative_tags: list("negative_tags"),
@@ -1132,6 +1139,7 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
         personality: source.personality,
         background: source.background,
         speech_style: source.speech_style,
+        voice_hint: source.voice_hint,
         restrictions: source.restrictions,
         prompt_tags: [...source.prompt_tags],
         negative_tags: [...source.negative_tags],

@@ -84,6 +84,8 @@ const payloadSchema = zod.object({
   personality: zod.string(),
   background: zod.string(),
   speech_style: zod.string(),
+  // Optional default keeps library items published before stage 6-1 compatible.
+  voice_hint: zod.string().default(""),
   restrictions: zod.string(),
   prompt_tags: zod.array(zod.string()),
   negative_tags: zod.array(zod.string()),
@@ -112,6 +114,7 @@ const syncBaseSchema = zod.object({
   personality: zod.string().optional(),
   background: zod.string().optional(),
   speech_style: zod.string().optional(),
+  voice_hint: zod.string().optional(),
   restrictions: zod.string().optional(),
   prompt_tags: zod.array(zod.string()).optional(),
   negative_tags: zod.array(zod.string()).optional(),
@@ -189,6 +192,7 @@ function planCharacterSync(
     personality: item.personality,
     background: item.background,
     speech_style: item.speech_style,
+    voice_hint: item.voice_hint,
     restrictions: item.restrictions,
     notes: item.notes,
   };
@@ -198,6 +202,7 @@ function planCharacterSync(
     personality: prepared.personality,
     background: prepared.background,
     speech_style: prepared.speech_style,
+    voice_hint: prepared.voice_hint,
     restrictions: prepared.restrictions,
     notes: prepared.notes,
   };
@@ -372,6 +377,7 @@ export function characterLibraryProvider(deps: CharacterLibraryProviderDeps): Li
           personality: item.personality,
           background: item.background,
           speech_style: item.speech_style,
+          voice_hint: item.voice_hint,
           restrictions: item.restrictions,
           prompt_tags: [...item.prompt_tags],
           negative_tags: [...item.negative_tags],
@@ -396,6 +402,7 @@ interface PreparedEntity {
   personality: string;
   background: string;
   speech_style: string;
+  voice_hint: string;
   restrictions: string;
   prompt_tags: string[];
   negative_tags: string[];
@@ -478,6 +485,7 @@ function readSharedCharacter(
     personality: cleanTextField("personality", payload.personality),
     background: cleanTextField("background", payload.background),
     speech_style: cleanTextField("speech_style", payload.speech_style),
+    voice_hint: cleanTextField("voice_hint", payload.voice_hint),
     restrictions: cleanTextField("restrictions", payload.restrictions),
     prompt_tags: cleanTags("prompt_tags", payload.prompt_tags),
     negative_tags: cleanTags("negative_tags", payload.negative_tags),
@@ -620,6 +628,7 @@ export function sharedCharacterOperations(deps: SharedCharacterDeps): OperationS
         personality: prepared.personality,
         background: prepared.background,
         speech_style: prepared.speech_style,
+        voice_hint: prepared.voice_hint,
         restrictions: prepared.restrictions,
         prompt_tags: prepared.prompt_tags,
         negative_tags: prepared.negative_tags,
@@ -684,6 +693,7 @@ export function sharedCharacterOperations(deps: SharedCharacterDeps): OperationS
           personality: item.personality,
           background: item.background,
           speech_style: item.speech_style,
+          voice_hint: item.voice_hint,
           restrictions: item.restrictions,
           prompt_tags: [...item.prompt_tags],
           negative_tags: [...item.negative_tags],
@@ -769,6 +779,7 @@ export function sharedCharacterOperations(deps: SharedCharacterDeps): OperationS
         personality: plan.text.personality,
         background: plan.text.background,
         speech_style: plan.text.speech_style,
+        voice_hint: plan.text.voice_hint,
         restrictions: plan.text.restrictions,
         prompt_tags: plan.tags.prompt_tags,
         negative_tags: plan.tags.negative_tags,

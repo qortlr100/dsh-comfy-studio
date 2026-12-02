@@ -38,6 +38,7 @@ const PROSE: ReadonlyArray<readonly [keyof CharacterItem, string]> = [
   ["personality", "Personality"],
   ["background", "Background"],
   ["speech_style", "Speech style"],
+  ["voice_hint", "Voice hint"],
   ["restrictions", "Restrictions"],
   ["notes", "Notes"],
 ];
