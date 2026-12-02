@@ -1,20 +1,52 @@
 import { describe, expect, it, vi } from "vitest";
-import { createShellStore } from "./store.ts";
+import { CHAT_TAB_KIND } from "./ids.ts";
+import { NO_PROJECT_SUMMARIES, createShellStore } from "./store.ts";
+import { NO_VIEW_FIELDS } from "./url-hash.ts";
 
 describe("createShellStore", () => {
   it("starts with defaults merged with the initial patch", () => {
     expect(createShellStore().getSnapshot()).toEqual({
       projects: null,
+      projectSummaries: NO_PROJECT_SUMMARIES,
       projectId: null,
       sessionId: undefined,
+      view: null,
+      viewFields: NO_VIEW_FIELDS,
+      viewRequest: null,
       chatRequest: 0,
       chatCollapseRequest: null,
+      rightTabKind: CHAT_TAB_KIND,
       navigations: 0,
       restoredSession: undefined,
       failure: null,
       removing: null,
+      hashHistoryMode: "replace",
     });
     expect(createShellStore({ projectId: "p" }).getSnapshot().projectId).toBe("p");
+  });
+
+  it("resets view, viewFields, and viewRequest on projectId or view change unless provided", () => {
+    const store = createShellStore({
+      projectId: "a",
+      view: "cs-history",
+      viewFields: { filter: "agent" },
+      viewRequest: { seq: 1, viewId: "cs-history", target: { id: "r1" } },
+    });
+    store.set({ view: "cs-gallery" });
+    expect(store.getSnapshot().viewFields).toBe(NO_VIEW_FIELDS);
+    expect(store.getSnapshot().viewRequest).toBeNull();
+
+    store.set({
+      projectId: "b",
+      view: "cs-timeline",
+      viewFields: { timeline: "t2" },
+    });
+    expect(store.getSnapshot().view).toBe("cs-timeline");
+    expect(store.getSnapshot().viewFields).toEqual({ timeline: "t2" });
+
+    store.set({ projectId: "c" });
+    expect(store.getSnapshot().view).toBeNull();
+    expect(store.getSnapshot().viewFields).toBe(NO_VIEW_FIELDS);
   });
 
   it("keeps the snapshot and stays silent when nothing changed", () => {

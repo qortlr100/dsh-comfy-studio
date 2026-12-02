@@ -479,6 +479,38 @@ export class ApiHandlers {
   }
 
   /**
+   * Open an existing ComfyStudio project folder (holding `.comfy-studio/records.jsonl`) without writing a new record.
+   * @param raw - `{folder, title?}`.
+   * @returns the adopted (or already open) project.
+   * @throws ApiRequestError (400 `invalid_params`) when the folder is missing or is not a readable project folder.
+   */
+  openProject(raw: unknown): Promise<WireProject> {
+    const opened = this.creating.then(() => this.openOne(raw));
+    this.creating = opened.catch(() => undefined);
+    return opened;
+  }
+
+  /** One open; see {@link openProject}. */
+  private async openOne(raw: unknown): Promise<WireProject> {
+    const body = objectOf(raw);
+    const folder = stringOf(body["folder"], "folder").trim();
+    if (folder.length === 0) throw invalid("'folder' must be a non-empty string.");
+    const title = body["title"] === undefined ? undefined : nameOf(body["title"], "title");
+    try {
+      const info = await refused(() => this.project.adoptProject(folder, title));
+      return {
+        id: info.id,
+        title: info.title,
+        created_at: info.created_at,
+        path: info.path,
+      };
+    } catch (error) {
+      if (isMissingPath(error)) throw invalid("'folder' must be an existing folder.");
+      throw error;
+    }
+  }
+
+  /**
    * Make an empty folder in the projects folder for a chat that has no project yet.
    * @param raw - `{name}`, the folder name, such as the view's "Untitled project".
    * @returns `{path}`, the folder.

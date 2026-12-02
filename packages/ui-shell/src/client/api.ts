@@ -1,6 +1,6 @@
 // The view API calls the shell makes (docs/ARCHITECTURE.md "화면용 API").
 
-import type { WireProject } from "@cs/api/wire";
+import type { WireProject, WireProjectSummary } from "@cs/api/wire";
 import type { ShellClient } from "./contract.ts";
 import { strings } from "./strings.ts";
 
@@ -36,6 +36,23 @@ function isProject(value: unknown): value is WireProject {
 
 function isProjectList(value: unknown): value is WireProject[] {
   return Array.isArray(value) && value.every(isProject);
+}
+
+function isProjectSummary(value: unknown): value is WireProjectSummary {
+  if (!isRecord(value) || typeof value["project"] !== "string") return false;
+  const cover = value["cover"];
+  if (
+    cover !== null &&
+    (!isRecord(cover) || typeof cover["asset"] !== "string" || typeof cover["mime"] !== "string")
+  ) {
+    return false;
+  }
+  const edited = value["edited_at"];
+  return edited === null || typeof edited === "string";
+}
+
+function isProjectSummaryList(value: unknown): value is WireProjectSummary[] {
+  return Array.isArray(value) && value.every(isProjectSummary);
 }
 
 /**
@@ -96,9 +113,22 @@ export function createShellClient(fetchImpl: typeof fetch = fetch): ShellClient 
       if (!isProjectList(answer)) throw malformed("/api/cs/projects");
       return answer;
     },
+    async listProjectSummaries() {
+      const answer = await call("/api/cs/projects/summary");
+      if (!isProjectSummaryList(answer)) throw malformed("/api/cs/projects/summary");
+      return answer;
+    },
     async createProject(title) {
       const answer = await call("/api/cs/projects", { title, surface: "view" });
       if (!isProject(answer)) throw malformed("/api/cs/projects");
+      return answer;
+    },
+    async openProjectFolder(folder, title) {
+      const answer = await call("/api/cs/projects/open", {
+        folder,
+        ...(title === undefined ? {} : { title }),
+      });
+      if (!isProject(answer)) throw malformed("/api/cs/projects/open");
       return answer;
     },
     async renameProject(projectId, title) {

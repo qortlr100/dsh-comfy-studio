@@ -863,4 +863,61 @@ describe("one process", () => {
       expect(m.store.getRecord(project, id).status).toBe("failed");
     });
   });
+
+  it("recoverProject resumes checkpointed runs and cancels uncheckpointed ones on a single project", async () => {
+    const m = startModules();
+    const project = await createTestProject(m);
+    const held = gate();
+    const seen: Array<JsonValue | null> = [];
+    m.runner.registerOperation(
+      follow({
+        execute: async (context) => {
+          context.saveCheckpoint({ run: "adopt-1" });
+          await held.promise;
+          throw new Error("host stopped before finish");
+        },
+      }),
+    );
+    const runningId = defined((await m.runner.run(request(project))).record).id;
+    const file = fileOf(m, project, runningId);
+    await vi.waitFor(() => {
+      expect(readCheckpoint(file)).toEqual({ run: "adopt-1" });
+    });
+    m.runner.dispose();
+    held.resolve();
+    await settle();
+    expect(m.store.getRecord(project, runningId).status).toBe("running");
+
+    // Simulate a fresh service that did not run `recover()` at boot and now calls `recoverProject(project)`.
+    const next = startModules(undefined, { after: m });
+    const uncheckpointed = next.store.append(project, {
+      parents: [runningId],
+      kind: "operation",
+      component: "image",
+      operation: "image.follow",
+      operation_version: "1",
+      ...userOrigin(),
+      params: { prompt: "orphan" },
+      inputs: [],
+      outputs: [],
+      based_on: null,
+      supersedes: [],
+      deterministic: false,
+      status: "pending",
+    }).id;
+    next.runner.registerOperation(
+      follow({
+        execute: (context) => {
+          seen.push(context.checkpoint);
+          return Promise.resolve({ outputs: [] });
+        },
+      }),
+    );
+    await next.runner.recoverProject(project);
+    await vi.waitFor(() => {
+      expect(next.store.getRecord(project, runningId).status).toBe("done");
+    });
+    expect(seen).toEqual([{ run: "adopt-1" }]);
+    expect(next.store.getRecord(project, uncheckpointed).status).toBe("cancelled");
+  });
 });

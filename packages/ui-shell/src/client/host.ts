@@ -8,7 +8,12 @@ import type {} from "@deepseek-ai/dsh-api-workspace-controller/client";
 import type {} from "@deepseek-ai/dsh-client-ui-layout/client";
 import type {} from "@deepseek-ai/dsh-client-ui-sidebar-right/client";
 import type {} from "@deepseek-ai/dsh-client-ui-workspace/client";
-import { AGENT_PRESET, CHAT_TAB_KIND } from "./ids.ts";
+import {
+  AGENT_PRESET,
+  CHAT_TAB_KIND,
+  RIGHT_ASSETS_TAB_KIND,
+  RIGHT_HISTORY_TAB_KIND,
+} from "./ids.ts";
 import type { SessionInfo, WorkspaceRow } from "./navigation.ts";
 import type { ContentPage } from "./search.ts";
 import { strings } from "./strings.ts";
@@ -45,6 +50,8 @@ export type PresetOutcome = "selected" | "declined";
  */
 export type ArchiveResult = "archived" | "active";
 
+/** Right-sidebar tab kinds seeded together when a session first mounts our tabs. */
+const SEED_RIGHT_TABS = [CHAT_TAB_KIND, RIGHT_ASSETS_TAB_KIND, RIGHT_HISTORY_TAB_KIND] as const;
 /** The `source` the shell's session references carry (declared in contract.ts). */
 export const SESSION_SOURCE = "csNavigator";
 
@@ -91,8 +98,16 @@ export interface ShellHost {
   leavePage(): void;
   /** Open the chat tab in the mounted seat, expanding the panel. Throws while no seat is bound. */
   openChatTab(): void;
+  /** Open one of the registered right-panel tabs (`cs-chat`, `cs-right-assets`, `cs-right-history`). */
+  openRightTab?(kind: string): void;
   /** Collapse the right panel when it is expanded. Never throws. */
   collapseRightPanel(): void;
+  /** Current browser URL hash (including leading `#`, or `""`). */
+  readHash?(): string;
+  /** Update the browser URL hash via `pushState` or `replaceState` without emitting `popstate`. */
+  writeHash?(hash: string, mode: "push" | "replace"): void;
+  /** Subscribe to browser `popstate` and `hashchange` navigations. */
+  onHashPop?(listener: () => void): () => void;
   /**
    * Whether the viewport is narrower than dsh's mobile breakpoint (768 px), where the left sidebar
    * is an overlay drawer and the right panel expands fullscreen.
@@ -223,7 +238,48 @@ export function hostOf(ctx: Context): ShellHost {
       ctx.layout.selectPanel(null);
     },
     openChatTab() {
-      ctx.sidebarRight.openTab(CHAT_TAB_KIND);
+      this.openRightTab?.(CHAT_TAB_KIND);
+    },
+    openRightTab(kind) {
+      const mounted = ctx.sidebarRight.mounted.getSnapshot();
+      if (mounted !== undefined) {
+        const seedKinds = SEED_RIGHT_TABS.filter(
+          (candidate) => ctx.sidebarRightTabs.get(candidate) !== undefined,
+        );
+        const currentTabs = ctx.sidebarRight.tabsIn(mounted);
+        const openKinds = currentTabs.map((tab) => tab.kind);
+        if (seedKinds.length > 0 && !seedKinds.some((candidate) => openKinds.includes(candidate))) {
+          const guide = currentTabs.find((tab) => tab.kind === "guide");
+          let replacedGuide = false;
+          for (const seed of seedKinds) {
+            if (!replacedGuide && guide !== undefined) {
+              replacedGuide = true;
+              ctx.sidebarRight.openTab(seed, { replaceTab: guide.id });
+            } else {
+              ctx.sidebarRight.openTab(seed);
+            }
+          }
+          if (seedKinds.at(-1) !== kind) ctx.sidebarRight.openTab(kind);
+          return;
+        }
+      }
+      ctx.sidebarRight.openTab(kind);
+    },
+    readHash: () => (typeof window === "undefined" ? "" : window.location.hash),
+    writeHash: (hash, mode) => {
+      if (typeof window === "undefined" || window.location.hash === hash) return;
+      const url = `${window.location.pathname}${window.location.search}${hash}`;
+      if (mode === "push") window.history.pushState(null, "", url);
+      else window.history.replaceState(null, "", url);
+    },
+    onHashPop: (listener) => {
+      if (typeof window === "undefined") return () => {};
+      window.addEventListener("popstate", listener);
+      window.addEventListener("hashchange", listener);
+      return () => {
+        window.removeEventListener("popstate", listener);
+        window.removeEventListener("hashchange", listener);
+      };
     },
     claimFirstVisit: () => claimFirstVisit(pageStorage()),
     async renameSession(sessionId, title) {

@@ -1,12 +1,13 @@
 // The page of an open project: a top bar (title, the views' tab strip, undo/redo and the chat
 // button) and the area the registered views are drawn in.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
 import { resolveSlotLabel } from "@deepseek-ai/dsh-client-ui-slots";
 import type { InjectFace, PropsRenderSlots } from "@deepseek-ai/dsh-client-ui-slots";
 import { IconButton } from "@cs/ui-kit";
+import type { CenterViewRequest } from "./center-view.ts";
 import type { ShellInjected } from "./contract.ts";
 import styles from "./Center.module.css";
 import { RedoIcon, UndoIcon } from "./HistoryIcons.tsx";
@@ -43,14 +44,29 @@ export function ProjectFrame({
   renderSlot,
 }: ProjectFrameProps) {
   const projects = useShell((state) => state.projects);
+  const chosen = useShell((state) => state.view);
+  const viewFields = useShell((state) => state.viewFields);
+  const viewRequest = useShell((state) => state.viewRequest);
   const tabs = useViews((views) => views);
   const items = useWorkspaces((state) => state.items);
   const undoable = useProject((feed) => canUndo(feed, projectId));
   const redoable = useProject((feed) => canRedo(feed, projectId));
-  const [chosen, setChosen] = useState<string | null>(null);
 
   const title = projects?.find((project) => project.id === projectId)?.title ?? "";
   const selectedId = tabs.find((tab) => tab.id === chosen)?.id ?? tabs[0]?.id;
+  const activeRequest: CenterViewRequest | null = useMemo(
+    () =>
+      viewRequest !== null && selectedId !== undefined && viewRequest.viewId === selectedId
+        ? {
+            seq: viewRequest.seq,
+            target: viewRequest.target,
+            take: () => {
+              actions.takeViewRequest(viewRequest.seq);
+            },
+          }
+        : null,
+    [viewRequest, selectedId, actions],
+  );
   const viewSessionId = useMemo(
     () => sessionOfProject(projects, items, sessionId, projectId),
     [projects, items, sessionId, projectId],
@@ -81,7 +97,7 @@ export function ProjectFrame({
     event.preventDefault();
     const id = tabs[next]?.id;
     if (id === undefined) return;
-    setChosen(id);
+    actions.selectView(id);
     const target = Array.from(
       event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'),
     ).find((element) => element.dataset["csViewTab"] === id);
@@ -118,7 +134,7 @@ export function ProjectFrame({
                 className={styles.tab}
                 data-cs-view-tab={tab.id}
                 onClick={() => {
-                  setChosen(tab.id);
+                  actions.selectView(tab.id);
                 }}
               >
                 {resolveSlotLabel(tab.label) ?? tab.id}
@@ -159,7 +175,13 @@ export function ProjectFrame({
         ) : (
           renderSlot(
             CENTER_VIEW_SLOT,
-            { projectId, sessionId: viewSessionId },
+            {
+              projectId,
+              sessionId: viewSessionId,
+              request: activeRequest,
+              viewFields,
+              setViewFields: actions.setViewFields,
+            },
             { only: selectedId },
           )
         )}

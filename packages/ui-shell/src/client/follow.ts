@@ -8,14 +8,16 @@ import type { ProjectReader } from "./actions.ts";
 import type { ShellStore } from "./contract.ts";
 import { hostOf } from "./host.ts";
 import type { ShellHost } from "./host.ts";
-import { AGENT_PRESET } from "./ids.ts";
+import { AGENT_PRESET, CHAT_TAB_KIND } from "./ids.ts";
 import {
   followMainSession,
   listedOrHome,
   presetToRestore,
   projectOfSession,
+  sessionOfProject,
   startupRestore,
 } from "./navigation.ts";
+import { NO_VIEW_FIELDS, formatUrlHash, parseUrlHash, type ParsedUrlHash } from "./url-hash.ts";
 
 /** Milliseconds before a failed project list read is tried again. */
 export const PROJECT_READ_RETRY_MS = 2000;
@@ -72,6 +74,7 @@ function followOpenProject(host: ShellHost, store: ShellStore): () => void {
   let previous: string | null | undefined;
   let syncing = false;
   let armed = host.claimFirstVisit();
+  if (parseUrlHash(host.readHash?.() ?? "") !== null) armed = false;
   let navigations = store.getSnapshot().navigations;
   const sync = (): void => {
     // Our own `set` below notifies this listener again.
@@ -195,10 +198,14 @@ function followChatTab(host: ShellHost, store: ShellStore): () => void {
 
   /** @returns the failure, or undefined when the tab opened. */
   const open = (session: string): unknown => {
+    const { chatRequest, rightTabKind } = store.getSnapshot();
+    const kind = chatRequest !== served ? rightTabKind : CHAT_TAB_KIND;
     try {
-      host.openChatTab();
+      if (host.openRightTab !== undefined) host.openRightTab(kind);
+      else host.openChatTab();
       opened.add(session);
-      served = store.getSnapshot().chatRequest;
+      served = chatRequest;
+      if (rightTabKind !== CHAT_TAB_KIND) store.set({ rightTabKind: CHAT_TAB_KIND });
       return undefined;
     } catch (error) {
       return error ?? new Error("openTab failed");
@@ -395,18 +402,180 @@ function followAgentPreset(host: ShellHost, store: ShellStore): () => void {
 }
 
 /**
+ * Keep `window.location.hash` synchronized with the shell's open project, view, session and
+ * custom view fields, restore a `#project=...` URL once lists are ready, and apply Back/Forward
+ * navigations (`popstate` / `hashchange`) without pushing duplicate history entries.
+ */
+function followUrlHash(
+  host: ShellHost,
+  store: ShellStore,
+  onHashTarget?: (target: ParsedUrlHash | null) => void,
+): () => void {
+  if (host.readHash === undefined && host.writeHash === undefined && host.onHashPop === undefined) {
+    return () => {};
+  }
+  const applyTarget =
+    onHashTarget ??
+    ((target: ParsedUrlHash | null) => {
+      if (target === null) {
+        store.set({ projectId: null, hashHistoryMode: "replace" });
+      } else {
+        store.set({
+          projectId: target.projectId,
+          view: target.view,
+          viewFields: target.viewFields,
+          viewRequest: null,
+          hashHistoryMode: "replace",
+        });
+      }
+    });
+  let pendingInitial: ParsedUrlHash | undefined =
+    parseUrlHash(host.readHash?.() ?? "") ?? undefined;
+  let lastSynced:
+    | {
+        projectId: string | null;
+        view: string | null;
+        sessionId: string | null;
+      }
+    | undefined;
+  let suppressPush = false;
+  let popTarget: { projectId: string | null; sessionId: string | null } | null = null;
+  let syncing = false;
+
+  const sync = (): void => {
+    if (syncing) return;
+    const workspaces = host.workspaces.getSnapshot();
+    const snapshot = store.getSnapshot();
+    const { projects } = snapshot;
+    if (workspaces.phase !== "ready" || projects === null) return;
+    syncing = true;
+    try {
+      if (pendingInitial !== undefined) {
+        const initial = pendingInitial;
+        pendingInitial = undefined;
+        if (listedOrHome(projects, initial.projectId) !== null) {
+          suppressPush = true;
+          popTarget = { projectId: initial.projectId, sessionId: initial.sessionId };
+          lastSynced = {
+            projectId: initial.projectId,
+            view: initial.view,
+            sessionId: initial.sessionId,
+          };
+          applyTarget(initial);
+          return;
+        }
+        lastSynced = { projectId: null, view: null, sessionId: null };
+        applyTarget(null);
+        host.writeHash?.("", "replace");
+        return;
+      }
+      const effectiveProject = listedOrHome(projects, snapshot.projectId);
+      const effectiveSession =
+        effectiveProject === null
+          ? null
+          : sessionOfProject(projects, workspaces.items, snapshot.sessionId, effectiveProject);
+      const effectiveView = effectiveProject === null ? null : snapshot.view;
+      const effectiveFields = effectiveProject === null ? NO_VIEW_FIELDS : snapshot.viewFields;
+      const nextHash = formatUrlHash({
+        projectId: effectiveProject,
+        view: effectiveView,
+        sessionId: effectiveSession,
+        viewFields: effectiveFields,
+      });
+      const currentHash = host.readHash?.() ?? "";
+      if (currentHash !== nextHash) {
+        let mode: "push" | "replace";
+        if (suppressPush || lastSynced === undefined) {
+          mode = "replace";
+        } else if (effectiveProject !== lastSynced.projectId) {
+          mode = snapshot.hashHistoryMode === "replace" ? "replace" : "push";
+        } else if (
+          effectiveProject !== null &&
+          (effectiveView !== lastSynced.view || snapshot.hashHistoryMode === "push")
+        ) {
+          mode = snapshot.hashHistoryMode === "replace" ? "replace" : "push";
+        } else {
+          mode = "replace";
+        }
+        host.writeHash?.(nextHash, mode);
+      }
+      if (
+        suppressPush &&
+        popTarget !== null &&
+        effectiveProject === popTarget.projectId &&
+        (effectiveProject === null || popTarget.sessionId === null || effectiveSession !== null)
+      ) {
+        suppressPush = false;
+        popTarget = null;
+      }
+      lastSynced = {
+        projectId: effectiveProject,
+        view: effectiveView,
+        sessionId: effectiveSession,
+      };
+      if (snapshot.hashHistoryMode === "push") store.set({ hashHistoryMode: "replace" });
+    } finally {
+      syncing = false;
+    }
+  };
+
+  const onPop = (): void => {
+    const raw = host.readHash?.() ?? "";
+    const parsed = parseUrlHash(raw);
+    const workspaces = host.workspaces.getSnapshot();
+    const { projects } = store.getSnapshot();
+    if (workspaces.phase !== "ready" || projects === null) {
+      pendingInitial = parsed ?? undefined;
+      return;
+    }
+    suppressPush = true;
+    popTarget =
+      parsed === null
+        ? { projectId: null, sessionId: null }
+        : { projectId: parsed.projectId, sessionId: parsed.sessionId };
+    if (parsed !== null && listedOrHome(projects, parsed.projectId) === null) {
+      popTarget = { projectId: null, sessionId: null };
+      lastSynced = { projectId: null, view: null, sessionId: null };
+      applyTarget(null);
+      host.writeHash?.("", "replace");
+      return;
+    }
+    lastSynced = {
+      projectId: parsed?.projectId ?? null,
+      view: parsed?.view ?? null,
+      sessionId: parsed?.sessionId ?? null,
+    };
+    applyTarget(parsed);
+    sync();
+  };
+
+  const stops = [
+    store.subscribe(sync),
+    host.workspaces.subscribe(sync),
+    host.onHashPop?.(onPop) ?? (() => {}),
+  ];
+  sync();
+  return () => {
+    for (const stop of stops) stop();
+  };
+}
+
+/**
  * Start the shell's subscriptions over a dsh face. `followShell` is this with the real services.
  * @param host - the dsh face.
  * @param store - the shell store.
  * @param readProjects - the shared project-list read of the store.
+ * @param onHashTarget - optional navigation handler for URL hash restore and Back/Forward.
  * @returns a function that ends every subscription and pending timer.
  */
 export function followShellWith(
   host: ShellHost,
   store: ShellStore,
   readProjects: ProjectReader,
+  onHashTarget?: (target: ParsedUrlHash | null) => void,
 ): () => void {
   const stops = [
+    followUrlHash(host, store, onHashTarget),
     followProjectList(host, readProjects),
     followOpenProject(host, store),
     followChatTab(host, store),
@@ -422,7 +591,13 @@ export function followShellWith(
  * @param ctx - the client context with the services `index.ts` injects.
  * @param store - the shell store.
  * @param readProjects - the store's project-list read, shared with `createActions`.
+ * @param onHashTarget - optional navigation handler for URL hash restore and Back/Forward.
  */
-export function followShell(ctx: Context, store: ShellStore, readProjects: ProjectReader): void {
-  ctx.effect(() => followShellWith(hostOf(ctx), store, readProjects));
+export function followShell(
+  ctx: Context,
+  store: ShellStore,
+  readProjects: ProjectReader,
+  onHashTarget?: (target: ParsedUrlHash | null) => void,
+): void {
+  ctx.effect(() => followShellWith(hostOf(ctx), store, readProjects, onHashTarget));
 }

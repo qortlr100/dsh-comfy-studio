@@ -7,13 +7,15 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { WireProject } from "@cs/api/wire";
 import { ApiError } from "./api.ts";
-import type { ShellActions, ShellClient, ShellStore } from "./contract.ts";
+import type { ShellActions, ShellClient, ShellState, ShellStore } from "./contract.ts";
 import { hostOf } from "./host.ts";
 import type { HostSource, ShellHost } from "./host.ts";
+import { CHAT_TAB_KIND } from "./ids.ts";
 import type { WorkspaceRow } from "./navigation.ts";
-import { pickSession, projectOfSession, projectSessions } from "./navigation.ts";
+import { pickSession, projectOfSession, projectSessions, sessionOfProject } from "./navigation.ts";
 import type { ViewApi } from "./service.ts";
 import { strings } from "./strings.ts";
+import { applyViewFieldsPatch, type ParsedUrlHash } from "./url-hash.ts";
 
 /** Milliseconds to wait for dsh's workspace and session lists before choosing from them anyway. */
 export const LIST_READY_TIMEOUT_MS = 5000;
@@ -33,6 +35,8 @@ export type DisposableShellActions = ShellActions & {
    * `Error` shows its message. Does nothing once disposed.
    */
   reportFailure(this: void, failure: unknown): void;
+  /** Apply a parsed URL hash target (from initial load or Back/Forward) without pushing a new entry. */
+  applyHashTarget(this: void, target: ParsedUrlHash | null): void;
 };
 
 /** The history moves the undo and redo actions make: the view API's (`ShellService.api`). */
@@ -65,10 +69,20 @@ export function projectReader(store: ShellStore, client: ShellClient): ProjectRe
   const read: ProjectReader = async () => {
     started += 1;
     const mine = started;
-    const projects = await client.listProjects();
+    const [projects, summaries] = await Promise.all([
+      client.listProjects(),
+      client.listProjectSummaries === undefined
+        ? Promise.resolve(null)
+        : client.listProjectSummaries().catch(() => null),
+    ]);
     if (mine < applied) return;
     applied = mine;
-    store.set({ projects });
+    if (summaries === null) {
+      store.set({ projects });
+      return;
+    }
+    const byProject = Object.fromEntries(summaries.map((summary) => [summary.project, summary]));
+    store.set({ projects, projectSummaries: Object.freeze(byProject) });
   };
   return read;
 }
@@ -169,6 +183,7 @@ export function createShellActions(
   // Grows with every shell navigation; an async navigation stops when another one started.
   let navigation = 0;
   let collapseRequest = 0;
+  let viewReqSeq = 0;
   let creating = false;
   let disposed = false;
 
@@ -226,15 +241,22 @@ export function createShellActions(
   };
 
   /** Start a navigation to `projectId`, shown in the center at once. */
-  const beginProject = (projectId: string | null): (() => boolean) => {
+  const beginProject = (
+    projectId: string | null,
+    extra: Partial<ShellState> = {},
+  ): (() => boolean) => {
     const current = begin();
-    store.set({ projectId });
+    store.set({ projectId, ...extra });
     return () => current() && store.getSnapshot().projectId === projectId;
   };
 
-  /** Ask for the chat tab of the main session; follow.ts opens it, retrying while the seat binds. */
-  const requestChat = (): void => {
-    store.set({ chatRequest: store.getSnapshot().chatRequest + 1, chatCollapseRequest: null });
+  /** Ask for a right-panel tab of the main session; follow.ts opens it, retrying while the seat binds. */
+  const requestChat = (kind: string = CHAT_TAB_KIND): void => {
+    store.set({
+      chatRequest: store.getSnapshot().chatRequest + 1,
+      chatCollapseRequest: null,
+      rightTabKind: kind,
+    });
   };
 
   /** Ask follow.ts to keep the fullscreen right panel collapsed once the session seats. */
@@ -254,6 +276,7 @@ export function createShellActions(
     current: () => boolean,
     arrived: (mounted: string) => boolean,
     openChat: boolean,
+    rightTabKind: string = CHAT_TAB_KIND,
   ): Promise<void> => {
     const seated = await waitFor(
       [host.mounted, host.workspaces],
@@ -264,7 +287,7 @@ export function createShellActions(
       SEAT_WAIT_MS,
     );
     if (seated === undefined || !current()) return;
-    if (openChat) requestChat();
+    if (openChat) requestChat(rightTabKind);
     else requestCollapse();
   };
 
@@ -284,9 +307,19 @@ export function createShellActions(
   const enterProject = async (
     projectId: string,
     current: () => boolean,
-    sessionId?: string,
-    forceChat = false,
+    options: {
+      sessionId?: string;
+      forceChat?: boolean;
+      collapseOnNarrow?: boolean;
+      rightTabKind?: string;
+    } = {},
   ): Promise<void> => {
+    const {
+      sessionId,
+      forceChat = false,
+      collapseOnNarrow = false,
+      rightTabKind = CHAT_TAB_KIND,
+    } = options;
     await whenListsReady(host);
     if (!current()) return;
     const workspace = await projectWorkspace(host, projectId);
@@ -300,13 +333,19 @@ export function createShellActions(
     // The blank chat dsh's startup restore opened was never the user's: it does not outrank the
     // project's latest written chat.
     const pick = pickSession(rows, main === restored ? undefined : main, sessionId);
-    // On mobile (< 768 px) the right panel covers 100vw, so opening a project lands on the
-    // project frame unless a specific chat session was picked or the user asked for chat.
-    const openChat = forceChat || sessionId !== undefined || !host.isNarrowViewport();
+    // On mobile (< 768 px) the right panel covers 100vw, so opening a project or restoring from
+    // URL hash lands on the project frame unless a specific chat session was clicked or chat asked.
+    const openChat =
+      forceChat || (!collapseOnNarrow && sessionId !== undefined) || !host.isNarrowViewport();
     if (pick === undefined) {
       // dsh reuses the workspace's blank session or creates one, and makes it the main session.
       await host.openWorkspace(projectId);
-      await settleChatWhenSeated(current, (mounted) => inProject(projectId, mounted), openChat);
+      await settleChatWhenSeated(
+        current,
+        (mounted) => inProject(projectId, mounted),
+        openChat,
+        rightTabKind,
+      );
       return;
     }
     if (pick.id !== main) {
@@ -314,17 +353,19 @@ export function createShellActions(
       host.beginNavigation();
       host.openSession(pick.id);
     }
-    await settleChatWhenSeated(current, (mounted) => mounted === pick.id, openChat);
+    await settleChatWhenSeated(current, (mounted) => mounted === pick.id, openChat, rightTabKind);
   };
 
   const showProject = async (
     projectId: string,
     sessionId?: string,
     forceChat = false,
+    rightTabKind: string = CHAT_TAB_KIND,
+    historyMode: "push" | "replace" = "push",
   ): Promise<void> => {
-    const current = beginProject(projectId);
+    const current = beginProject(projectId, { hashHistoryMode: historyMode });
     try {
-      await enterProject(projectId, current, sessionId, forceChat);
+      await enterProject(projectId, current, { sessionId, forceChat, rightTabKind });
     } catch (error) {
       // The main session did not move. The center returns to the project that session belongs
       // to, so it never shows one project beside the chat of another.
@@ -333,9 +374,29 @@ export function createShellActions(
     }
   };
 
-  const showHome = (): void => {
-    beginProject(null);
+  const showHome = (historyMode: "push" | "replace" = "push"): void => {
+    const wasProject = store.getSnapshot().projectId !== null;
+    beginProject(null, { hashHistoryMode: historyMode });
     host.collapseRightPanel();
+    if (wasProject) {
+      // Refresh project cover thumbnails & last-edited timestamps when returning to Home.
+      void refreshProjects().catch(() => undefined);
+    }
+  };
+
+  const openRightTabNow = (kind: string): void => {
+    store.set({ chatCollapseRequest: null, rightTabKind: kind });
+    try {
+      if (host.openRightTab !== undefined) host.openRightTab(kind);
+      else host.openChatTab();
+    } catch {
+      // No seat is on screen: dsh has no main session (the last one was archived, say), or
+      // the seat is binding. Entering the open project again brings a session and its panel.
+      const open = store.getSnapshot().projectId;
+      if (open !== null) {
+        run(() => showProject(open, undefined, true, kind));
+      }
+    }
   };
 
   return {
@@ -357,6 +418,26 @@ export function createShellActions(
         if (navigation !== before) return;
         await showProject(created.id);
       });
+    },
+    async openExistingProject(folder) {
+      if (disposed) return { ok: false, error: strings.unexpectedAnswer };
+      const trimmed = folder.trim();
+      if (trimmed.length === 0) return { ok: false, error: strings.openExistingEmptyError };
+      if (client.openProjectFolder === undefined) {
+        return { ok: false, error: strings.unexpectedAnswer };
+      }
+      const before = navigation;
+      let opened: WireProject;
+      try {
+        opened = await client.openProjectFolder(trimmed);
+        await refreshProjects();
+      } catch (error) {
+        return { ok: false, error: messageOf(error) };
+      }
+      if (navigation === before && !disposed) {
+        await showProject(opened.id).catch(reportFailure);
+      }
+      return { ok: true };
     },
     openProject(projectId, sessionId) {
       run(() => showProject(projectId, sessionId));
@@ -385,7 +466,34 @@ export function createShellActions(
       });
     },
     goHome() {
-      run(showHome);
+      run(() => showHome("push"));
+    },
+    selectView(viewId) {
+      if (disposed || store.getSnapshot().projectId === null) return;
+      host.leavePage();
+      store.set({ view: viewId, hashHistoryMode: "push" });
+    },
+    openView(viewId, target) {
+      if (disposed || store.getSnapshot().projectId === null) return;
+      host.leavePage();
+      const seq = target === undefined ? 0 : ++viewReqSeq;
+      store.set({
+        view: viewId,
+        viewRequest: target === undefined ? null : { seq, viewId, target },
+        hashHistoryMode: "push",
+      });
+    },
+    takeViewRequest(seq) {
+      if (store.getSnapshot().viewRequest?.seq === seq) {
+        store.set({ viewRequest: null });
+      }
+    },
+    setViewFields(patch, options) {
+      if (disposed || store.getSnapshot().projectId === null) return;
+      const next = applyViewFieldsPatch(store.getSnapshot().viewFields, patch);
+      const historyMode = options?.history ?? "replace";
+      if (next === store.getSnapshot().viewFields) return;
+      store.set({ viewFields: next, hashHistoryMode: historyMode });
     },
     renameProject(projectId, title) {
       const next = title.trim();
@@ -414,21 +522,59 @@ export function createShellActions(
         }
         // The list read may already have sent the center home; the panel still has to fold.
         const open = store.getSnapshot().projectId;
-        if (wasOpen && (open === projectId || open === null)) showHome();
+        if (wasOpen && (open === projectId || open === null)) showHome("replace");
         // Only now: the center has left the removed project, so nothing reads it again.
         done();
       });
     },
     showChat() {
-      store.set({ chatCollapseRequest: null });
-      try {
-        host.openChatTab();
-      } catch {
-        // No seat is on screen: dsh has no main session (the last one was archived, say), or
-        // the seat is binding. Entering the open project again brings a session and its chat.
-        const open = store.getSnapshot().projectId;
-        if (open !== null) run(() => showProject(open, undefined, true));
-      }
+      openRightTabNow(CHAT_TAB_KIND);
+    },
+    showRightTab(kind) {
+      openRightTabNow(kind);
+    },
+    applyHashTarget(target) {
+      run(async () => {
+        if (target === null) {
+          const hadProject = store.getSnapshot().projectId !== null;
+          showHome("replace");
+          if (!hadProject) host.leavePage();
+          return;
+        }
+        const snapshot = store.getSnapshot();
+        const sessionInTarget = sessionOfProject(
+          snapshot.projects,
+          host.workspaces.getSnapshot().items,
+          snapshot.sessionId,
+          target.projectId,
+        );
+        const sessionMatches = target.sessionId === null || sessionInTarget === target.sessionId;
+        if (snapshot.projectId === target.projectId && sessionMatches) {
+          host.leavePage();
+          store.set({
+            view: target.view,
+            viewFields: target.viewFields,
+            viewRequest: null,
+            hashHistoryMode: "replace",
+          });
+          return;
+        }
+        const current = beginProject(target.projectId, {
+          view: target.view,
+          viewFields: target.viewFields,
+          viewRequest: null,
+          hashHistoryMode: "replace",
+        });
+        try {
+          await enterProject(target.projectId, current, {
+            sessionId: target.sessionId ?? undefined,
+            collapseOnNarrow: true,
+          });
+        } catch (error) {
+          if (current()) store.set({ projectId: mainProject(), hashHistoryMode: "replace" });
+          throw error;
+        }
+      });
     },
     noteMainSession(sessionId) {
       store.set({ sessionId });
@@ -480,7 +626,7 @@ export function createActions(
   client: ShellClient,
   readProjects: ProjectReader,
   history: HistoryMoves,
-): ShellActions & Pick<DisposableShellActions, "reportFailure"> {
+): ShellActions & Pick<DisposableShellActions, "reportFailure" | "applyHashTarget"> {
   const actions = createShellActions(hostOf(ctx), store, client, readProjects, history);
   // A navigation still waiting when the plugin goes down must not call into dead services.
   ctx.effect(() => actions.dispose);

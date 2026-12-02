@@ -423,6 +423,16 @@ export class AssetFiles {
     };
   }
 
+  /**
+   * Drop a project's cached asset entries from memory; its files stay on disk. A later call for the project reads
+   * its index again.
+   * @param project - the project.
+   * @throws ProjectError `unknown_project`.
+   */
+  forget(project: ProjectId): void {
+    this.dirs.delete(this.assetsDir(project));
+  }
+
   /** @returns the public base without trailing slashes. */
   private base(): string {
     return this.deps.publicBaseUrl.replace(/\/+$/, "");

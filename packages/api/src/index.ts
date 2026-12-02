@@ -73,6 +73,7 @@ export const ROUTES = {
   projects: "/api/cs/projects",
   untitled: "/api/cs/projects/untitled",
   projectSummaries: "/api/cs/projects/summary",
+  projectOpen: "/api/cs/projects/open",
   projectRename: "/api/cs/projects/rename",
   projectDelete: "/api/cs/projects/delete",
   state: "/api/cs/state",
@@ -219,6 +220,7 @@ export default class CsApi extends Service {
       get(ROUTES.projectSummaries, (request) =>
         api.listProjectSummaries(query(request, "project"), query(request, "timeline")),
       ),
+      post(ROUTES.projectOpen, (body) => api.openProject(body)),
       post(ROUTES.projectRename, (body) => api.renameProject(body)),
       post(ROUTES.projectDelete, (body) => api.removeProject(body)),
       get(ROUTES.state, (request) => api.getState(query(request, "project"))),

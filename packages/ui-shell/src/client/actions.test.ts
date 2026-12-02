@@ -10,6 +10,7 @@ import type {
   HostWorkspaceList,
   ShellHost,
 } from "./host.ts";
+import { CHAT_TAB_KIND, RIGHT_ASSETS_TAB_KIND } from "./ids.ts";
 import type { SessionInfo, WorkspaceRow } from "./navigation.ts";
 import { createShellStore } from "./store.ts";
 import { strings } from "./strings.ts";
@@ -141,6 +142,22 @@ function fakeClient(initial: WireProject[]) {
   let list = initial;
   const client = {
     listProjects: vi.fn(() => Promise.resolve([...list])),
+    listProjectSummaries: vi.fn(() =>
+      Promise.resolve(
+        list.map((row) => ({
+          project: row.id,
+          cover: null,
+          edited_at: row.created_at,
+        })),
+      ),
+    ),
+    openProjectFolder: vi.fn((folder: string, title?: string) => {
+      if (folder.includes("bad"))
+        return Promise.reject(new ApiError(400, "invalid_params", "missing records"));
+      const adopted = project("adopted", title ?? "adopted");
+      list = [...list, adopted];
+      return Promise.resolve(adopted);
+    }),
     createProject: vi.fn((title: string) => {
       const created = project("new", title);
       list = [...list, created];
@@ -787,5 +804,88 @@ describe("narrow viewport", () => {
     await settle();
     expect(store.getSnapshot().chatRequest).toBe(1);
     expect(store.getSnapshot().chatCollapseRequest).toBeNull();
+  });
+});
+
+describe("shell view navigation, viewFields, right tabs, and openExistingProject", () => {
+  it("switches views cleanly, delivers one-shot requests, and clears viewFields selectively", () => {
+    const { actions, store, calls } = setup();
+    actions.openProject("A");
+    actions.selectView("cs-history");
+    expect(calls.includes("leavePage")).toBe(true);
+    expect(store.getSnapshot()).toMatchObject({ view: "cs-history", hashHistoryMode: "push" });
+
+    actions.openView("cs-gallery", { assetId: "a1" });
+    const req = store.getSnapshot().viewRequest;
+    expect(req).toMatchObject({ viewId: "cs-gallery", target: { assetId: "a1" } });
+    if (req !== null) actions.takeViewRequest(req.seq);
+    expect(store.getSnapshot().viewRequest).toBeNull();
+
+    actions.setViewFields({ timeline: "t2" });
+    expect(store.getSnapshot().viewFields).toEqual({ timeline: "t2" });
+    expect(store.getSnapshot().hashHistoryMode).toBe("replace");
+    actions.setViewFields({ timeline: null }, { history: "push" });
+    expect(store.getSnapshot().viewFields).toEqual({});
+    expect(store.getSnapshot().hashHistoryMode).toBe("push");
+  });
+
+  it("tracks rightTabKind on showRightTab and adopts existing folders inline", async () => {
+    const fake = fakeHost({
+      workspaces: [
+        { workspaceId: "A", sessionIds: ["s1"] },
+        { workspaceId: "adopted", sessionIds: [] },
+      ],
+      sessions: [written("s1", 1)],
+    });
+    const projects = [project("A")];
+    const store = createShellStore({ projects });
+    const client = fakeClient(projects);
+    const openRightTab = vi.fn();
+    const hostWithTab = { ...fake.host, openRightTab };
+    const actions = createShellActions(hostWithTab, store, client);
+
+    actions.openProject("A");
+    await settle();
+    actions.showRightTab(RIGHT_ASSETS_TAB_KIND);
+    expect(store.getSnapshot().rightTabKind).toBe(RIGHT_ASSETS_TAB_KIND);
+    expect(openRightTab).toHaveBeenLastCalledWith(RIGHT_ASSETS_TAB_KIND);
+
+    openRightTab.mockImplementationOnce(() => {
+      throw new Error("no seat");
+    });
+    actions.showRightTab(RIGHT_ASSETS_TAB_KIND);
+    await settle();
+    expect(store.getSnapshot().rightTabKind).toBe(RIGHT_ASSETS_TAB_KIND);
+
+    await expect(actions.openExistingProject("  ")).resolves.toMatchObject({ ok: false });
+    await expect(actions.openExistingProject("/bad/folder")).resolves.toEqual({
+      ok: false,
+      error: "missing records",
+    });
+    expect(store.getSnapshot().failure).toBeNull();
+
+    await expect(actions.openExistingProject("/valid/adopted")).resolves.toEqual({ ok: true });
+    await settle();
+    expect(store.getSnapshot().projectId).toBe("adopted");
+    expect(store.getSnapshot().projectSummaries["adopted"]?.edited_at).toBe(
+      "2026-11-28T00:00:00.000Z",
+    );
+
+    actions.applyHashTarget({
+      projectId: "adopted",
+      view: "cs-history",
+      sessionId: null,
+      viewFields: { f: "v" },
+    });
+    expect(store.getSnapshot()).toMatchObject({
+      projectId: "adopted",
+      view: "cs-history",
+      viewFields: { f: "v" },
+      rightTabKind: CHAT_TAB_KIND,
+    });
+    actions.showRightTab(RIGHT_ASSETS_TAB_KIND);
+    expect(openRightTab).toHaveBeenLastCalledWith(RIGHT_ASSETS_TAB_KIND);
+    actions.showChat();
+    expect(openRightTab).toHaveBeenLastCalledWith(CHAT_TAB_KIND);
   });
 });

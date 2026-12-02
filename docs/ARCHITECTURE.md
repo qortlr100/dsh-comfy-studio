@@ -640,7 +640,8 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 | `/api/cs/projects` | GET | — | `WireProject[]`(`{id, title, created_at, path}`), 최신순 |
 | `/api/cs/projects` | POST | `{title, surface?}` 또는 `{folder, session}` | `ProjectInfo`. 앞의 것은 프로젝트 폴더 안에 새 폴더를 만들고, 뒤의 것은 채팅 세션의 폴더를 프로젝트로 만든다. 같은 제목이 있으면 번호를 붙인다 |
 | `/api/cs/projects/untitled` | POST | `{name}` | `{path}`: 프로젝트 폴더 안의 새 빈 폴더(프로젝트가 없는 채팅이 쓸 폴더) |
-| `/api/cs/projects/summary` | GET | `project?` | `WireProjectSummary[]`(`{project, cover, edited_at}`). 표지는 끝난 기록의 첫 이미지 출력이다 |
+| `/api/cs/projects/open` | POST | `{folder, title?}` | `ProjectInfo`. 이미 `.comfy-studio/` 기록이 있는 디스크 폴더를 작업공간으로 채택하고 중단 기록을 복구하며 같은 `cwd`의 채팅을 붙인다(7-0) |
+| `/api/cs/projects/summary` | GET | `project?` | `WireProjectSummary[]`(`{project, cover, edited_at}`). 표지는 타임라인 첫 클립 → 끝난 기록의 첫 이미지 출력 → `asset.items` 순 폴백이다 |
 | `/api/cs/projects/rename` | POST | `{project, title}` | `{title}`(겹치면 ` 2`, ` 3` …) |
 | `/api/cs/projects/delete` | POST | `{project}` | `{ok}`. 목록에서 빼고 폴더는 남긴다 |
 | `/api/cs/state` | GET | `project` | `WireState`(`{project, head, tip, components, assets}`): 현재 위치 `head`, 히스토리의 끝 `tip`, 리듀서마다의 조각, 현재 상태가 가리키는 에셋 |
@@ -704,8 +705,7 @@ DreamVerse처럼 기본 dsh 화면을 교체한다. 3-0에서 셸을 만들었�
 | 프로젝트 틀 안의 화면             | 화면 패키지 | 셸이 선언한 자식 슬롯 `cs.center.view`(list)에 `id`·`order`·`label`로 등록한다. 틀이 `{ projectId, sessionId }`를 넘긴다. 둘 이상이면 틀이 탭을 그린다. 슬롯 이름과 props의 타입은 `@cs/ui-shell/center-view`에서 가져온다(`docs/DESIGN.md` "화면 패키지가 프로젝트 틀에 꽂는 법") | 띄워 확인(화면 둘을 임시로 등록해 봤다. 3-1의 견본 플러그인이 이 슬롯에 등록해 조합 시험으로 그려진다, 2026-11-29). 번들에 든 화면은 여덟이다(갤러리 3-2, 워크플로·생성 3-3, 캐릭터·문서·프리셋·기록·관리 3-6). 탭이 자리를 넘으면 탭 줄이 가로로 스크롤한다(이름은 틀 폭의 40%까지 차지하고 줄인다. 버튼은 줄지 않는다) |
 | 화면들이 같이 쓰는 프로젝트 상태와 화면용 API | 셸 | 브라우저 쪽 서비스 `ctx.csShell`(`ctx.provide`). 화면 패키지가 `inject`에 적어 쓴다(아래 "화면이 프로젝트를 읽고 바꾸는 길") | 띄워 확인(조합 시험, 2026-11-29) |
 | 실행 취소·다시 실행               | 셸        | 프로젝트 틀 위쪽 줄의 버튼 둘(`POST /api/cs/undo`·`/redo`)                             | 띄워 확인(조합 시험, 2026-11-29)         |
-| 채팅 본문과 입력창                | dsh       | 우측 패널의 탭 `cs-chat` 안에서 Factory 슬롯 `conversation.content`로 그린다            | 입력창에 글을 쓰는 데까지 띄워 확인(조합 시험). 메시지가 오가는 것은 미확인(1-3) |
-| 우측 패널의 다른 탭               | 우리      | `ctx.sidebarRightTabs.register` + 슬롯 `sidebar.right.pane.tab`                        | 띄워 확인                                |
+| 우측 패널의 탭 | 우리+dsh | `ctx.sidebarRightTabs.register` + 슬롯 `sidebar.right.pane.tab`에 `채팅`(`cs-chat`), `에셋`(`cs-right-assets`), `기록`(`cs-right-history`) 세 탭을 등록하고 프로젝트 세션마다 꽂는다(7-0). 채팅 본문·입력창만 Factory 슬롯 `conversation.content`로 그린다 | 띄워 확인(조합 시험 `shell-navigation.test.ts`, 2026-12-03) |
 | 실패 알림                         | 우리      | 슬롯 `shell.overlay`에 dsh의 `Toast`                                                    | 띄워 확인(조합 시험: 화면용 API의 거절)  |
 | 채팅 안의 카드(도구 결과, 제안)   | `@cs/ui-chat-cards` | 슬롯 `tool.call.toolview`(도구 이름마다 하나)와 `conversation.chat.turnTail`(아래 "채팅 안의 카드") | 띄워 확인(조합 시험, 가짜 LLM, 2026-11-29) |
 | 설정 항목(ComfyUI 서버 등록 등)   | 우리      | 슬롯 `settings.section` 등                                                             | 띄워 확인. `@cs/ui-settings`가 "ComfyUI 서버" 절을 넣는다(3-5, 2026-11-30. 아래 "설정 화면") |
@@ -714,8 +714,9 @@ DreamVerse처럼 기본 dsh 화면을 교체한다. 3-0에서 셸을 만들었�
 
 - **프로젝트 하나에 채팅 세션이 여럿이다.** 프로젝트는 dsh 작업공간이고 그 작업공간의 세션이 프로젝트의 채팅이다. 내비게이터에서 프로젝트 아래에 채팅 목록을 둔다.
 - **채팅은 프로젝트 안에서만, 우측 패널 한 곳에만 그린다.** 홈에는 채팅이 없다: 홈으로 가면 우측 패널을 접는다. 패널 자체는 dsh의 것이라 숨기지는 않는다(숨기려면 장치가 하나 더 든다. `docs/DSH.md` "확인하지 못한 것"). 같은 세션의 대화를 두 곳에 그리지 않는다(`docs/DSH.md` "채팅을 우측 탭으로 옮기는 코드").
-- **열린 프로젝트는 dsh의 주 세션을 따른다.** 프로젝트를 열면 주 세션을 그 프로젝트의 세션으로 옮기고, 주 세션이 다른 프로젝트의 세션이 되면 그 프로젝트가 열린다. 위치는 URL에 적지 않는다. 새로고침하면 dsh가 주 세션을 되살리고 프로젝트가 따라온다.
-- **저장된 상태가 없는 브라우저는 홈에서 시작한다**(사용자가 정했다, 2026-11-28). 새 기기나 시크릿 창으로 열면 dsh는 마지막 프로젝트의 새 빈 세션을 주 세션으로 삼는데, 셸이 그 첫 복원만은 따르지 않고 홈에 머문다. 프로젝트를 누르면 그 프로젝트의 가장 최근 대화가 열린다. 처음 온 브라우저인지는 셸이 자기 표시(localStorage)로 가린다. dsh의 저장 값은 읽지 않는다.
+- **열린 프로젝트는 dsh의 주 세션을 따르며 위치는 URL 해시로 동기화된다.** 프로젝트를 열면 주 세션을 그 프로젝트의 세션으로 옮기고, 주 세션이 다른 프로젝트의 세션이 되면 그 프로젝트가 열린다. 7-0부터 `url-hash.ts`가 `#project=<id>[&view=<view>][&session=<id>][&<field>=<value>...]` 형식의 URL 해시를 `openView`·`viewFields`·세션 전환에 맞춰 갱신하고(`Home`은 빈 해시 `""`), 브라우저의 뒤로/앞으로(`popstate`·`hashchange`), 새로고침, `#project=` 직접 딥링크를 같은 프로젝트·화면·뷰 필드로 복원한다(**띄워 확인**, 2026-12-03).
+- **저장된 상태가 없는 브라우저는 해시가 비어 있으면 홈에서 시작한다**(사용자가 정했다, 2026-11-28. 7-0 확장 **띄워 확인**, 2026-12-03). 새 기기나 시크릿 창으로 열면 dsh는 마지막 프로젝트의 새 빈 세션을 주 세션으로 삼는데, `#project=` 해시가 없는 첫 방문은 그 복원을 따르지 않고 홈에 머물며, `#project=...` 딥링크로 열면 첫 방문이라도 그 프로젝트와 지정 뷰를 바로 연다. 홈에서 프로젝트를 누르면 그 프로젝트의 가장 최근 대화가 열리고, 각 프로젝트 카드는 `/api/cs/projects/summary`의 16:9 표지(`MediaThumb`)와 상대 수정 시각(`edited_at`), 상단의 "기존 폴더 열기" 대화상자(`POST /api/cs/projects/open`)를 제공한다(7-0).
+- **전역 `Ctrl+Z` / `Ctrl+Shift+Z`(`Cmd` 포함)로 실행 취소·다시 실행한다**(7-0 `undo-keys.ts`, **띄워 확인**, 2026-12-03). 프로젝트가 열려 있고 입력 요소(`input`, `textarea`, `select`, `contenteditable`), 열린 모달/메뉴/리스트박스, 펼쳐진 `<768px` 모바일 드로어, 비대화 패널(`Plugins` 등)에 있지 않을 때 `undo`/`redo`를 부른다.
 - **프로젝트 목록은 화면용 API에서 읽는다**(`GET /api/cs/projects`). dsh의 작업공간 목록이 바뀔 때마다 다시 읽는다. 만들기·이름 바꾸기·빼기도 화면용 API를 부른다. 열린 프로젝트의 내용(상태)은 셸의 서비스가 한 벌 읽어 화면들에게 준다(아래 "화면이 프로젝트를 읽고 바꾸는 길"). 셸 자신이 그 상태에서 쓰는 것은 실행 취소·다시 실행 버튼을 켤지뿐이다.
 - **dsh 내부에 기대는 장치는 셋이고 한 파일에 있다**(`packages/ui-shell/src/client/chrome.ts`): 첫 실행의 기본 작업공간 자동 생성을 막는 것, 브랜드를 눌러 새 세션이 열리는 것을 막는 것, 브라우저 탭 제목과 파비콘을 우리 것으로 두는 것(2026-11-30. `docs/DSH.md` "dsh 내부에 기대는 장치").
 - **내비게이터의 상태 점은 dsh의 세션 상태를 dsh와 같은 순서로 읽는다**(3-6): 사용자의 응답을 기다리는 것(승인, 계획 검토, 질문) → 실행 중 → 새 답변. 프로젝트 행은 그 채팅들 가운데 가장 급한 것을 보인다. "새 답변"은 dsh가 브라우저의 메모리에만 두므로 새로고침하면 사라진다. 열린 프로젝트의 채팅 행에는 그 세션의 대기 중인 제안 수가 붙는다(셸의 피드에서 센다).
@@ -733,7 +734,7 @@ DreamVerse처럼 기본 dsh 화면을 교체한다. 3-0에서 셸을 만들었�
 | `project` | 열린 프로젝트의 상태. 구독 가능한 값 `{ projectId, sessionId, phase, state, error, revision }`이고 `state`가 화면용 API의 `WireState`다. `phase`는 `none`(홈)·`loading`·`ready`·`failed` |
 | `catalog`, `operations`, `operationLabels` | 카탈로그 항목, 연산의 목록(`{ name, label, agent }`), 연산 이름 → 한국어 이름표. 첫 프로젝트가 열릴 때 읽고 스트림의 `catalog` 이벤트에 다시 읽는다 |
 | `api` | 화면용 API를 열린 프로젝트에 대해 사용자로 부른다: `run`, `check`, `undo`, `redo`, `cancelRecord`, `decideProposal`, `history`, 기능 컴포넌트의 라우트용 `get`·`post`·`upload` |
-| `refresh()`, `reportFailure(failure)`, `showChat()` | 지금 다시 읽기, 셸의 알림으로 실패 보이기, 우측 패널의 채팅 탭 펴기 |
+| `refresh()`, `reportFailure(failure)`, `showChat()`, `showRightTab(kind)`, `openView(viewId, target?)`, `viewFields`, `setViewFields(patch)` | 지금 다시 읽기, 셸의 알림으로 실패 보이기, 우측 패널의 채팅/에셋/기록 탭 펴기, 가운데 화면 탭 이동과 일회성 포커스 요청(`request`/`take()`) 전달, URL 해시와 동기화되는 뷰 필드 읽고 고치기(7-0) |
 
 - **상태는 한 벌이고 스트림도 하나다.** 화면마다 따로 읽으면 화면 수만큼 `EventSource`가 열린다(HTTP/1.1은 출처 하나에 연결 여섯까지다). 화면 패키지는 `fetch`와 `EventSource`를 직접 쓰지 않는다.
 - **피드는 셸의 열린 프로젝트를 따른다.** 프로젝트가 바뀌면 스트림을 닫고 상태를 비운 뒤(`loading`) 새 프로젝트의 상태를 읽고 스트림을 연다. 홈이면 `none`이고 스트림이 없다. 늦게 온 응답은 버린다(프로젝트가 바뀔 때마다 커지는 번호와 읽기의 순번).
@@ -765,6 +766,7 @@ packages/ui-gallery/src/client/
 - 화면의 삭제는 확인 창을 거쳐 바로 실행한다. 제안은 에이전트의 호출에만 걸리고, 실행 취소로 되돌릴 수 있다.
 - 끝나지 않은 기록은 상태(대기·실행 중)와 멈추기 버튼, 그리고 진행을 알린 기록이면 노드 이름·단계·몇째 실행인지를 보인다(4-2. `csShell.progress`).
 - 가운데가 좁으면(채팅 패널이 펴진 보통의 경우) 갤러리가 자기 폭에 따라 칸을 접는다: 상세가 열리면 폴더 칸을(880px 이하), 더 좁으면 타일 칸을 접는다(460px 이하). 420px 이하(모바일 포함)에서는 도구 모음의 "폴더" 버튼(`[data-cs-gallery-folders-toggle]`)으로 폴더 칸을 전체 폭으로 열고 닫기 버튼이나 폴더 선택으로 목록으로 돌아온다(3-8, 2026-12-01). 비교 창은 `768 px` 아래에서 전체 너비에 가까운 대화상자와 2열 격자로 접힌다.
+- 7-0(2026-12-03, **띄워 확인**): 우측 사이드바 `cs-right-assets`(`에셋` 탭)를 같은 패키지에 등록해 다른 화면이 가운데에 있을 때도 검색·2열 그리드·타일 드래그(`application/x-cs-asset-id`, `application/x-cs-asset-kind`)·클릭 시 `openView("cs-gallery", { assetId })` 상세 이동을 제공한다. 가운데 그리드 타일에도 같은 드래그 MIME을 붙이고, 내부 에셋 드래그 중에는 파일 올리기 드롭 오버레이를 띄우지 않는다.
 
 ### 채팅 안의 카드 — `@cs/ui-chat-cards`
 
@@ -802,7 +804,7 @@ packages/ui-gallery/src/client/
 - **문서**: 글 문서는 원문 그대로 고친다(Markdown 미리 보기는 없다). 저장은 본문 전체를 보낸다(`doc.update`의 `content`). 버전을 골라 읽고 되돌린다(`doc.restore`). 링크는 `http`·`https`일 때만 링크로 그리고 새 탭에서 연다(`rel="noreferrer noopener"`).
 - **프리셋은 전역이라 프로젝트 상태에 없다.** 화면이 라우트를 직접 읽어 작은 저장소에 두고, 화면이 뜰 때·자기 쓰기 뒤·피드의 `revision`이 바뀔 때(듣는 화면이 있을 때만) 다시 읽는다. 탭 머리에 "모든 프로젝트에 적용된다"고 적는다. 자동 개선 스위치에는 그것이 무엇을 허락하는지를 한 줄로 적는다.
 - **프리셋 제안의 카드**: 채팅 안(`tool.call.toolview`의 `cs_preset_create`·`cs_preset_update`, `conversation.chat.turnTail`의 `cs-preset-cards`)과 프리셋 탭의 "에이전트의 제안"에 같은 카드를 그린다. 카드는 무엇이 바뀌는지(부분 수정이면 바뀌기 전과 뒤, 통째면 새 글)를 보이고 대기 중이면 승인·거절을 받는다. 도구 줄의 카드는 도구가 결과에 싣는 메타(`{ proposal, status, preset }`)의 제안 id로 제안을 찾고, 턴 꼬리는 세션과 턴으로 찾는다. 자동 개선으로 바로 적용된 것은 "자동 적용됨"이고 버튼이 없다.
-- **기록**: 히스토리 줄의 기록을 최신부터 50개씩 읽는다. 설정과 제안의 기록은 줄 밖이라 목록에 없다. 행이 지금 위치의 앞인지 뒤인지는 라우트의 답이 아니라 지금 상태(`head`, `proj.records`)로 다시 셈한다(위치를 옮긴 뒤 먼저 읽어 둔 쪽의 값이 낡는다). "여기로 이동"은 줄 위의 어느 기록으로든 간다(앞으로도 뒤로도). 오래된 결과의 "그대로 쓰기"는 지금 위치 뒤에 새 기록을 쓰므로, 뒤에 단계가 있으면 그것이 버려진다고 묻는다.
+- **기록**: 히스토리 줄의 기록을 최신부터 50개씩 읽는다. 설정과 제안의 기록은 줄 밖이라 목록에 없다. 행이 지금 위치의 앞인지 뒤인지는 라우트의 답이 아니라 지금 상태(`head`, `proj.records`)로 다시 셈한다(위치를 옮긴 뒤 먼저 읽어 둔 쪽의 값이 낡는다). "여기로 이동"은 줄 위의 어느 기록으로든 간다(앞으로도 뒤로도). 오래된 결과의 "그대로 쓰기"는 지금 위치 뒤에 새 기록을 쓰므로, 뒤에 단계가 있으면 그것이 버려진다고 묻는다. 7-0에서 우측 사이드바의 `cs-right-history`(`기록` 탭)도 별도 `rightStore`와 `data-cs-right-history*` 마커로 격리 등록해 다른 화면을 보는 중에도 실행 취소·다시 실행·시점 이동·`stale` 수락·실행 중단을 다룬다(**띄워 확인**, 2026-12-03).
 - **관리**: 에이전트의 생성·렌더를 묻지 않고 돌릴지의 스위치(Blender 것은 조각과 연산이 둘 다 있을 때만 보인다: 작업 서버를 주지 않으면 조각만 있고 연산은 없다), 내보내기 ZIP과 백업 ZIP의 내려받기 링크, 스토리지의 대상·연결 확인·지금 복제와 마지막 작업의 수. 복제가 도는 동안 2초마다 상태를 읽고, 읽기가 실패하면 간격을 늘려(30초까지) 계속 읽는다. 대상 줄에는 끝점의 호스트와 버킷만 보이고 열쇠는 오지 않는다.
 - **예약의 화면은 없다.** dsh의 "Automation tasks" 화면이 예약을 보이고 고친다.
 

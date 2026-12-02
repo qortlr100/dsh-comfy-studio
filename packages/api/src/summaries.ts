@@ -4,7 +4,8 @@
  *
  * @module @cs/api/summaries
  */
-import type { AssetId, ComponentStates, ProjectId } from "@cs/project";
+import type { AssetId, ComponentStates, ProjectId } from "@cs/project/types";
+import type {} from "@cs/asset/types";
 import type {} from "@cs/timeline/types";
 
 /** The media a project card shows as its cover, with its MIME type: a video or an image. */
@@ -21,16 +22,32 @@ export interface WireProjectSummary {
   project: ProjectId;
   /**
    * The first clip that has media on the chosen timeline (the one the request names, else the first timeline), else
-   * the first image output of a finished record; null when the project has neither.
+   * the first image output of a finished record, else an image or video in the asset library; null when none exists.
    */
   cover: WireProjectCover | null;
-  /** When the last record of the current state was written (its `finished_at`, else `created_at`), ISO-8601. */
+  /** Latest edit timestamp across the last record (`finished_at ?? created_at`) and asset library items, ISO-8601. */
   edited_at: string | null;
 }
 
-/** The slices of the project's current state that a summary reads: the records and the timelines. */
+/** The slices of the project's current state that a summary reads: records, timelines and assets. */
 export interface SummarySource {
-  components: Pick<ComponentStates, "proj" | "timeline">;
+  components: Pick<ComponentStates, "proj" | "timeline" | "asset">;
+}
+
+/**
+ * Pick the later of two ISO-8601 timestamps.
+ * @param current - existing latest timestamp, or null.
+ * @param candidate - candidate timestamp.
+ * @returns the later timestamp.
+ */
+function laterIso(current: string | null, candidate: string): string {
+  if (current === null) return candidate;
+  const currentMs = Date.parse(current);
+  const candidateMs = Date.parse(candidate);
+  if (Number.isFinite(currentMs) && Number.isFinite(candidateMs) && currentMs !== candidateMs) {
+    return candidateMs > currentMs ? candidate : current;
+  }
+  return candidate > current ? candidate : current;
 }
 
 /**
@@ -70,7 +87,22 @@ export function summarizeProject(
       .find((id) => mimeOf(id)?.startsWith("image/") === true);
     cover = image === undefined ? null : coverOf(image);
   }
+  const assetItems = Object.values(state.components.asset?.items ?? {});
+  if (cover === null) {
+    let videoCover: WireProjectCover | null = null;
+    for (const item of assetItems) {
+      const candidate = coverOf(item.id);
+      if (candidate === null) continue;
+      if (candidate.mime.startsWith("image/")) {
+        cover = candidate;
+        break;
+      }
+      videoCover ??= candidate;
+    }
+    cover ??= videoCover;
+  }
   const last = records.at(-1);
-  const editedAt = last === undefined ? null : (last.finished_at ?? last.created_at);
+  let editedAt: string | null = last === undefined ? null : (last.finished_at ?? last.created_at);
+  for (const item of assetItems) editedAt = laterIso(editedAt, item.added_at);
   return { project: projectId, cover, edited_at: editedAt };
 }

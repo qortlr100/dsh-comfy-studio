@@ -158,4 +158,19 @@ export const strings = {
     uploadUnknown: "알 수 없는 오류",
     noProject: "열린 프로젝트가 없어 올릴 수 없습니다.",
   },
+  /** The compact asset tab in the right sidebar. */
+  rightTab: {
+    title: "에셋",
+    description: "프로젝트 에셋을 찾고 끌어다 놓습니다",
+    searchPlaceholder: "에셋 검색",
+    searchLabel: "에셋 검색",
+    kindLabel: "에셋 종류",
+    noProject: "프로젝트를 열면 에셋이 보입니다.",
+    loading: "에셋을 불러오는 중",
+    failed: "에셋을 불러오지 못했습니다",
+    emptyTitle: "아직 에셋이 없습니다",
+    emptyFiltered: "조건에 맞는 에셋이 없습니다",
+    clearFilter: "필터 지우기",
+    openDetail: (name: string): string => `${name} 상세 보기`,
+  },
 } as const;

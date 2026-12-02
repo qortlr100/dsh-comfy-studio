@@ -83,4 +83,10 @@ export const strings = {
     retry: "다시 읽기",
     noProject: "프로젝트를 열면 기록이 보인다.",
   },
+  rightTab: {
+    title: "기록",
+    description: "실행 내역을 보고 이전 시점으로 이동합니다",
+    undo: "실행 취소",
+    redo: "다시 실행",
+  },
 } as const;

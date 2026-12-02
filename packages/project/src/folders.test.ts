@@ -3,12 +3,13 @@
  * load failure that names `CS_PROJECTS_FOLDER` when the home directory does not resolve, and fresh, distinct folders
  * for new projects.
  */
-import { readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Context } from "@deepseek-ai/cordis";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CsProject, { DEFAULT_PROJECTS_FOLDER } from "./index.ts";
-import { tempRoot } from "./testing/support.ts";
+import { PROJECT_DIR } from "./folder.ts";
+import { tempRoot, userOrigin } from "./testing/support.ts";
 import { provideChatServices } from "./testing/workspaces.ts";
 
 const home = vi.hoisted((): { folder: string | null } => ({ folder: "" }));
@@ -85,5 +86,50 @@ describe("the projects folder", () => {
     await expect(load({ projectsFolder: "relative/projects" }).fiber.await()).rejects.toThrow(
       /must be an absolute path/,
     );
+  });
+
+  it("adopts an existing .comfy-studio project folder without duplicating records and rejects invalid folders", async () => {
+    const root = tempRoot();
+    const { context, fiber } = load({ projectsFolder: join(root, "projects") });
+    await fiber.await();
+    const folder = await context.csProject.newProjectFolder("Drama");
+    const created = await context.csProject.createProject(folder, "Drama", userOrigin());
+    const originalCount = context.csProject.getState(created.id).components.proj.records.length;
+
+    // Adopting an already-open project returns it cleanly and keeps its title.
+    await context.csProject.renameProject(created.id, "Custom Title");
+    const same = await context.csProject.adoptProject(folder);
+    expect(same.id).toBe(created.id);
+    expect(same.title).toBe("Custom Title");
+
+    // Removing and re-adopting restores access without creating another proj.create record, and deduplicates clashes.
+    await context.csProject.removeProject(created.id);
+    const twinFolder = await context.csProject.newProjectFolder("Drama Copy");
+    await context.csProject.createProject(twinFolder, "Drama", userOrigin());
+    const adopted = await context.csProject.adoptProject(folder);
+    expect(adopted.title).toBe("Drama 2");
+    expect(context.csProject.getState(adopted.id).components.proj.records).toHaveLength(
+      originalCount,
+    );
+
+    const empty = join(root, "empty");
+    mkdirSync(empty, { recursive: true });
+    await expect(context.csProject.adoptProject(empty)).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    const bad = join(root, "corrupt");
+    mkdirSync(join(bad, PROJECT_DIR), { recursive: true });
+    writeFileSync(join(bad, PROJECT_DIR, "records.jsonl"), "{broken\n");
+    await expect(context.csProject.adoptProject(bad)).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    const file = join(root, "not-a-dir.txt");
+    writeFileSync(file, "hi");
+    await expect(context.csProject.adoptProject(file)).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    await expect(context.csProject.adoptProject(join(root, "missing"))).rejects.toMatchObject({
+      code: "invalid_params",
+    });
   });
 });

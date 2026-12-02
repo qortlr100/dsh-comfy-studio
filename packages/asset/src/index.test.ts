@@ -3,6 +3,7 @@
  * asset store, bytes staged through `csAsset` enter the library through `asset.import`, and the routes are registered
  * while a Connection is mounted.
  */
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Context } from "@deepseek-ai/cordis";
 import type { ConnectionFetchRoute } from "@deepseek-ai/dsh-client-connection";
@@ -116,5 +117,17 @@ describe("CsAsset", () => {
   it("registers no route without a Connection", async () => {
     const { context } = await mount();
     expect(context.get("connection")).toBeUndefined();
+  });
+
+  it("forgets cached project asset entries before the project is removed", async () => {
+    const { csAsset, csProject, project } = await mount();
+    const id = csAsset.stage(project, bytes(), { mime: "image/png", name: "a.png" });
+    expect(csAsset.find(id)?.name).toBe("a.png");
+    const folder = csProject.openProject(project).path;
+    await csProject.removeProject(project);
+    rmSync(join(folder, ".comfy-studio", "assets", "objects", id));
+    const adopted = await csProject.adoptProject(folder);
+    expect(existsSync(join(adopted.path, ".comfy-studio", "records.jsonl"))).toBe(true);
+    expect(csAsset.find(id)).toBeUndefined();
   });
 });

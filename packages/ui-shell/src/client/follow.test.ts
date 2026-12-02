@@ -719,3 +719,87 @@ describe("agent preset", () => {
     expect(select).toHaveBeenCalledTimes(1);
   });
 });
+
+function hashHost(initialHash: string, firstVisit = false) {
+  let hash = initialHash;
+  const writes: Array<{ hash: string; mode: "push" | "replace" }> = [];
+  const popListeners = new Set<() => void>();
+  const fake = fakeHost(true, firstVisit);
+  const host: ShellHost = {
+    ...fake.host,
+    readHash: () => hash,
+    writeHash: (next, mode) => {
+      hash = next;
+      writes.push({ hash: next, mode });
+    },
+    onHashPop: (listener) => {
+      popListeners.add(listener);
+      return () => {
+        popListeners.delete(listener);
+      };
+    },
+  };
+  return {
+    host,
+    workspaces: fake.workspaces,
+    writes,
+    pop: (nextHash: string): void => {
+      hash = nextHash;
+      for (const listener of popListeners) listener();
+    },
+  };
+}
+
+describe("URL hash navigation sync", () => {
+  it("restores an initial #project= hash even on a first visit instead of swallowing to home", () => {
+    const { host, writes } = hashHost("#project=B&view=cs-history&timeline=t1", true);
+    const store = createShellStore({ projects: [project("A"), project("B")], sessionId: "s1" });
+    const targets: unknown[] = [];
+    const stop = followShellWith(host, store, noRead, (target) => {
+      targets.push(target);
+      if (target !== null) {
+        store.set({
+          projectId: target.projectId,
+          view: target.view,
+          viewFields: target.viewFields,
+          hashHistoryMode: "replace",
+        });
+      }
+    });
+    expect(targets).toEqual([
+      {
+        projectId: "B",
+        view: "cs-history",
+        sessionId: null,
+        viewFields: { timeline: "t1" },
+      },
+    ]);
+    expect(store.getSnapshot().projectId).toBe("B");
+    expect(writes.every((w) => w.mode === "replace")).toBe(true);
+    stop();
+  });
+
+  it("pushes on project or view change, replaces on session settle, and handles popstate without pushing", () => {
+    const { host, writes, pop } = hashHost("");
+    const store = createShellStore({ projects: [project("A"), project("B")] });
+    const stop = followShellWith(host, store, noRead);
+
+    store.set({ projectId: "A", hashHistoryMode: "push" });
+    expect(writes.at(-1)).toEqual({ hash: "#project=A", mode: "push" });
+
+    store.set({ sessionId: "s1" });
+    expect(writes.at(-1)).toEqual({ hash: "#project=A&session=s1", mode: "replace" });
+
+    store.set({ view: "cs-history", hashHistoryMode: "push" });
+    expect(writes.at(-1)).toEqual({ hash: "#project=A&view=cs-history&session=s1", mode: "push" });
+
+    const beforePopCount = writes.length;
+    pop("#project=A&session=s1");
+    expect(store.getSnapshot().view).toBeNull();
+    expect(writes.slice(beforePopCount).every((w) => w.mode === "replace")).toBe(true);
+
+    pop("");
+    expect(store.getSnapshot().projectId).toBeNull();
+    stop();
+  });
+});

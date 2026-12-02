@@ -48,6 +48,7 @@ import type {
   OperationCheck,
   OperationContext,
   ProjectId,
+  ProjectInfo,
   ProjectRecord,
   ProjectState,
   RecordFailure,
@@ -1124,44 +1125,62 @@ export class Runner {
   async recover(): Promise<void> {
     const { store } = this.deps;
     const results = await Promise.allSettled(
-      store.listProjects().map((info) =>
-        store.lock(info.id, () => {
-          if (this.disposed) return;
-          for (const record of store.listRecords(info.id)) {
-            if (record.status !== "pending" && record.status !== "running") continue;
-            const waiting = record.status === "running" ? this.waiter(info.path, record) : null;
-            if (waiting !== null) {
-              this.awaiting.set(record.id, { ...waiting, project: info.id });
-              continue;
-            }
-            store.update(info.id, {
-              update: record.id,
-              status: "cancelled",
-              finished_at: new Date().toISOString(),
-              error: RESTARTED,
-            });
-          }
-          sweepCheckpoints(checkpointDir(info.path), (name) => {
-            const record = brandString<RecordId>(name);
-            return (
-              this.awaiting.has(record) || EXECUTING_HERE.has(checkpointFile(info.path, record))
-            );
-          });
-        }),
-      ),
+      store.listProjects().map((info) => this.recoverOne(info)),
     );
-    if (!this.disposed && this.awaiting.size > 0) {
-      for (const operation of new Set([...this.awaiting.values()].map((entry) => entry.operation)))
-        this.scheduleResume(operation);
-      this.graceTimer = setTimeout(() => {
-        this.graceTimer = null;
-        this.expireAwaiting();
-      }, this.deps.resumeGraceMs ?? RESUME_GRACE_MS);
-      // A waiting record never keeps the process alive.
-      this.graceTimer.unref();
-    }
+    this.scheduleAwaitingResume();
     const failure = results.find((result) => result.status === "rejected");
     if (failure !== undefined) throw failure.reason;
+  }
+
+  /**
+   * Recover one newly adopted project's unfinished records and schedule resumption of any checkpointed ones.
+   * @param project - the adopted project.
+   */
+  async recoverProject(project: ProjectId): Promise<void> {
+    const info = this.deps.store.getProject(project);
+    await this.recoverOne(info);
+    this.scheduleAwaitingResume();
+  }
+
+  /** Inspect and recover one project's unfinished records under its store lock. */
+  private recoverOne(info: ProjectInfo): Promise<void> {
+    const { store } = this.deps;
+    return store.lock(info.id, () => {
+      if (this.disposed) return;
+      for (const record of store.listRecords(info.id)) {
+        if (record.status !== "pending" && record.status !== "running") continue;
+        if (this.executing.has(record.id) || this.awaiting.has(record.id)) continue;
+        const waiting = record.status === "running" ? this.waiter(info.path, record) : null;
+        if (waiting !== null) {
+          this.awaiting.set(record.id, { ...waiting, project: info.id });
+          continue;
+        }
+        store.update(info.id, {
+          update: record.id,
+          status: "cancelled",
+          finished_at: new Date().toISOString(),
+          error: RESTARTED,
+        });
+      }
+      sweepCheckpoints(checkpointDir(info.path), (name) => {
+        const record = brandString<RecordId>(name);
+        return this.awaiting.has(record) || EXECUTING_HERE.has(checkpointFile(info.path, record));
+      });
+    });
+  }
+
+  /** Schedule resume passes for waiting records and arm the expiry grace timer when not already armed. */
+  private scheduleAwaitingResume(): void {
+    if (this.disposed || this.awaiting.size === 0) return;
+    for (const operation of new Set([...this.awaiting.values()].map((entry) => entry.operation)))
+      this.scheduleResume(operation);
+    if (this.graceTimer !== null) return;
+    this.graceTimer = setTimeout(() => {
+      this.graceTimer = null;
+      this.expireAwaiting();
+    }, this.deps.resumeGraceMs ?? RESUME_GRACE_MS);
+    // A waiting record never keeps the process alive.
+    this.graceTimer.unref();
   }
 
   /**
