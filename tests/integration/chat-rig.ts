@@ -38,14 +38,18 @@ export const PROJECT_TOOLS = [
  * operations only the user runs (asset.import, asset.review) have no tool.
  */
 export const ASSET_TOOLS = [
+  "cs_asset_cut_segment",
   "cs_asset_delete",
   "cs_asset_folder_create",
   "cs_asset_folder_delete",
   "cs_asset_folder_update",
+  "cs_asset_grab_still",
   "cs_asset_list",
   "cs_asset_move",
   "cs_asset_tag",
 ];
+
+export const AUDIOEDIT_TOOLS = ["cs_audioedit_speed", "cs_audioedit_split"];
 
 /**
  * The tools of the workflow component's operations (@cs/workflow). The operations only the user
@@ -176,6 +180,7 @@ export const LIBRARY_TOOLS = ["cs_library_list"];
 export const BUNDLE_TOOLS = [
   ...PROJECT_TOOLS,
   ...ASSET_TOOLS,
+  ...AUDIOEDIT_TOOLS,
   ...WORKFLOW_TOOLS,
   ...GEN_TOOLS,
   ...CHAR_TOOLS,

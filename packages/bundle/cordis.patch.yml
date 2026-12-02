@@ -60,6 +60,11 @@
     - id: cs-asset
       name: "@cs/asset"
 
+    # Audio editing feature component: splits audio into WAV pieces by pauses or timestamps
+    # and retimes audio with pitch preservation via ffmpeg (`audioedit.split`, `audioedit.speed`).
+    - id: cs-audio-edit
+      name: "@cs/audio-edit"
+
     # The workflow feature component: a project's ComfyUI workflows (graph templates with exposed
     # fields), made from uploaded files and changed only through graph patches saved as variants.
     - id: cs-workflow

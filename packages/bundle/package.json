@@ -18,6 +18,7 @@
   "dependencies": {
     "@cs/api": "workspace:*",
     "@cs/asset": "workspace:*",
+    "@cs/audio-edit": "workspace:*",
     "@cs/blender": "workspace:*",
     "@cs/catalog": "workspace:*",
     "@cs/character": "workspace:*",

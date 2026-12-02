@@ -107,9 +107,10 @@ export async function mount() {
     imports,
     defined,
     /** Put bytes into the store (not yet in the project's library) and get the asset's ID. */
-    stored(name: string): AssetId {
+    stored(name: string, mime = "image/png"): AssetId {
       const id = m.assets.add(name);
-      store.entries.set(id, storedAsset(id, `${name}.png`));
+      const ext = mime.startsWith("video/") ? "mp4" : "png";
+      store.entries.set(id, storedAsset(id, `${name}.${ext}`, mime));
       return id;
     },
     /** An asset the project layer's store holds but the asset store has no entry for. */
