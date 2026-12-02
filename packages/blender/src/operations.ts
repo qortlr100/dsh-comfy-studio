@@ -2,7 +2,7 @@
  * The three operations of the Blender component: `blender.render` (a background render on the worker whose outputs
  * enter the project as assets), `blender.settings` (whether an agent's render runs at once) and `blender.status` (a
  * read of the worker and of one render). The host registers them only while a worker address is configured. The
- * design is `docs/archive/PLAN_2-7.md`.
+ * design is `docs/archive/PLAN_2-7.md` and `docs/archive/PLAN_5-0.md`.
  *
  * Text that reaches the model or a path, and how it is bounded:
  * - The worker's error text and log tail reach the record's error message: capped by the client
@@ -31,12 +31,16 @@ import type {
 } from "@cs/project/types";
 import { z as zod } from "zod";
 import { REAL_TIMERS, WorkerError, type Timers, type WorkerClient } from "./client.ts";
+import { checkpointValue, readBlenderCheckpoint, type BlenderCheckpoint } from "./checkpoint.ts";
 import { buildHeader, uploadName, withHeader, type HeaderInput } from "./header.ts";
 import {
   localFailure,
+  RENDER_FAILURES,
   render,
   RenderRegistry,
+  resumeRender,
   type RenderFile,
+  type RenderOutcome,
   type RenderTiming,
 } from "./render.ts";
 import { hasScript, normalize, scriptProblem, toWorker } from "./settings.ts";
@@ -64,8 +68,6 @@ export interface BlenderDeps {
   assets: Pick<AssetReader, "has" | "get" | "read" | "path">;
   /** The renders of this process, for `blender.status`. */
   registry: RenderRegistry;
-  /** Aborted when the plugin goes down: running renders are cancelled and deleted on the worker. */
-  lifetime?: AbortSignal;
   /** For tests. */
   timing?: Partial<RenderTiming>;
   timers?: Timers;
@@ -81,8 +83,9 @@ const BASE = {
   deterministic: false,
 } as const;
 
-/** The code of a render the plugin's shutdown ended. */
-const PLUGIN_STOPPED = "plugin_stopped";
+/** The failure message when `blender.render` resumes after a restart with an unreadable checkpoint. */
+export const CANNOT_RESUME_RENDER =
+  "This render could not be resumed after DSH restarted because its saved checkpoint is unreadable. Start the render again.";
 
 const renderSchema = zod
   .object({
@@ -483,6 +486,7 @@ export function blenderOperations(deps: BlenderDeps): OperationSpec[] {
     outputs: [{ role: "output", type: "any" }],
     resource: "none",
     background: true,
+    resumable: true,
     agent: (state) => (state.components.blender?.settings.agent_run === true ? "run" : "propose"),
     omitParamsFromResult: true,
     summarize(record) {
@@ -508,6 +512,21 @@ export function blenderOperations(deps: BlenderDeps): OperationSpec[] {
     },
     async execute(context) {
       const params = renderParams(context.params);
+      if (context.checkpoint !== null) {
+        const saved = readBlenderCheckpoint(context.checkpoint);
+        if (saved === null) {
+          throw new OperationFailure(RENDER_FAILURES.cannotResume, CANNOT_RESUME_RENDER);
+        }
+        const hasBlend = context.inputs.some((input) => input.role === BLENDER_INPUT_ROLES.blend);
+        let settings: RenderSettings;
+        try {
+          settings = normalize(params, hasBlend);
+        } catch (error) {
+          if (error instanceof ProjectError) throw new OperationFailure(error.code, error.message);
+          throw error;
+        }
+        return await runResumedRender(deps, context, settings, saved, timers);
+      }
       const fail = failInput;
       const of = (role: string): AssetId[] =>
         context.inputs
@@ -622,89 +641,34 @@ function summaryOf(record: ProjectRecord): string {
 }
 
 /**
- * Run a checked render and import its outputs.
+ * Read the worker's Blender version for the render report; returns null when unreachable.
+ * @param deps - the host.
+ */
+async function readBlenderVersion(deps: BlenderDeps): Promise<string | null> {
+  try {
+    return (await deps.worker.health({ timeoutMs: deps.statusMs ?? STATUS_TIMEOUT_MS })).blender;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Import the rendered files into the project and build the final render report.
  * @param deps - the host.
  * @param context - the running call.
- * @param plan - the checked call.
- * @param timers - the timers.
+ * @param settings - normalized render settings.
+ * @param blender - the Blender version string from `/health`, or null.
+ * @param outcome - downloaded outputs and worker timing.
  * @returns the outputs and the report.
  */
-async function runRender(
+function importRenderOutcome(
   deps: BlenderDeps,
   context: OperationContext,
-  plan: Plan,
-  timers: Timers,
-): Promise<{ outputs: AssetId[]; report: Record<string, unknown> }> {
-  const files: RenderFile[] = [];
-  try {
-    if (plan.scene !== null) {
-      files.push({ upload: WORKER_SCENE_FILE, ...localFile(deps, plan.scene, context, 0) });
-    }
-    const uploaded = new Set<string>();
-    for (const input of plan.files) {
-      if (uploaded.has(input.upload)) continue;
-      uploaded.add(input.upload);
-      files.push({ upload: input.upload, ...localFile(deps, input, context, uploaded.size) });
-    }
-  } catch (error) {
-    throw localFailure("write", error, deps.onWarning);
-  }
-  for (const file of files) {
-    if (file.size > BLENDER_LIMITS.fileBytes) {
-      throw new OperationFailure(
-        "invalid_inputs",
-        `An input file is larger than ${String(BLENDER_LIMITS.fileBytes / 1024 / 1024)} MiB.`,
-      );
-    }
-  }
-  // The Blender version for the report; a worker that does not answer here fails at the job's creation.
-  let blender: string | null = null;
-  try {
-    blender = (await deps.worker.health({ timeoutMs: deps.statusMs ?? STATUS_TIMEOUT_MS })).blender;
-  } catch {
-    blender = null;
-  }
-
-  const record = context.record?.id ?? "read";
-  const signal =
-    deps.lifetime === undefined ? context.signal : AbortSignal.any([context.signal, deps.lifetime]);
-  deps.registry.start(record);
-  let outcome: Awaited<ReturnType<typeof render>>;
-  try {
-    outcome = await render({
-      worker: deps.worker,
-      request: {
-        ...(plan.script === null ? {} : { script: plan.script }),
-        settings: toWorker(plan.settings),
-        files: files.map((file) => file.upload),
-      },
-      files,
-      signal,
-      scratchDir: context.scratchDir,
-      ...(deps.timing === undefined ? {} : { timing: deps.timing }),
-      timers,
-      onJob: (job) => {
-        deps.registry.setJob(record, job);
-      },
-      onStatus: (job) => {
-        deps.registry.update(record, job);
-      },
-      ...(deps.onWarning === undefined ? {} : { onWarning: deps.onWarning }),
-    });
-  } catch (error) {
-    if (!context.signal.aborted && deps.lifetime?.aborted === true) {
-      throw new OperationFailure(
-        PLUGIN_STOPPED,
-        "DSH stopped while the render ran, so its job was cancelled on the worker. Start the render again.",
-      );
-    }
-    throw error;
-  } finally {
-    deps.registry.end(record);
-  }
-
+  settings: RenderSettings,
+  blender: string | null,
+  outcome: RenderOutcome,
+): { outputs: AssetId[]; report: Record<string, unknown> } {
   const short = outcome.job.slice(0, 8);
-  const settings = plan.settings;
   const frames =
     outcome.frames ??
     (settings.frame_start === null || settings.frame_end === null
@@ -751,6 +715,122 @@ async function runRender(
     blender,
   };
   return { outputs, report: { ...report } };
+}
+
+/**
+ * Run a checked render, save its checkpoint once started, and import its outputs.
+ * @param deps - the host.
+ * @param context - the running call.
+ * @param plan - the checked call.
+ * @param timers - the timers.
+ * @returns the outputs and the report.
+ */
+async function runRender(
+  deps: BlenderDeps,
+  context: OperationContext,
+  plan: Plan,
+  timers: Timers,
+): Promise<{ outputs: AssetId[]; report: Record<string, unknown> }> {
+  const files: RenderFile[] = [];
+  try {
+    if (plan.scene !== null) {
+      files.push({ upload: WORKER_SCENE_FILE, ...localFile(deps, plan.scene, context, 0) });
+    }
+    const uploaded = new Set<string>();
+    for (const input of plan.files) {
+      if (uploaded.has(input.upload)) continue;
+      uploaded.add(input.upload);
+      files.push({ upload: input.upload, ...localFile(deps, input, context, uploaded.size) });
+    }
+  } catch (error) {
+    throw localFailure("write", error, deps.onWarning);
+  }
+  for (const file of files) {
+    if (file.size > BLENDER_LIMITS.fileBytes) {
+      throw new OperationFailure(
+        "invalid_inputs",
+        `An input file is larger than ${String(BLENDER_LIMITS.fileBytes / 1024 / 1024)} MiB.`,
+      );
+    }
+  }
+  // The Blender version for the report; a worker that does not answer here fails at the job's creation.
+  const blender = await readBlenderVersion(deps);
+
+  const record = context.record?.id ?? "read";
+  deps.registry.start(record);
+  let outcome: RenderOutcome;
+  try {
+    outcome = await render({
+      worker: deps.worker,
+      request: {
+        ...(plan.script === null ? {} : { script: plan.script }),
+        settings: toWorker(plan.settings),
+        files: files.map((file) => file.upload),
+      },
+      files,
+      signal: context.signal,
+      scratchDir: context.scratchDir,
+      ...(deps.timing === undefined ? {} : { timing: deps.timing }),
+      timers,
+      onJob: (job) => {
+        deps.registry.setJob(record, job);
+      },
+      onStarted: (job) => {
+        context.saveCheckpoint(checkpointValue(job, new Date().toISOString()));
+      },
+      onStatus: (job) => {
+        deps.registry.update(record, job);
+      },
+      ...(deps.onWarning === undefined ? {} : { onWarning: deps.onWarning }),
+    });
+  } finally {
+    deps.registry.end(record);
+  }
+
+  return importRenderOutcome(deps, context, plan.settings, blender, outcome);
+}
+
+/**
+ * Resume a render started before a host restart from its checkpoint and import its outputs.
+ * @param deps - the host.
+ * @param context - the running call.
+ * @param settings - normalized render settings.
+ * @param saved - validated checkpoint containing job ID and start time.
+ * @param timers - the timers.
+ * @returns the outputs and the report.
+ */
+async function runResumedRender(
+  deps: BlenderDeps,
+  context: OperationContext,
+  settings: RenderSettings,
+  saved: BlenderCheckpoint,
+  timers: Timers,
+): Promise<{ outputs: AssetId[]; report: Record<string, unknown> }> {
+  const blender = context.signal.aborted ? null : await readBlenderVersion(deps);
+  const record = context.record?.id ?? "read";
+  deps.registry.start(record);
+  deps.registry.setJob(record, saved.job);
+  let outcome: RenderOutcome;
+  try {
+    outcome = await resumeRender({
+      worker: deps.worker,
+      job: saved.job,
+      startedAt: saved.started_at,
+      settings: toWorker(settings),
+      signal: context.signal,
+      scratchDir: context.scratchDir,
+      ...(deps.timing === undefined ? {} : { timing: deps.timing }),
+      timers,
+      onStatus: (job) => {
+        deps.registry.update(record, job);
+      },
+      ...(deps.onWarning === undefined ? {} : { onWarning: deps.onWarning }),
+    });
+  } finally {
+    deps.registry.end(record);
+  }
+
+  return importRenderOutcome(deps, context, settings, blender, outcome);
 }
 
 /**

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ComfyClient, ComfyError, ComfyValidationError } from "./client.ts";
+import { ComfyClient, ComfyError, ComfyUnknownJobError, ComfyValidationError } from "./client.ts";
 import { standIn } from "./testing/support.ts";
 
-type Call = { url: string; headers: Record<string, string>; body?: string };
+type Call = { url: string; headers: Record<string, string>; body?: string; form?: FormData };
 
 function mockFetch(handler: (url: string) => Response) {
   const calls: Call[] = [];
@@ -14,6 +14,7 @@ function mockFetch(handler: (url: string) => Response) {
         url,
         headers: { ...standIn<Record<string, string> | undefined>(init?.headers) },
         body: typeof init?.body === "string" ? init.body : undefined,
+        form: init?.body instanceof FormData ? init.body : undefined,
       });
       return handler(url);
     }),
@@ -604,5 +605,47 @@ describe("ComfyClient", () => {
     const cloud = new ComfyClient({ kind: "cloud", baseUrl: "https://c.example", apiKey: "k" });
     expect(cloud.listSavedWorkflows).toBeUndefined();
     expect(cloud.readSavedWorkflow).toBeUndefined();
+  });
+
+  it("distinguishes Cloud /job/{id}/status 404 as ComfyUnknownJobError and handles cancel 404", async () => {
+    mockFetch((url) => {
+      if (url.endsWith("/api/job/missing/status"))
+        return Response.json({ message: "job not found" }, { status: 404 });
+      if (url.endsWith("/api/job/boom/status")) return new Response("down", { status: 500 });
+      if (url.endsWith("/api/job/j1/status")) return Response.json({ status: "success" });
+      if (url.endsWith("/api/history_v2/j1")) return new Response("no history", { status: 404 });
+      if (url.endsWith("/api/queue"))
+        return url.includes("cloud")
+          ? Response.json({ queue_running: [], queue_pending: [] })
+          : Response.json({});
+      return new Response("not found", { status: 404 });
+    });
+    const cloud = cloudClient();
+    const unknown = await cloud.result("missing").catch((e: unknown) => e);
+    expect(unknown).toBeInstanceOf(ComfyUnknownJobError);
+    expect(unknown).toMatchObject({ status: 404 });
+
+    // A 404 on `/history_v2/{id}` or on a local `/history/{id}` is a plain ComfyError, not unknown job.
+    const missingHistory = await cloud.result("j1").catch((e: unknown) => e);
+    expect(missingHistory).toBeInstanceOf(ComfyError);
+    expect(missingHistory).not.toBeInstanceOf(ComfyUnknownJobError);
+
+    const local = new ComfyClient({ kind: "local", baseUrl: "http://gpu:8188", apiKey: null });
+    const localMissing = await local.result("p1").catch((e: unknown) => e);
+    expect(localMissing).toBeInstanceOf(ComfyError);
+    expect(localMissing).not.toBeInstanceOf(ComfyUnknownJobError);
+
+    // Cancel returns "canceled" when Cloud /status answers 404 for an unqueued job, and still fails on 500.
+    expect(await cloud.cancel("missing")).toBe("canceled");
+    await expect(cloud.cancel("boom")).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("sends overwrite=false by default and overwrite=true when requested in uploadImage", async () => {
+    const calls = mockFetch(() => Response.json({ name: "in.png", subfolder: "", type: "input" }));
+    const client = new ComfyClient({ kind: "local", baseUrl: "http://gpu:8188", apiKey: null });
+    await client.uploadImage(new Blob([new Uint8Array([1, 2])]), "in.png");
+    await client.uploadImage(new Blob([new Uint8Array([1, 2])]), "in.png", { overwrite: true });
+    expect(calls[0]?.form?.get("overwrite")).toBe("false");
+    expect(calls[1]?.form?.get("overwrite")).toBe("true");
   });
 });

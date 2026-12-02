@@ -83,9 +83,36 @@ export interface RenderInput {
   now?: () => number;
   /** Told the job's ID once the worker made it. */
   onJob?: (id: string) => void;
+  /** Told once all files are uploaded and the worker has started the job. */
+  onStarted?: (id: string) => void;
   /** Told each state read while the job runs. */
   onStatus?: (job: WorkerJob) => void;
   /** Told what went wrong behind the render's own outcome (a failed cleanup call, a local error's details). */
+  onWarning?: (message: string) => void;
+}
+
+/** What resuming a render that an earlier process started needs. */
+export interface ResumeRenderInput {
+  worker: WorkerClient;
+  /** The worker job ID saved before the restart. */
+  job: string;
+  /** ISO-8601 UTC timestamp saved when the job started on the worker. */
+  startedAt: string;
+  /** Render settings of the record (`toWorker(normalize(...))`), for frame/output checks and deadlines. */
+  settings: WorkerJobRequest["settings"];
+  /** Stops the resumed render: the job is cancelled and deleted on the worker. */
+  signal: AbortSignal;
+  /** Where the outputs are downloaded to. */
+  scratchDir: string;
+  timing?: Partial<RenderTiming>;
+  timers?: Timers;
+  /** A clock in milliseconds, for the tolerances and the deadlines; `performance.now` by default. */
+  now?: () => number;
+  /** Wall clock in milliseconds (`Date.now` by default), used with `startedAt` to keep pre-restart elapsed time. */
+  wallNow?: () => number;
+  /** Told each state read while the job runs. */
+  onStatus?: (job: WorkerJob) => void;
+  /** Told what went wrong behind the render's own outcome. */
   onWarning?: (message: string) => void;
 }
 
@@ -133,6 +160,8 @@ export const RENDER_FAILURES = {
   output: "bad_output",
   /** A local file could not be read or written. */
   local: "local_file",
+  /** The render's saved checkpoint could not be read after a restart. */
+  cannotResume: "cannot_resume",
 } as const;
 
 /** The message of a render the caller's signal stopped. */
@@ -252,20 +281,20 @@ function failedRender(job: WorkerJob): OperationFailure {
 /**
  * Check the frame range a job read reports.
  * @param job - a job read.
- * @param request - the job's request.
+ * @param settings - the job's settings.
  * @throws OperationFailure `too_many_frames` when the range is longer than a render may be.
  */
-function checkFrames(job: WorkerJob, request: WorkerJobRequest): void {
+function checkFrames(job: WorkerJob, settings: WorkerJobRequest["settings"]): void {
   if (job.frameStart === null || job.frameEnd === null) return;
   const span = job.frameEnd - job.frameStart + 1;
-  const png = request.settings.output === "png";
+  const png = settings.output === "png";
   const limit = png ? BLENDER_LIMITS.pngFrames : BLENDER_LIMITS.frames;
   if (span <= limit) return;
   const range = `${String(job.frameStart)}-${String(job.frameEnd)} (${String(span)} frames)`;
   const most = `a render has at most ${String(limit)} frames${png ? " as png (one image asset each)" : ""}`;
   throw new OperationFailure(
     RENDER_FAILURES.frames,
-    request.settings.frameStart === undefined
+    settings.frameStart === undefined
       ? `The .blend file's own frame range is ${range}; ${most}, so the render was given up. Pass frame_start and ` +
           "frame_end to render a part of it."
       : `The render worker reports a frame range of ${range}, more than this render asked for; ${most}, so the ` +
@@ -404,16 +433,86 @@ export async function render(input: RenderInput): Promise<RenderOutcome> {
   }
   input.onJob?.(id);
 
+  return await followAndCollect({
+    worker,
+    job: id,
+    settings: request.settings,
+    signal,
+    scratchDir: input.scratchDir,
+    timing,
+    timers,
+    now,
+    priorMs: 0,
+    prepare: async () => {
+      if (signal.aborted) throw new Error(STOPPED_MESSAGE);
+      for (const file of input.files)
+        await worker.upload(id, file.upload, file.path, file.size, signal);
+      await worker.start(id, { signal });
+      input.onStarted?.(id);
+    },
+    ...(input.onStatus === undefined ? {} : { onStatus: input.onStatus }),
+    ...(input.onWarning === undefined ? {} : { onWarning: input.onWarning }),
+  });
+}
+
+/**
+ * Resume a render whose job an earlier process already uploaded and started on the worker.
+ * @param input - the worker, the job ID, its start time, the settings, the signal and the scratch directory.
+ * @returns the downloaded outputs and what the worker said about the job.
+ * @throws OperationFailure with a code of {@link RENDER_FAILURES} for a render that did not finish; Error
+ *   {@link STOPPED_MESSAGE} when the signal stopped it.
+ */
+export async function resumeRender(input: ResumeRenderInput): Promise<RenderOutcome> {
+  const timers = input.timers ?? REAL_TIMERS;
+  const timing: RenderTiming = { ...BLENDER_TIMING, ...input.timing };
+  const now = input.now ?? (() => performance.now());
+  const wallNow = input.wallNow ?? Date.now;
+  const startedAtMs = Date.parse(input.startedAt);
+  const priorMs = Number.isFinite(startedAtMs) ? Math.max(0, wallNow() - startedAtMs) : 0;
+
+  return await followAndCollect({
+    worker: input.worker,
+    job: input.job,
+    settings: input.settings,
+    signal: input.signal,
+    scratchDir: input.scratchDir,
+    timing,
+    timers,
+    now,
+    priorMs,
+    prepare: null,
+    ...(input.onStatus === undefined ? {} : { onStatus: input.onStatus }),
+    ...(input.onWarning === undefined ? {} : { onWarning: input.onWarning }),
+  });
+}
+
+interface FollowInput {
+  worker: WorkerClient;
+  job: string;
+  settings: WorkerJobRequest["settings"];
+  signal: AbortSignal;
+  scratchDir: string;
+  timing: RenderTiming;
+  timers: Timers;
+  now: () => number;
+  priorMs: number;
+  prepare: (() => Promise<void>) | null;
+  onStatus?: (job: WorkerJob) => void;
+  onWarning?: (message: string) => void;
+}
+
+/** Follow a worker job to its end (optionally preparing and starting it first), collect its outputs, and clean up. */
+async function followAndCollect(input: FollowInput): Promise<RenderOutcome> {
+  const { worker, job, settings, signal, scratchDir, timing, timers, now, priorMs, prepare } =
+    input;
   let dir: string | null = null;
   let kept = false;
   /** Whether the job may still run on the worker, so that cleanup cancels it before deleting it. */
   let live = true;
   try {
-    if (signal.aborted) throw new Error(STOPPED_MESSAGE);
-    for (const file of input.files)
-      await worker.upload(id, file.upload, file.path, file.size, signal);
-    await worker.start(id, { signal });
-    const final = await poll(id);
+    if (prepare !== null) await prepare();
+    else if (signal.aborted) throw new Error(STOPPED_MESSAGE);
+    const final = await poll();
     live = false;
     if (final.state === "failed") throw failedRender(final);
     if (final.state === "cancelled") {
@@ -423,21 +522,21 @@ export async function render(input: RenderInput): Promise<RenderOutcome> {
       );
     }
     // The range of a .blend file may show only now.
-    checkFrames(final, request);
-    const picked = pickOutputs(final, request.settings.output);
-    dir = await mkdtemp(join(input.scratchDir, "render-"));
+    checkFrames(final, settings);
+    const picked = pickOutputs(final, settings.output);
+    dir = await mkdtemp(join(scratchDir, "render-"));
     const files: RenderedFile[] = [];
     for (const [index, item] of picked.entries()) {
       const path = join(
         dir,
         item.frame === null ? "output.mp4" : `frame-${String(index + 1).padStart(4, "0")}.png`,
       );
-      await download(id, item, path);
+      await download(item, path);
       files.push({ path, size: item.size, frame: item.frame });
     }
     kept = true;
     return {
-      job: id,
+      job,
       files,
       frames:
         final.frameStart !== null && final.frameEnd !== null
@@ -452,14 +551,14 @@ export async function render(input: RenderInput): Promise<RenderOutcome> {
     }
     throw asFailure(error, input.onWarning);
   } finally {
-    await cleanup(worker, id, live, timing.cleanupMs, input.onWarning);
+    await cleanup(worker, job, live, timing.cleanupMs, input.onWarning);
     if (!kept && dir !== null)
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 
   /** Read the job every `pollMs` until it ends, within the tolerance and the deadlines. */
-  async function poll(job: string): Promise<WorkerJob> {
-    const runLimitMs = request.settings.timeoutSeconds * 1000 + timing.runGraceMs;
+  async function poll(): Promise<WorkerJob> {
+    const runLimitMs = settings.timeoutSeconds * 1000 + timing.runGraceMs;
     let since: number | null = null;
     let waitingSince: number | null = null;
     let runningSince: number | null = null;
@@ -489,20 +588,20 @@ export async function render(input: RenderInput): Promise<RenderOutcome> {
       if (read !== null) {
         input.onStatus?.(read);
         if (terminal(read.state)) return read;
-        checkFrames(read, request);
+        checkFrames(read, settings);
         const at = now();
         if (read.state === "running") {
-          runningSince ??= at;
+          runningSince ??= waitingSince === null ? at - priorMs : at;
           if (at - runningSince >= runLimitMs) {
             throw new OperationFailure(
               RENDER_FAILURES.overdue,
               `The render was still running on the worker ${duration(runLimitMs)} after it started, past its ` +
-                `${duration(request.settings.timeoutSeconds * 1000)} limit, so it was given up and its job cancelled. ` +
+                `${duration(settings.timeoutSeconds * 1000)} limit, so it was given up and its job cancelled. ` +
                 "Render fewer frames, fewer samples or a smaller size.",
             );
           }
         } else {
-          waitingSince ??= at;
+          waitingSince ??= at - priorMs;
           if (at - waitingSince >= timing.queueMs) {
             throw new OperationFailure(
               RENDER_FAILURES.queue,
@@ -517,7 +616,7 @@ export async function render(input: RenderInput): Promise<RenderOutcome> {
   }
 
   /** Download one output, trying again after a transient failure for `unreachableMs` from its first failure. */
-  async function download(job: string, item: Picked, path: string): Promise<void> {
+  async function download(item: Picked, path: string): Promise<void> {
     let firstFailure: number | null = null;
     for (;;) {
       try {

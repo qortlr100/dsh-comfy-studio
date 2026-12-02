@@ -38,7 +38,7 @@ export interface ComfyBackend {
    */
   knows?(promptId: string): Promise<boolean>;
   /** Puts a file where LoadImage-style nodes read it; returns the value for the field. */
-  uploadImage(file: Blob, filename: string): Promise<string>;
+  uploadImage(file: Blob, filename: string, options?: UploadOptions): Promise<string>;
   /** Streams an output (or, with `type: "input"`, an input) file. */
   view(file: ViewRef): Promise<{ body: ReadableStream<Uint8Array>; contentType: string | null }>;
   /** Live progress socket, for backends that have one. Progress is best effort either way. */
@@ -98,6 +98,12 @@ export const HISTORY_SERVER_KINDS: readonly ComfyServerKind[] = ["local"];
  */
 export const SAVED_WORKFLOW_SERVER_KINDS: readonly ComfyServerKind[] = ["local"];
 
+/** Options for `ComfyBackend.uploadImage`. */
+export interface UploadOptions {
+  /** Whether an existing input file with the same name may be replaced instead of renamed. */
+  overwrite?: boolean;
+}
+
 export type CancelOutcome = "canceled" | "running" | "finished";
 
 /** What `view` needs: an `OutputFile` minus the node, or an input by name. */
@@ -110,6 +116,17 @@ export class ComfyError extends Error {
   constructor(message: string, status?: number) {
     super(message);
     this.status = status;
+  }
+}
+
+/**
+ * Thrown by `result()` on backends whose job-status endpoint answers HTTP 404 specifically when
+ * the job ID is unknown (Comfy Cloud `/api/job/{id}/status`), distinguishing a lost job from an
+ * unreachable server or a missing output route.
+ */
+export class ComfyUnknownJobError extends ComfyError {
+  constructor(message: string) {
+    super(message, 404);
   }
 }
 

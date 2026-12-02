@@ -11,6 +11,7 @@
  * @module @cs/comfy-provider/run
  */
 import { randomUUID } from "node:crypto";
+import { openAsBlob } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { RequestRejected, type Graph, type GraphRequest, type GraphRunEvent } from "@cs/catalog";
@@ -18,6 +19,7 @@ import type { RunOptions } from "@cs/catalog/types";
 import {
   capBytes,
   ComfyError,
+  ComfyUnknownJobError,
   ComfyValidationError,
   MAX_OUTPUT_BYTES,
   type CancelOutcome,
@@ -225,13 +227,12 @@ async function uploadMedia(
     let value = uploaded.get(item.asset);
     if (value === undefined) {
       const facts = options.assets.get(item.asset);
-      const bytes = options.assets.read(item.asset);
-      if (bytes.byteLength > MAX_INPUT_BYTES) throw new RequestRejected([tooLarge(item.node)]);
+      const blob = await readInputBlob(options.assets, item.asset, facts.mime);
+      if (blob.size > MAX_INPUT_BYTES) throw new RequestRejected([tooLarge(item.node)]);
       try {
-        value = await backend.uploadImage(
-          new Blob([Uint8Array.from(bytes)], { type: facts.mime }),
-          uploadName(item.asset, facts.name, facts.mime),
-        );
+        value = await backend.uploadImage(blob, uploadName(item.asset, facts.name, facts.mime), {
+          overwrite: true,
+        });
       } catch (error) {
         throw failure(error, scrub, "A media input could not be uploaded to the ComfyUI server:");
       }
@@ -239,6 +240,32 @@ async function uploadMedia(
     }
     node.inputs[item.input] = value;
   }
+}
+
+/**
+ * Open an input asset as a `Blob` without copying its bytes: from its file on disk when the
+ * store has one, else from a view over the returned `Uint8Array` when backed by an `ArrayBuffer`.
+ */
+async function readInputBlob(
+  assets: RunOptions["assets"],
+  asset: GraphRequest["media"][number]["asset"],
+  mime: string,
+): Promise<Blob> {
+  const localPath = assets.path?.(asset) ?? null;
+  if (localPath !== null) {
+    try {
+      return await openAsBlob(localPath, { type: mime });
+    } catch {
+      // Fall back to reading bytes when the store path cannot be opened directly.
+    }
+  }
+  const bytes = assets.read(asset);
+  if (bytes.buffer instanceof ArrayBuffer) {
+    return new Blob([new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)], {
+      type: mime,
+    });
+  }
+  return new Blob([Uint8Array.from(bytes)], { type: mime });
 }
 
 /**
@@ -414,13 +441,26 @@ export async function* follow(
           result = await backend.result(run);
           failingSince = null;
         } catch (error) {
-          failingSince ??= now();
-          if (stopDeadline === null && now() - failingSince >= timings.unreachableMs) {
-            throw failure(error, scrub, "The ComfyUI server stopped answering about the run:");
+          if (error instanceof ComfyUnknownJobError) {
+            failingSince = null;
+            lostAnswers += 1;
+            if (lostAnswers >= LOST_ANSWERS) {
+              // The server has no run to cancel.
+              ended = true;
+              throwIfStopped(signal);
+              throw new Error(LOST_RUN_MESSAGE, { cause: error });
+            }
+            nextPoll = now() + timings.pollRetryMs;
+          } else {
+            failingSince ??= now();
+            if (stopDeadline === null && now() - failingSince >= timings.unreachableMs) {
+              throw failure(error, scrub, "The ComfyUI server stopped answering about the run:");
+            }
+            nextPoll = now() + timings.pollRetryMs;
           }
-          nextPoll = now() + timings.pollRetryMs;
         }
         if (result !== null) {
+          if (backend.knows === undefined) lostAnswers = 0;
           if (result.state === "succeeded") {
             ended = true;
             // What the server noted about the run (an output it could not keep) is its own words: scrubbed first.

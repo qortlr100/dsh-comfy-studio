@@ -4,6 +4,7 @@ import { parseObjectInfo, type ApiGraph, type ObjectInfo } from "./workflow.ts";
 import {
   capBytes,
   ComfyError,
+  ComfyUnknownJobError,
   MAX_OUTPUT_BYTES,
   ComfyValidationError,
   HISTORY_SERVER_KINDS,
@@ -13,6 +14,7 @@ import {
   type CancelOutcome,
   type ComfyBackend,
   type SystemStats,
+  type UploadOptions,
 } from "./backend.ts";
 import { assetModelFolders, mergeModelFiles, modelFoldersFor } from "./model-loaders.ts";
 import {
@@ -35,7 +37,14 @@ export interface ComfyConfig {
 }
 
 // Shared with the other backends; re-exported so existing imports keep working.
-export { ComfyError, ComfyValidationError, MAX_OUTPUT_BYTES, type SystemStats } from "./backend.ts";
+export {
+  ComfyError,
+  ComfyUnknownJobError,
+  ComfyValidationError,
+  MAX_OUTPUT_BYTES,
+  type SystemStats,
+  type UploadOptions,
+} from "./backend.ts";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const OBJECT_INFO_TIMEOUT_MS = 60_000;
@@ -478,7 +487,16 @@ export class ComfyClient implements ComfyBackend {
   async result(promptId: string): Promise<HistoryResult> {
     const id = encodeURIComponent(promptId);
     if (this.cfg.kind !== "cloud") return parseHistory(await this.history(promptId), promptId);
-    const status = parseCloudJobStatus(await this.json(`/job/${id}/status`));
+    let rawStatus: unknown;
+    try {
+      rawStatus = await this.json(`/job/${id}/status`);
+    } catch (err) {
+      if (err instanceof ComfyError && err.status === 404) {
+        throw new ComfyUnknownJobError(err.message);
+      }
+      throw err;
+    }
+    const status = parseCloudJobStatus(rawStatus);
     if (status.state !== "succeeded") return status;
     const files = parseCloudOutputs(await this.json(`/history_v2/${id}`), promptId);
     return { state: "succeeded", files };
@@ -500,7 +518,13 @@ export class ComfyClient implements ComfyBackend {
     }
     // Neither queued nor running: it may have just finished. A failed `/history` read throws
     // rather than guessing and dropping a finished run's results.
-    const { state } = await this.result(promptId);
+    let state: HistoryResult["state"];
+    try {
+      ({ state } = await this.result(promptId));
+    } catch (err) {
+      if (err instanceof ComfyUnknownJobError) return "canceled";
+      throw err;
+    }
     return state === "succeeded" || state === "failed" ? "finished" : "canceled";
   }
 
@@ -542,11 +566,11 @@ export class ComfyClient implements ComfyBackend {
   }
 
   /** Uploads a file into the server's input folder for LoadImage-style nodes. */
-  async uploadImage(file: Blob, filename: string): Promise<string> {
+  async uploadImage(file: Blob, filename: string, options?: UploadOptions): Promise<string> {
     const form = new FormData();
     form.set("image", file, filename);
     form.set("type", "input");
-    form.set("overwrite", "false");
+    form.set("overwrite", options?.overwrite === true ? "true" : "false");
     const parsed = uploadSchema.safeParse(
       await this.json("/upload/image", { method: "POST", body: form, timeoutMs: 120_000 }),
     );

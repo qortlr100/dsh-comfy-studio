@@ -3,9 +3,13 @@
  * proposal and under the project setting, a user's render to its end with its assets and report, a failed render, the
  * refusals that write no record and call the worker zero times, a stop, the status read, and the summaries.
  */
-import { agentOrigin, defined, standIn, userOrigin } from "@cs/project/testing/support";
+import { OperationFailure } from "@cs/project";
+import type { OperationResult, ProjectRecord } from "@cs/project/types";
+import { agentOrigin, defined, standIn, tempRoot, userOrigin } from "@cs/project/testing/support";
 import { describe, expect, it, vi } from "vitest";
-import { RENDER_DESCRIPTION } from "./operations.ts";
+import { checkpointValue } from "./checkpoint.ts";
+import { CANNOT_RESUME_RENDER, RENDER_DESCRIPTION } from "./operations.ts";
+import { RENDER_FAILURES, STOPPED_MESSAGE } from "./render.ts";
 import { mount, type Mounted, type RenderOptions } from "./testing/mount.ts";
 import { addressTexts, startFake } from "./testing/support.ts";
 import {
@@ -40,6 +44,7 @@ describe("the operation table", () => {
       component: "blender",
       resource: "none",
       background: true,
+      resumable: true,
       deterministic: false,
       omitParamsFromResult: true,
     });
@@ -510,5 +515,183 @@ describe("summaries", () => {
     f.fake.mode = { kind: "finish" };
     const one = await f.runToEnd({ script: SCRIPT, frame_start: 3, frame_end: 3 });
     expect(spec.summarize(one)).toBe("rendered 1 frame 1280x720 as png");
+  });
+});
+
+/**
+ * Call `blender.render`'s `execute` directly the way the runner does, with stand-ins for `checkpoint`,
+ * `saveCheckpoint`, and `importAsset`.
+ */
+function executeRender(
+  f: Mounted,
+  params: Record<string, unknown>,
+  checkpoint: unknown,
+  options: { signal?: AbortSignal; record?: ProjectRecord | null } = {},
+) {
+  const spec = f.spec(BLENDER_OPERATIONS.render);
+  const saves: unknown[] = [];
+  const promise: Promise<OperationResult> = spec.execute({
+    project: f.project,
+    record: options.record ?? null,
+    params,
+    inputs: [],
+    state: f.state(),
+    scratchDir: tempRoot(),
+    signal: options.signal ?? new AbortController().signal,
+    importAsset: (source, meta) => f.assets.importAsset(f.project, source, meta, null),
+    progress: () => undefined,
+    checkpoint: standIn(checkpoint),
+    saveCheckpoint: (value) => {
+      saves.push(structuredClone(value));
+    },
+  });
+  return { promise, saves };
+}
+
+describe("a resumed render", () => {
+  it("saves a minimal v1 checkpoint once the worker starts the job", async () => {
+    const f = await setup();
+    f.fake.mode = { kind: "hold-running" };
+    const controller = new AbortController();
+
+    const exec = executeRender(f, { script: SCRIPT, frame_start: 1, frame_end: 4 }, null, {
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => {
+      expect(exec.saves).toHaveLength(1);
+    });
+
+    const job = f.fake.only().id;
+    const saved = exec.saves[0];
+    expect(saved).toEqual({
+      v: 1,
+      job,
+      started_at: expect.any(String),
+    });
+    const text = JSON.stringify(saved);
+    for (const forbidden of [...addressTexts(f.fake), "http", "bpy", "primitive_cube_add", "/"]) {
+      expect(text).not.toContain(forbidden);
+    }
+
+    controller.abort();
+    await expect(exec.promise).rejects.toThrow(STOPPED_MESSAGE);
+  });
+
+  it("resumes a running worker job from checkpoint, updates registry, and imports outputs", async () => {
+    const f = await setup();
+    f.fake.mode = { kind: "hold-running" };
+    const request = {
+      script: SCRIPT,
+      settings: {
+        fps: 24,
+        width: 1280,
+        height: 720,
+        samples: 32,
+        output: "mp4" as const,
+        timeoutSeconds: 3600,
+        frameStart: 1,
+        frameEnd: 10,
+      },
+      files: [],
+    };
+    const job = await f.worker.createJob(request);
+    await f.worker.start(job);
+    f.fake.requests.length = 0;
+
+    const record = standIn<ProjectRecord>({ id: "rec-resumed" });
+    const exec = executeRender(
+      f,
+      { script: SCRIPT, frame_start: 1, frame_end: 10 },
+      checkpointValue(job, new Date().toISOString()),
+      { record },
+    );
+
+    f.fake.advance(job, 5);
+    await vi.waitFor(() => {
+      expect(f.registry.get("rec-resumed")).toEqual({
+        job,
+        last: expect.objectContaining({
+          state: "running",
+          frame: 5,
+          frameStart: 1,
+          frameEnd: 10,
+        }),
+      });
+    });
+
+    f.fake.release();
+    const result = await exec.promise;
+
+    expect(result.outputs).toHaveLength(1);
+    expect(exec.saves).toEqual([]);
+    expect(f.fake.calls("POST", /^\/jobs$/)).toEqual([]);
+    expect(f.fake.calls("PUT")).toEqual([]);
+    expect(f.fake.calls("POST", /\/start$/)).toEqual([]);
+    expect(f.fake.deleted).toEqual([job]);
+    expect(f.registry.get("rec-resumed")).toBeUndefined();
+    expect(f.counting.live()).toBe(0);
+  });
+
+  it("refuses corrupt checkpoints with cannot_resume and zero worker calls", async () => {
+    const f = await setup();
+    const corrupt = [
+      "not-an-object",
+      { v: 2, job: "a".repeat(32), started_at: new Date().toISOString() },
+      { v: 1, job: "not-hex", started_at: new Date().toISOString() },
+      { v: 1, job: "a".repeat(32), started_at: "not-a-date" },
+      { v: 1, job: "a".repeat(32), started_at: new Date().toISOString(), url: "http://secret" },
+    ];
+
+    for (const bad of corrupt) {
+      const caught = await executeRender(f, { script: SCRIPT }, bad).promise.then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(caught).toBeInstanceOf(OperationFailure);
+      expect(caught).toMatchObject({
+        code: RENDER_FAILURES.cannotResume,
+        message: CANNOT_RESUME_RENDER,
+      });
+    }
+    expect(f.fake.requests).toEqual([]);
+  });
+
+  it("cancels and deletes the worker job when aborted while resumed", async () => {
+    const f = await setup();
+    f.fake.mode = { kind: "hold-running" };
+    const job = await f.worker.createJob({
+      script: SCRIPT,
+      settings: {
+        fps: 24,
+        width: 1280,
+        height: 720,
+        samples: 32,
+        output: "mp4",
+        timeoutSeconds: 3600,
+      },
+      files: [],
+    });
+    await f.worker.start(job);
+    f.fake.requests.length = 0;
+
+    const controller = new AbortController();
+    const record = standIn<ProjectRecord>({ id: "rec-abort" });
+    const exec = executeRender(
+      f,
+      { script: SCRIPT },
+      checkpointValue(job, new Date().toISOString()),
+      { signal: controller.signal, record },
+    );
+
+    await vi.waitFor(() => {
+      expect(f.registry.get("rec-abort")?.last?.state).toBe("running");
+    });
+    controller.abort();
+
+    await expect(exec.promise).rejects.toThrow(STOPPED_MESSAGE);
+    expect(f.fake.calls("POST", /\/cancel$/)).toHaveLength(1);
+    expect(f.fake.deleted).toEqual([job]);
+    expect(f.registry.get("rec-abort")).toBeUndefined();
+    expect(f.counting.live()).toBe(0);
   });
 });

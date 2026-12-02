@@ -99,6 +99,8 @@ export const BLENDER_TIMING = {
 export interface Config {
   /** The render worker's address (`http://host:port`); absent: no render operations are registered. */
   baseURL?: string;
+  /** Milliseconds between worker status polls; defaults to `BLENDER_TIMING.pollMs`. */
+  pollMs?: number;
 }
 
 /** The `blender` state slice. */

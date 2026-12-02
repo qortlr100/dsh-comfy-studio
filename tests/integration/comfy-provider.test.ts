@@ -306,6 +306,16 @@ describe("a registered ComfyUI server", () => {
     expect(templateAfter).toEqual(templateBefore);
     const stored = JSON.parse((await assetBytes(page, String(templateAfter?.graph))).toString());
     expect(stored["1"].inputs.image).toBe("cs-test-input.png");
+
+    // Reusing the same asset uploads with `overwrite=true`, so the hashed name never gets a `(1)` copy.
+    const again = await startRun(page, project, { workflow, media_fields: ["1.image"] }, [
+      { role: "media", ref: asset },
+    ]);
+    expect(again.status).toBe(200);
+    const againEnded = await waitEnded(page, project, again.body.id);
+    expect(againEnded.status).toBe("done");
+    expect(comfy.uploads.at(-1)?.name).toBe(upload?.name);
+    expect(comfy.prompts.at(-1)?.graph["1"]?.inputs["image"]).toBe(upload?.name);
   });
 
   test("a server that refuses the submission ends the run `not_queued` and is no run", async () => {

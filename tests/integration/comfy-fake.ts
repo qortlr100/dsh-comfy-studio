@@ -826,25 +826,26 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
     }
 
     if (path === "/upload/image" && method === "POST") {
-      const part = multipartFile(
-        await readBody(request),
-        request.headers["content-type"] ?? "",
-        "image",
-      );
+      const rawBody = await readBody(request);
+      const contentType = request.headers["content-type"] ?? "";
+      const part = multipartFile(rawBody, contentType, "image");
       if (part === null) {
         send(400, { error: "no file" });
         return;
       }
+      const overwrite = multipartField(rawBody, contentType, "overwrite") === "true";
       // ComfyUI renames instead of overwriting when the form says `overwrite=false`.
       let name = part.filename;
-      for (let n = 1; uploadedNames.includes(name); n++) {
-        const dot = part.filename.lastIndexOf(".");
-        name =
-          dot < 0
-            ? `${part.filename} (${n})`
-            : `${part.filename.slice(0, dot)} (${n})${part.filename.slice(dot)}`;
+      if (!overwrite) {
+        for (let n = 1; uploadedNames.includes(name); n++) {
+          const dot = part.filename.lastIndexOf(".");
+          name =
+            dot < 0
+              ? `${part.filename} (${n})`
+              : `${part.filename.slice(0, dot)} (${n})${part.filename.slice(dot)}`;
+        }
       }
-      uploadedNames.push(name);
+      if (!uploadedNames.includes(name)) uploadedNames.push(name);
       uploads.push({ name, bytes: part.bytes });
       send(200, { name, subfolder: "", type: "input" });
       return;
@@ -1005,14 +1006,13 @@ async function readBody(request: IncomingMessage): Promise<Buffer> {
 }
 
 /**
- * The file part named `field` of a multipart body.
- * @returns its file name and byte length, or null when there is none.
+ * One named part of a multipart body, with its optional file name and raw data slice.
  */
-function multipartFile(
+function multipartPart(
   body: Buffer,
   contentType: string,
   field: string,
-): { filename: string; bytes: number } | null {
+): { filename: string | undefined; data: Buffer } | null {
   const boundary = /boundary=(?:"([^"]+)"|([^;]+))/.exec(contentType);
   const delimiter = Buffer.from(`--${boundary?.[1] ?? boundary?.[2] ?? ""}`);
   let from = body.indexOf(delimiter);
@@ -1025,15 +1025,40 @@ function multipartFile(
     if (split >= 0) {
       const headers = part.subarray(0, split).toString("utf8");
       const name = /name="([^"]*)"/.exec(headers)?.[1];
-      const filename = /filename="([^"]*)"/.exec(headers)?.[1];
-      if (name === field && filename !== undefined) {
+      if (name === field) {
+        const filename = /filename="([^"]*)"/.exec(headers)?.[1];
         // The part's data is followed by the CRLF before the next delimiter.
-        return { filename, bytes: Math.max(0, part.length - split - 4 - 2) };
+        const end = Math.max(split + 4, part.length - 2);
+        return { filename, data: part.subarray(split + 4, end) };
       }
     }
     from = next;
   }
   return null;
+}
+
+/**
+ * The file part named `field` of a multipart body.
+ * @returns its file name and byte length, or null when there is none.
+ */
+function multipartFile(
+  body: Buffer,
+  contentType: string,
+  field: string,
+): { filename: string; bytes: number } | null {
+  const found = multipartPart(body, contentType, field);
+  return found === null || found.filename === undefined
+    ? null
+    : { filename: found.filename, bytes: found.data.byteLength };
+}
+
+/**
+ * A text form field named `field` of a multipart body.
+ * @returns its UTF-8 value, or null when absent.
+ */
+function multipartField(body: Buffer, contentType: string, field: string): string | null {
+  const found = multipartPart(body, contentType, field);
+  return found === null || found.filename !== undefined ? null : found.data.toString("utf8");
 }
 
 /** An unmasked server frame (opcode `opcode`, FIN set) with `payload`. */

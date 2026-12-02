@@ -229,16 +229,20 @@ describe("cancel", () => {
 });
 
 describe("the rest of the API", () => {
-  it("takes an upload and names it", async () => {
+  it("takes an upload and names it, or overwrites when requested", async () => {
     const { fake, client } = await start();
     const name = await client.uploadImage(new Blob([new Uint8Array(37)]), "photo.png");
     expect(name).toBe("photo.png");
     expect(await client.uploadImage(new Blob([new Uint8Array(5)]), "photo.png")).toBe(
       "photo (1).png",
     );
+    expect(
+      await client.uploadImage(new Blob([new Uint8Array(7)]), "photo.png", { overwrite: true }),
+    ).toBe("photo.png");
     expect(fake.uploads).toEqual([
       { name: "photo.png", bytes: 37 },
       { name: "photo (1).png", bytes: 5 },
+      { name: "photo.png", bytes: 7 },
     ]);
     const info = await client.objectInfo(["LoadImage"]);
     expect(JSON.stringify(info.LoadImage)).toContain("photo (1).png");

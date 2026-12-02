@@ -15,6 +15,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { LOST_RUN_MESSAGE } from "../../packages/comfy-provider/src/run.ts";
 import { SERVER_ROUTES } from "../../packages/comfy-servers/src/types.ts";
 import { openPage } from "../harness/browser.ts";
 import type { PageSession } from "../harness/browser.ts";
@@ -464,4 +465,30 @@ describe.each([
     });
     expect(existsSync(checkpointFile(folder, record))).toBe(false);
   }, 120_000);
+
+  test("a cloud run the server forgets ends failed with the lost-run sentence without waiting or cancelling", async () => {
+    if (rig.kind !== "cloud") return;
+    const { project, workflow } = await setup("lost");
+    rig.hold();
+    const submitted = rig.submitted();
+    const cancels = rig.cancels();
+    const started = await startRun(page(), project, { workflow });
+    expect(started.status).toBe(200);
+    const record = started.body.id;
+    await expect
+      .poll(async () => (await recordOf(page(), project, record)).status, {
+        timeout: RUN_TIMEOUT_MS,
+      })
+      .toBe("running");
+    await expect.poll(() => rig.submitted(), { timeout: RUN_TIMEOUT_MS }).toBe(submitted + 1);
+
+    rig.fake.engine.forget();
+    const ended = await waitEnded(page(), project, record);
+    expect(ended).toMatchObject({
+      status: "failed",
+      error: { code: "run_failed", message: LOST_RUN_MESSAGE },
+      outputs: [],
+    });
+    expect(rig.cancels()).toBe(cancels);
+  });
 });

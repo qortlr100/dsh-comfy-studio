@@ -3,6 +3,7 @@ lib
 build
 .dsh-home
 .worktree
+.claude
 pnpm-lock.yaml
 
 # Documents keep their hand-aligned tables.

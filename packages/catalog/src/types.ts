@@ -161,8 +161,8 @@ export interface RunOptions {
    * iteration has ended; the provider writes nothing into it from then on.
    */
   dir: string;
-  /** Reads the assets that the request names. */
-  assets: Pick<AssetStore, "get" | "read">;
+  /** Reads the assets that the request names (and optionally provides their local paths). */
+  assets: Pick<AssetStore, "get" | "read"> & Partial<Pick<AssetStore, "path">>;
   /** Stops the run; see {@link CatalogEntry.run}. */
   signal?: AbortSignal;
 }

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RequestRejected, type Graph, type GraphRequest, type GraphRunEvent } from "@cs/catalog";
 import type { RunOptions } from "@cs/catalog/types";
-import { ComfyError, ComfyValidationError } from "@cs/comfy/backend";
+import { ComfyError, ComfyUnknownJobError, ComfyValidationError } from "@cs/comfy/backend";
 import { afterEach, describe, expect, it } from "vitest";
 import { backendLike, FakeBackend, outputFile } from "./testing/fake-backend.ts";
 import { asError, defined, standIn } from "./testing/support.ts";
@@ -309,7 +309,7 @@ describe("submitting", () => {
 
     expect(error).toBeNull();
     expect(backend.uploads).toEqual([
-      { name: "cs_abcdef0123456789.jpg", type: "image/jpeg", bytes },
+      { name: "cs_abcdef0123456789.jpg", type: "image/jpeg", overwrite: true, bytes },
     ]);
     const queued = defined(events.find((event) => event.kind === "queued"));
     expect(queued).toMatchObject({ kind: "queued", run: "run-1" });
@@ -324,6 +324,57 @@ describe("submitting", () => {
       "cs_0123456789abcdef.webp",
     );
     expect(uploadName("ab", "pasted", "video/x-matroska")).toBe("cs_ab.bin");
+  });
+
+  it("uploads from disk via assets.path without calling assets.read, and slices subarray views without surrounding bytes", async () => {
+    const dir = scratch();
+    const diskPath = join(dir, "disk.png");
+    const diskBytes = Uint8Array.from([9, 8, 7, 6]);
+    writeFileSync(diskPath, diskBytes);
+    let readCalls = 0;
+    const diskBackend = new FakeBackend();
+    settleOnQueue(diskBackend, { state: "succeeded", files: [] });
+    const diskRun = start({
+      backend: diskBackend,
+      request: { graph: graphOf(), media: [{ node: "1", input: "image", asset: ASSET }] },
+      assets: {
+        get: () => ({ mime: "image/png", name: "disk.png" }),
+        read: () => {
+          readCalls += 1;
+          return new Uint8Array();
+        },
+        path: () => diskPath,
+      },
+    });
+    expect((await drain(diskRun.events)).error).toBeNull();
+    expect(readCalls).toBe(0);
+    expect(diskBackend.uploads).toEqual([
+      { name: "cs_abcdef0123456789.png", type: "image/png", overwrite: true, bytes: diskBytes },
+    ]);
+
+    // When `path` returns null or is absent, a subarray over a larger buffer uploads only the slice.
+    const backing = Uint8Array.from([10, 20, 30, 40, 50, 60]);
+    const slice = backing.subarray(2, 5);
+    const memBackend = new FakeBackend();
+    settleOnQueue(memBackend, { state: "succeeded", files: [] });
+    const memRun = start({
+      backend: memBackend,
+      request: { graph: graphOf(), media: [{ node: "1", input: "image", asset: ASSET }] },
+      assets: {
+        get: () => ({ mime: "image/png", name: "slice.png" }),
+        read: () => slice,
+        path: () => null,
+      },
+    });
+    expect((await drain(memRun.events)).error).toBeNull();
+    expect(memBackend.uploads).toEqual([
+      {
+        name: "cs_abcdef0123456789.png",
+        type: "image/png",
+        overwrite: true,
+        bytes: Uint8Array.from([30, 40, 50]),
+      },
+    ]);
   });
 
   it("rejects with a scrubbed Error when an upload fails", async () => {
@@ -1007,6 +1058,88 @@ describe("each kind's backend (docs/archive/PLAN_4-3.md)", () => {
     const run = start({ backend, signal: controller.signal });
     const { error } = await drain(run.events);
     // Only the user's stop ended it: without `knows` a pending run is a slow one.
+    expect(asError(error, Error).message).toBe("stopped by the user");
+    expect(backend.cancelled).toEqual(["run-1"]);
+  });
+
+  it("cloud: rejects an unknown run after two 404 answers without cancelling or waiting unreachableMs", async () => {
+    const backend = backendLike("cloud");
+    backend.onQueued = (run) => {
+      backend.forget(run);
+    };
+    const ordinary = start({ backend, timings: { unreachableMs: 60_000 } });
+    const out = await drain(ordinary.events);
+    expect(kinds(out.events)).toEqual(["queued"]);
+    expect(asError(out.error, Error).message).toBe(LOST_RUN_MESSAGE);
+    expect(backend.polls).toBe(2);
+    expect(backend.cancelled).toEqual([]);
+
+    const resumed = resume("fc-missing", {
+      backend: backendLike("cloud"),
+      timings: { unreachableMs: 60_000 },
+    });
+    const resumedOut = await drain(resumed.events);
+    expect(resumedOut.events).toEqual([]);
+    expect(asError(resumedOut.error, Error).message).toBe(LOST_RUN_MESSAGE);
+    expect(resumed.backend.polls).toBe(2);
+    expect(resumed.backend.cancelled).toEqual([]);
+  });
+
+  it("cloud: recovers from a single 404 and survives a transient error between two 404s", async () => {
+    const recovering = backendLike("cloud");
+    let firstPoll = true;
+    recovering.onPoll = (id) => {
+      if (firstPoll) {
+        firstPoll = false;
+        recovering.forget(id);
+        return;
+      }
+      recovering.forgotten.delete(id);
+      recovering.settle(id, { state: "succeeded", files: [] });
+    };
+    const done = await drain(start({ backend: recovering }).events);
+    expect(done.error).toBeNull();
+    expect(kinds(done.events)).toEqual(["queued", "done"]);
+
+    const flaky = backendLike("cloud");
+    let step = 0;
+    flaky.onPoll = (id) => {
+      step += 1;
+      if (step === 1) {
+        flaky.pollError = null;
+        flaky.forget(id);
+      } else if (step === 2) {
+        flaky.pollError = new ComfyError("bad gateway", 502);
+      } else {
+        flaky.pollError = null;
+        flaky.forget(id);
+      }
+    };
+    const lost = await drain(start({ backend: flaky, timings: { unreachableMs: 60_000 } }).events);
+    expect(asError(lost.error, Error).message).toBe(LOST_RUN_MESSAGE);
+    expect(flaky.polls).toBe(3);
+    expect(flaky.cancelled).toEqual([]);
+  });
+
+  it("cloud: ends as stopped when aborted before or during a second 404", async () => {
+    const backend = backendLike("cloud");
+    backend.cancelAnswer = "running";
+    const controller = new AbortController();
+    let step = 0;
+    backend.onQueued = (id) => {
+      backend.forget(id);
+    };
+    backend.onPoll = () => {
+      step += 1;
+      if (step === 1) {
+        controller.abort(new Error("stopped by the user"));
+      }
+    };
+    // Ensure a direct ComfyUnknownJobError type check stays exported.
+    expect(new ComfyUnknownJobError("missing").status).toBe(404);
+    const { error } = await drain(
+      start({ backend, signal: controller.signal, timings: { cancelWaitMs: 10_000 } }).events,
+    );
     expect(asError(error, Error).message).toBe("stopped by the user");
     expect(backend.cancelled).toEqual(["run-1"]);
   });

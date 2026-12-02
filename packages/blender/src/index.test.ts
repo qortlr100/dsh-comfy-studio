@@ -83,11 +83,11 @@ describe("csBlender", () => {
     expect(state.components.blender).toEqual({ settings: { agent_run: false } });
   });
 
-  it("cancels and deletes a running render when the plugin goes down", async () => {
+  it("leaves a running render untouched on the worker when the plugin goes down", async () => {
     const fake = await startFake();
     fake.mode = { kind: "hold-running" };
     const base = await mountProject();
-    const plugin = base.context.plugin(CsBlender, { baseURL: fake.url });
+    const plugin = base.context.plugin(CsBlender, { baseURL: fake.url, pollMs: 10 });
     await plugin.await();
     const queued = defined(
       (
@@ -108,16 +108,16 @@ describe("csBlender", () => {
     expect(base.context.csBlender.renders.size).toBe(1);
 
     await plugin.dispose();
-    await base.csProject.wait(base.project, [queued.id]);
 
-    const record = base.csProject.getRecord(base.project, queued.id);
-    expect(record.status).toBe("failed");
-    expect(record.error).toMatchObject({
-      code: "plugin_stopped",
-      message:
-        "DSH stopped while the render ran, so its job was cancelled on the worker. Start the render again.",
-    });
-    expect(fake.calls("POST", new RegExp(`^/jobs/${job}/cancel$`))).toHaveLength(1);
+    expect(fake.calls("POST", new RegExp(`^/jobs/${job}/cancel$`))).toEqual([]);
+    expect(fake.deleted).toEqual([]);
+    expect(fake.only().state).toBe("running");
+    expect(base.csProject.getRecord(base.project, queued.id).status).toBe("running");
+
+    // Releasing the worker lets the in-flight execution in this process finish cleanly.
+    fake.release();
+    await base.csProject.wait(base.project, [queued.id]);
+    expect(base.csProject.getRecord(base.project, queued.id).status).toBe("done");
     expect(fake.deleted).toEqual([job]);
   });
 });
