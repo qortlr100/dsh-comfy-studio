@@ -82,6 +82,7 @@ import { strings } from "./strings.ts";
 | `Select` | 하나 고르기. dsh `Menu` 위에 만든 드롭다운이고 선택지가 많으면 검색 입력이 붙는다 | `value`, `onChange`, `options`(`{value, label, description?, disabled?, group?}`), `placeholder`, `searchable`, `size`, `fullWidth`, `invalid` |
 | `IconButton` | 글자 없는 버튼(이름은 필수다. 툴팁으로도 보인다) | `icon`, `label`, `onClick`, `variant`, `size`, `pressed` |
 | `ConfirmDialog` | 되돌리기 어려운 일의 확인(dsh `Modal`) | `open`, `title`, `description`, `confirmLabel`, `danger`, `busy`, `onConfirm`, `onCancel` |
+| `CiteButton` | 상세 화면에서 채팅 입력창에 `@[이름](cs:<종류>/<id>)` 인용을 넣는 버튼(7-1) | `onCite`, `label`, `disabled`, `className`, `data-*` |
 
 둘에서 넷 사이의 선택은 dsh `SegmentedControl`, 그 밖의 메뉴는 dsh `Menu`를 쓴다.
 
@@ -113,6 +114,7 @@ import { strings } from "./strings.ts";
 - **`TagInput`**: `min-width: min(240px, 100%)`와 `max-width: 100%`로 좁은 칸에서도 넘치지 않는다. Enter와 쉼표가 태그를 더한다(붙여 넣은 `a, b, c`는 a와 b를 더하고 c를 초안으로 남긴다). 빈 입력에서 Backspace가 마지막 태그를 뺀다. blur에서는 더하지 않는다. 대소문자만 다른 태그는 겹친 것으로 본다. `max`에 닿으면 입력이 읽기 전용이 된다(Backspace는 된다). `suggestions`는 dsh `Menu`로 뜨고, 이미 있는 것과 친 글자가 없는 것은 빠진다. 한글 조합 중의 Enter는 무시한다. 칩에 `data-cs-tag="<태그>"`, 지우는 버튼에 `data-cs-tag-remove`가 있다. `@media (pointer: coarse)`에서는 입력 `16px`, 지우는 버튼을 `20×20`으로 키운다.
 - **`Select`**: 방아쇠 버튼에 `aria-haspopup="listbox"`와 `aria-expanded`가 있고 `data-*`는 그 버튼에 붙는다. 메뉴는 dsh `Menu`라 ↑↓·Enter·Escape·바깥 누르기가 그것의 동작이고(`max-height: min(360px, 60dvh)`), 닫히면 포커스가 방아쇠로 돌아온다. dsh `Modal` 안에서도 열린다. 검색이 붙으면(선택지가 8개를 넘거나 `searchable`) 입력이 맨 위에 고정되고(`@media (pointer: coarse)`에서는 `16px`) `label`과 `value`를 대소문자 없이 거른다. 입력에서 Enter는 첫 선택지를 고른다. 검색어는 열 때마다 비어 있다. 같은 `group`이 이어지면 머리 줄이 생긴다. 선택지의 `description`은 메뉴의 둘째 줄이다.
 - **`IconButton`**: `label`이 `aria-label`이자 툴팁이다. `pressed`를 주면 `aria-pressed`와 눌린 바탕이 된다.
+- **`CiteButton`**: dsh `Button`(`variant="outline"`, `size="sm"`) 위에 만든 공용 인용 버튼이다. 기본 글은 `"채팅에 인용"`(`strings.citeInChat`)이고 `data-*` 속성을 버튼에 그대로 붙인다(**띄워 확인**, 2026-12-03).
 - **`ConfirmDialog`**: 위험한 확인(`danger`)은 취소 버튼에, 그 밖은 확인 버튼에 처음 포커스가 간다. Escape와 바깥 누르기는 `onCancel`이다. `busy`인 동안 확인 버튼이 막힌다.
 - **`Card`**: `interactive`면 `role="button"`·`tabIndex=0`이고 Enter와 Space가 누른다(카드 안의 조작부에서 친 키는 아니다). `selected`는 테두리 색만 바꾼다.
 - **`Table`**: 뿌리는 스크롤하는 `div`이고 그 안이 `<table>`이다(`table-layout: fixed`, 긴 칸은 말줄임). 머리 줄은 그 스크롤 안에서 고정되므로 머리 줄을 고정하려면 부르는 쪽이 뿌리의 높이를 정한다. 정렬되는 열의 `<th>`에 `aria-sort`가 있다. `onRowClick`을 주면 행이 눌리고 행에 포커스가 있을 때 Enter가 된다. 행에 `data-cs-table-row="<열쇠>"`, 머리 칸에 `data-cs-table-column="<id>"`가 있다. `sortRows`는 빈 값(`null`, `undefined`, `NaN`)을 어느 방향에서든 뒤에 두고, 같은 값은 받은 순서를 지킨다.

@@ -9,7 +9,7 @@ import type { DocActions } from "./contract.ts";
 import { strings } from "./strings.ts";
 
 /** The part of the shell's service the document actions use. */
-export type DocShell = Pick<ShellService, "api" | "project" | "reportFailure">;
+export type DocShell = Pick<ShellService, "api" | "project" | "reportFailure" | "cite">;
 
 /** The input role of `doc.import`: the uploaded file. */
 const FILE_ROLE = "file";
@@ -142,5 +142,9 @@ export function createDocActions(shell: DocShell): DocActions {
     }
   };
 
-  return { create, addLink, importFile, save, restore, remove, readText };
+  const cite: DocActions["cite"] = (id, name) => {
+    shell.cite({ kind: "document", id, label: name });
+  };
+
+  return { create, addLink, importFile, save, restore, remove, readText, cite };
 }

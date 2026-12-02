@@ -65,9 +65,29 @@ export function ProposalCardView({ card, actions }: ProposalCardViewProps) {
       <CardHeader
         title={card.label}
         description={card.reason === "" ? undefined : card.reason}
-        actions={<Tag tone={tag.tone}>{tag.text}</Tag>}
+        actions={
+          <span className={styles.headerActions}>
+            {card.jump !== null && (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-cs-card-open={card.jump.viewId}
+                onClick={() => {
+                  if (card.jump !== null) actions.openTarget(card.jump);
+                }}
+              >
+                {strings.cards.openInView}
+              </Button>
+            )}
+            <Tag tone={tag.tone}>{tag.text}</Tag>
+          </span>
+        }
       />
-      <AssetStrip assets={card.inputs} label={strings.cards.inputs} />
+      <AssetStrip
+        assets={card.inputs}
+        label={strings.cards.inputs}
+        onOpenAsset={actions.openAsset}
+      />
       {card.lines.length > 0 && (
         <ul className={styles.lines}>
           {card.lines.map((line, index) => (
@@ -79,7 +99,7 @@ export function ProposalCardView({ card, actions }: ProposalCardViewProps) {
         </ul>
       )}
       {missing && <p className={styles.muted}>{strings.cards.proposalUnknown}</p>}
-      {result !== null && <ResultCardView card={result} />}
+      {result !== null && <ResultCardView card={result} actions={actions} nested />}
       {card.decidable && (
         <div className={styles.footer}>
           <Button

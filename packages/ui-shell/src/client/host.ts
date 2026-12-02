@@ -5,6 +5,7 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { SessionListState } from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-api-workspace-controller/client";
+import type {} from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-layout/client";
 import type {} from "@deepseek-ai/dsh-client-ui-sidebar-right/client";
 import type {} from "@deepseek-ai/dsh-client-ui-workspace/client";
@@ -102,6 +103,13 @@ export interface ShellHost {
   openRightTab?(kind: string): void;
   /** Collapse the right panel when it is expanded. Never throws. */
   collapseRightPanel(): void;
+  /**
+   * Append a `cs:` citation into the open session's composer draft and focus it.
+   * Returns `"blocked"` when no session/draft input is editable or the session is sending.
+   */
+  insertChatDraft?(sessionId: string, citation: string): Promise<"inserted" | "blocked">;
+  /** Copy text to the system clipboard, returning whether the clipboard accepted it. */
+  copyToClipboard?(text: string): Promise<boolean>;
   /** Current browser URL hash (including leading `#`, or `""`). */
   readHash?(): string;
   /** Update the browser URL hash via `pushState` or `replaceState` without emitting `popstate`. */
@@ -327,5 +335,56 @@ export function hostOf(ctx: Context): ShellHost {
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
       window.matchMedia("(width < 768px)").matches,
+    async insertChatDraft(sessionId, citation) {
+      const typed = typedSession(sessionId);
+      const conversation = ctx.get("conversation");
+      if (typed === undefined || conversation === undefined) return "blocked";
+      return await ctx.sessions.using(typed, { source: SESSION_SOURCE }, async (reference) => {
+        await reference.ready;
+        const actx = ctx.sessions.scope(typed);
+        if (actx === undefined) return "blocked";
+        const sessionInput = conversation.input.for(actx);
+        const { draft, draftRev, phase, occurrences, claim } = sessionInput.state.getSnapshot();
+        if (phase === "adjudicating" || phase === "submitting" || phase === "sending") {
+          return "blocked";
+        }
+        const piece = `${draft.length > 0 && !/\s$/u.test(draft) ? " " : ""}${citation} `;
+        const insertedPlain =
+          occurrences.length === 0 &&
+          claim === undefined &&
+          actx.bail(actx, "slash/input-insert-text", {
+            text: piece,
+            span: { start: draft.length, end: draft.length, draftRev },
+          }) === true;
+        if (insertedPlain) {
+          sessionInput.focus();
+          queueMicrotask(() => {
+            sessionInput.focus();
+          });
+          return "inserted";
+        }
+        const init = conversation.input.requestDraftInitialization(reference.binding, {
+          prompt: `${citation} `,
+          whenDraftExists: "append",
+        });
+        if (init === "applied") {
+          sessionInput.focus();
+          queueMicrotask(() => {
+            sessionInput.focus();
+          });
+          return "inserted";
+        }
+        return "blocked";
+      });
+    },
+    async copyToClipboard(text) {
+      if (typeof navigator === "undefined" || navigator.clipboard === undefined) return false;
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        return false;
+      }
+    },
   };
 }

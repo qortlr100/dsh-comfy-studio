@@ -2,7 +2,12 @@
 // written apart. The frame owns the filter and the selection; a pane draws what it is handed and
 // calls back. Spec: docs/archive/PLAN_3-2.md "갤러리 화면의 구성".
 
-import type { GalleryActions, GalleryItem } from "./contract.ts";
+import type {
+  GalleryActions,
+  GalleryItem,
+  ReferenceTargets,
+  WorkflowMediaChoice,
+} from "./contract.ts";
 import type { Folders } from "./model.ts";
 
 /** The folder column: every asset, the root, and the folder tree, with folder editing. */
@@ -25,7 +30,14 @@ export interface DetailPaneProps {
   tagSuggestions: readonly string[];
   /** The Korean label of the operation that made the asset; null for an import or no label. */
   madeByLabel: string | null;
-  actions: Pick<GalleryActions, "review" | "move" | "tag" | "remove">;
+  /** Workflows with exposed media fields matching `item.kind`. */
+  workflowChoices: readonly WorkflowMediaChoice[];
+  /** Characters, locations, and styles that can receive an image reference. */
+  referenceTargets: ReferenceTargets;
+  actions: Pick<
+    GalleryActions,
+    "review" | "move" | "tag" | "remove" | "cite" | "useInWorkflow" | "addToReference"
+  >;
   onClose: () => void;
 }
 

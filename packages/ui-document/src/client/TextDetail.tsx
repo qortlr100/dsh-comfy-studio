@@ -31,7 +31,7 @@ export interface TextDetailProps {
   onClearDraft: () => void;
   /** Tell the view what a save of ours left, so the document is drawn as saved at once. */
   onSaved: (save: AheadSave) => void;
-  actions: Pick<DocActions, "save" | "remove" | "restore" | "readText">;
+  actions: Pick<DocActions, "save" | "remove" | "restore" | "readText" | "cite">;
   onDeleted: () => void;
 }
 

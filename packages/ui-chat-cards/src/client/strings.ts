@@ -59,6 +59,10 @@ export const strings = {
     lightboxClose: "닫기",
     /** The name of a tile that opens an asset. */
     openAsset: (name: string): string => `${name} 크게 보기`,
+    /** The name of a tile that jumps to a library asset in the gallery. */
+    openInGallery: (name: string): string => `${name} 갤러리에서 열기`,
+    /** The button that opens the item's center view from a card. */
+    openInView: "열기",
     /** The name of a link to a file that is not an image. */
     openFile: (name: string): string => `${name} 열기`,
   },

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ProjectRecord, ProjectState, RecordId, SessionId } from "@cs/project/types";
 import { standIn } from "@cs/project/testing/support";
 import { initialSlice, locationReferenceKind, locReducer } from "./reducer.ts";
-import { LOC_OPERATIONS, type LocSlice } from "./types.ts";
+import { LOC_LIMITS, LOC_OPERATIONS, type LocSlice } from "./types.ts";
 
 const rid = (text: string): RecordId => brandString<RecordId>(text);
 
@@ -98,7 +98,7 @@ describe("locReducer", () => {
     expect(locationReferenceKind.createdBy(slice, "l1", 3)).toBe("l4");
   });
 
-  it("summarizes live locations and defaults safely", () => {
+  it("summarizes live locations with location_roles and defaults safely", () => {
     const empty = initialSlice();
     expect(
       locReducer.agentSummary?.(
@@ -108,5 +108,48 @@ describe("locReducer", () => {
         brandString<SessionId>("s"),
       ),
     ).toEqual({});
+
+    const populated = run(
+      record("l1", LOC_OPERATIONS.create, 1, {
+        location: {
+          id: "ignored",
+          name: "Neon Diner",
+          summary: "d".repeat(LOC_LIMITS.summaryChars),
+          space: "",
+          era_time: "",
+          lighting: "",
+          props: "",
+          atmosphere: "",
+          restrictions: "",
+          prompt_tags: [],
+          negative_tags: [],
+          notes: "",
+          portrait: null,
+          references: [],
+          created_at: "ignored",
+          updated_at: "ignored",
+        },
+        new_roles: [],
+      }),
+    );
+    const summary = locReducer.agentSummary?.(
+      populated,
+      { url: () => "" },
+      standIn<ProjectState>({}),
+      brandString<SessionId>("s"),
+    );
+    expect(summary).toMatchObject({
+      locations: [{ id: "l1", name: "Neon Diner" }],
+      location_roles: ["wide", "interior", "detail", "time-variant"],
+    });
+    expect(summary).not.toHaveProperty("roles");
+    const locations = summary?.["locations"];
+    const first = Array.isArray(locations) ? locations[0] : undefined;
+    const line =
+      typeof first === "object" && first !== null && !Array.isArray(first)
+        ? first["summary"]
+        : undefined;
+    expect(typeof line === "string" && Array.from(line).length).toBe(LOC_LIMITS.summaryLineChars);
+    expect(typeof line === "string" && line.endsWith("…")).toBe(true);
   });
 });

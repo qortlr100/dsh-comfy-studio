@@ -1182,15 +1182,27 @@ importers:
       '@cs/asset':
         specifier: workspace:*
         version: link:../asset
+      '@cs/character':
+        specifier: workspace:*
+        version: link:../character
+      '@cs/location':
+        specifier: workspace:*
+        version: link:../location
       '@cs/project':
         specifier: workspace:*
         version: link:../project
+      '@cs/style':
+        specifier: workspace:*
+        version: link:../style
       '@cs/ui-kit':
         specifier: workspace:*
         version: link:../ui-kit
       '@cs/ui-shell':
         specifier: workspace:*
         version: link:../ui-shell
+      '@cs/workflow':
+        specifier: workspace:*
+        version: link:../workflow
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)

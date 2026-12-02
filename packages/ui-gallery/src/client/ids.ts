@@ -3,6 +3,18 @@
 /** The entry id of the gallery in `cs.center.view`. */
 export const GALLERY_VIEW_ID = "cs-gallery";
 
+/** The center view id of the workflow screen (`@cs/ui-workflow`). */
+export const WORKFLOW_VIEW_ID = "cs-workflow";
+
+/** The role select option value for entering a custom role label. */
+export const REFERENCE_ROLE_NEW = "*new";
+
+/** Role label & reference note character caps matching `@cs/character` / `@cs/location` / `@cs/style`. */
+export const REFERENCE_LIMITS = {
+  roleLabelChars: 40,
+  noteChars: 200,
+} as const;
+
 /** The entry id of the right-panel assets tab in `sidebar.right.pane.tab`. */
 export const RIGHT_ASSETS_TAB_ID = "@cs/ui-gallery/right-assets";
 

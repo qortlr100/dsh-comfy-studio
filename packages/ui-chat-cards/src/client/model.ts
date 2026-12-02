@@ -1,6 +1,7 @@
 // The chat cards' reading of a tool result and of the project state: pure functions to the
 // shapes of contract.ts. No React, no fetch. Spec: docs/archive/PLAN_3-4.md "카드", "규칙".
 
+import type { WireState } from "@cs/api/wire";
 import type { ProjectAsset } from "@cs/api/wire";
 import { kindOfMime } from "@cs/asset/types";
 import type { ProjectRecord, Proposal, RecordStatus } from "@cs/project/types";
@@ -14,6 +15,7 @@ import type {
   ToolOutput,
   TurnTail,
 } from "./contract.ts";
+import { isAssetInLibrary, proposalJumpOf, recordJumpOf } from "./jump.ts";
 import { summarize } from "./summary.ts";
 
 /** The status of a tool result that wrote a proposal (`@cs/project` agent-tools.ts `PROPOSED`). */
@@ -105,25 +107,27 @@ function labelOf(operation: string, operations: readonly OperationInfo[]): strin
 
 /** What the cards read out of one project state. */
 interface Lookup {
+  state: WireState | null;
   assets: ReadonlyMap<string, ProjectAsset>;
   records: readonly ProjectRecord[];
   proposals: readonly Proposal[];
 }
 
-const EMPTY_LOOKUP: Lookup = { assets: new Map(), records: [], proposals: [] };
+const EMPTY_LOOKUP: Lookup = { state: null, assets: new Map(), records: [], proposals: [] };
 
 function lookupOf(feed: ProjectFeed): Lookup {
   const { state } = feed;
   if (state === null) return EMPTY_LOOKUP;
   const { proj } = state.components;
   return {
+    state,
     assets: new Map(state.assets.map((asset) => [asset.id, asset])),
     records: proj.records,
     proposals: Object.values(proj.proposals),
   };
 }
 
-function cardAssetOf(asset: ProjectAsset): CardAsset {
+function cardAssetOf(asset: ProjectAsset, inLibrary: boolean): CardAsset {
   return {
     id: asset.id,
     name: asset.name,
@@ -131,10 +135,11 @@ function cardAssetOf(asset: ProjectAsset): CardAsset {
     kind: kindOfMime(asset.mime),
     url: asset.url,
     thumbUrl: asset.thumb_url ?? null,
+    inLibrary,
   };
 }
 
-function cardAssetOfOutput(output: ToolOutput): CardAsset {
+function cardAssetOfOutput(output: ToolOutput, inLibrary: boolean): CardAsset {
   return {
     id: output.assetId,
     name: output.assetId,
@@ -142,6 +147,7 @@ function cardAssetOfOutput(output: ToolOutput): CardAsset {
     kind: kindOfMime(output.mime),
     url: output.url,
     thumbUrl: null,
+    inLibrary,
   };
 }
 
@@ -162,20 +168,22 @@ function resultOf(
       label,
       status: isRecordStatus(meta.status) ? meta.status : "done",
       live: false,
-      outputs: meta.outputs.map(cardAssetOfOutput),
+      outputs: meta.outputs.map((output) => cardAssetOfOutput(output, false)),
       error: null,
+      jump: null,
     };
   }
   const fromMeta = new Map(meta.outputs.map((output) => [output.assetId, output]));
   const outputs: CardAsset[] = [];
   for (const id of record.outputs) {
+    const inLibrary = isAssetInLibrary(lookup.state, id);
     const asset = lookup.assets.get(id);
     if (asset !== undefined) {
-      outputs.push(cardAssetOf(asset));
+      outputs.push(cardAssetOf(asset, inLibrary));
       continue;
     }
     const output = fromMeta.get(id);
-    if (output !== undefined) outputs.push(cardAssetOfOutput(output));
+    if (output !== undefined) outputs.push(cardAssetOfOutput(output, inLibrary));
   }
   return {
     kind: "result",
@@ -186,6 +194,7 @@ function resultOf(
     live: true,
     outputs,
     error: record.status === "failed" ? (record.error?.message ?? null) : null,
+    jump: recordJumpOf(record, lookup.state),
   };
 }
 
@@ -205,7 +214,7 @@ function proposalInputs(proposal: Proposal, lookup: Lookup): CardAsset[] {
     const asset = lookup.assets.get(id);
     if (asset === undefined) continue;
     seen.add(id);
-    out.push(cardAssetOf(asset));
+    out.push(cardAssetOf(asset, isAssetInLibrary(lookup.state, id)));
   }
   return out;
 }
@@ -225,6 +234,10 @@ function proposalOf(
           operations,
         )
       : null;
+  const jump =
+    proposal.status === "accepted"
+      ? (result?.jump ?? null)
+      : proposalJumpOf(proposal, lookup.state);
   return {
     kind: "proposal",
     id: proposal.id,
@@ -236,6 +249,7 @@ function proposalOf(
     lines: summarize(proposal.operation, proposal.params),
     result,
     decidable: proposal.status === "pending" && proposal.session === sessionId,
+    jump,
   };
 }
 
@@ -268,6 +282,7 @@ export function cardOf(
       lines: [],
       result: null,
       decidable: false,
+      jump: null,
     };
   }
   return proposalOf(proposal, sessionId, lookup, operations);
@@ -309,7 +324,7 @@ export function tailOf(
       const asset = lookup.assets.get(id);
       if (asset === undefined) continue;
       seen.add(id);
-      outputs.push(cardAssetOf(asset));
+      outputs.push(cardAssetOf(asset, isAssetInLibrary(lookup.state, id)));
     }
   }
   return { proposals, outputs };

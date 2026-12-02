@@ -27,6 +27,8 @@ function fakeShell(
   const checks: RunCall[] = [];
   const cancelled: string[] = [];
   const failures: unknown[] = [];
+  const cites: Array<{ kind: string; id: string; label: string }> = [];
+  const opened: Array<{ viewId: string; target?: Readonly<Record<string, unknown>> }> = [];
   let projectId: string | null = "p";
   const feed = (): ProjectFeed => ({
     projectId,
@@ -93,6 +95,12 @@ function fakeShell(
     reportFailure: (failure) => {
       failures.push(failure);
     },
+    cite: (citation) => {
+      cites.push(citation);
+    },
+    openView: (viewId, target) => {
+      opened.push({ viewId, target });
+    },
   };
   return {
     shell,
@@ -100,6 +108,8 @@ function fakeShell(
     checks,
     cancelled,
     failures,
+    cites,
+    opened,
     /** Make the shell's feed report another open project. */
     open: (id: string | null) => {
       projectId = id;
@@ -235,5 +245,18 @@ describe("rerun", () => {
     const { shell, failures } = fakeShell({ fail: true });
     expect(await createGenerationActions(shell).rerun(call)).toEqual({ ok: false, problems: [] });
     expect(failures).toHaveLength(1);
+  });
+
+  it("cites a batch and jumps to gallery outputs or source workflow", () => {
+    const { shell, cites, opened } = fakeShell();
+    const actions = createGenerationActions(shell);
+    actions.cite("b1", "Batch #1");
+    actions.openAsset("a1");
+    actions.openWorkflow("w1");
+    expect(cites).toEqual([{ kind: "record", id: "b1", label: "Batch #1" }]);
+    expect(opened).toEqual([
+      { viewId: "cs-gallery", target: { assetId: "a1" } },
+      { viewId: "cs-workflow", target: { workflowId: "w1" } },
+    ]);
   });
 });

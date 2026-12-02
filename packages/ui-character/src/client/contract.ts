@@ -132,6 +132,8 @@ export interface CharacterActions {
   projects(this: void): Promise<ProjectChoice[] | null>;
   /** The characters of another project, read from its state; null when the read failed. */
   charactersOf(this: void, project: string): Promise<ForeignCharacter[] | null>;
+  /** Insert this character's `cs:character/...` mention into the chat draft. */
+  cite(this: void, id: string, name: string): void;
 }
 
 /** What the view's registration hands its React components. Built once in `apply`. */

@@ -7,7 +7,7 @@ import { IconChevronLeftOutlineRegular } from "@deepseek-ai/dsh-client-ui-primit
 import type { InjectFace, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import { EmptyState, IconButton, Spinner, cx } from "@cs/ui-kit";
 import type {} from "@cs/ui-shell/center-view";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import type {
   AheadSave,
@@ -34,6 +34,7 @@ import {
   filterWorkflows,
   infoChange,
   isDraftStale,
+  isMedia,
   keepDraft,
   pendingSaves,
   pickerItems,
@@ -87,7 +88,7 @@ export function WorkflowView(props: WorkflowViewProps) {
   return <WorkflowBody key={props.projectId} {...props} />;
 }
 
-function WorkflowBody({ projectId, actions, useProject, useCatalog }: WorkflowViewProps) {
+function WorkflowBody({ projectId, request, actions, useProject, useCatalog }: WorkflowViewProps) {
   const feed = useProject((value) => value);
   const catalog = useCatalog((value) => value);
   const [query, setQuery] = useState("");
@@ -117,6 +118,54 @@ function WorkflowBody({ projectId, actions, useProject, useCatalog }: WorkflowVi
   // truth again: an undo brings the older workflow back, and it must be drawn as it is.
   const saves = pendingSaves(edits.saves, state);
   if (saves !== edits.saves) setEdits({ ...edits, saves });
+
+  const [handledReqSeq, setHandledReqSeq] = useState<number | null>(null);
+  const reqWorkflowId =
+    request !== null && request !== undefined && typeof request.target["workflowId"] === "string"
+      ? request.target["workflowId"]
+      : null;
+  if (
+    request !== null &&
+    request !== undefined &&
+    reqWorkflowId !== null &&
+    state !== null &&
+    handledReqSeq !== request.seq
+  ) {
+    setHandledReqSeq(request.seq);
+    const targetWorkflow = workflows.find((entry) => entry.id === reqWorkflowId);
+    if (targetWorkflow !== undefined) {
+      if (!visible.some((entry) => entry.id === targetWorkflow.id)) setQuery("");
+      setSelectedId(targetWorkflow.id);
+      const reqTab = request.target["tab"];
+      const reqFieldId = request.target["fieldId"];
+      const reqAssetId = request.target["assetId"];
+      if (reqTab === "info" || reqTab === "fields" || reqTab === "run") setTab(reqTab);
+      else if (typeof reqFieldId === "string" && typeof reqAssetId === "string") setTab("run");
+      if (
+        typeof reqFieldId === "string" &&
+        typeof reqAssetId === "string" &&
+        targetWorkflow.fields.some((field) => field.id === reqFieldId && isMedia(field.type))
+      ) {
+        setForms((current) => {
+          const base = cleanForm(current[targetWorkflow.id] ?? EMPTY_FORM, targetWorkflow.fields);
+          return {
+            ...current,
+            [targetWorkflow.id]: {
+              ...base,
+              media: { ...base.media, [reqFieldId]: reqAssetId },
+              problems: [],
+              started: null,
+            },
+          };
+        });
+      }
+    }
+  }
+  useEffect(() => {
+    if (request === null || request === undefined || state === null) return;
+    if (handledReqSeq === request.seq) request.take();
+  }, [request, state, handledReqSeq]);
+
   const found = workflows.find((entry) => entry.id === selectedId) ?? null;
   const selected = found === null ? null : workflowAhead(found, saves[found.id] ?? null);
   const draft = selected === null ? null : (drafts[selected.id] ?? null);
@@ -207,7 +256,7 @@ function WorkflowBody({ projectId, actions, useProject, useCatalog }: WorkflowVi
   };
 
   /** Ask the server, then start the run; the answer lands in the workflow's form. */
-  const onRun = (request: RunRequest): void => {
+  const onRun = (runRequest: RunRequest): void => {
     if (selected === null) return;
     const { id, fields } = selected;
     const patch = (update: (form: FormState) => FormState): void => {
@@ -219,7 +268,7 @@ function WorkflowBody({ projectId, actions, useProject, useCatalog }: WorkflowVi
     mark(setRunning, id, true);
     patch((form) => ({ ...form, problems: [], started: null }));
     const run = async (): Promise<void> => {
-      const outcome = await actions.startRun(request);
+      const outcome = await actions.startRun(runRequest);
       mark(setRunning, id, false);
       if (outcome === null) return;
       patch((form) =>

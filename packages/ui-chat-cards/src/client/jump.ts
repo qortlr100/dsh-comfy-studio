@@ -1,0 +1,255 @@
+// Pure view-focus resolution for chat result and proposal cards.
+
+import type { WireState } from "@cs/api/wire";
+import type { ProjectRecord, Proposal, RecordInputRef } from "@cs/project/types";
+import type { ViewJump } from "./contract.ts";
+import {
+  CHARACTER_VIEW_ID,
+  DOCUMENT_VIEW_ID,
+  GALLERY_VIEW_ID,
+  GENERATION_VIEW_ID,
+  MANAGE_VIEW_ID,
+  WORKFLOW_VIEW_ID,
+} from "./ids.ts";
+
+const WORKFLOW_CREATE_OPS: ReadonlySet<string> = new Set([
+  "workflow.create",
+  "workflow.copy",
+  "workflow.save_variant",
+  "workflow.import_run",
+  "workflow.import_saved",
+  "workflow.import_shared",
+]);
+
+const WORKFLOW_EDIT_OPS: ReadonlySet<string> = new Set([
+  "workflow.update",
+  "workflow.rename",
+  "workflow.expose",
+  "workflow.set_defaults",
+  "workflow.sync_shared",
+]);
+
+const CHAR_CREATE_OPS: ReadonlySet<string> = new Set([
+  "char.create",
+  "char.copy",
+  "char.import_shared",
+]);
+
+const CHAR_EDIT_OPS: ReadonlySet<string> = new Set([
+  "char.update",
+  "char.set_portrait",
+  "char.add_references",
+  "char.remove_reference",
+  "char.set_reference",
+  "char.sync_shared",
+]);
+
+const DOC_CREATE_OPS: ReadonlySet<string> = new Set(["doc.create", "doc.add_link", "doc.import"]);
+
+const DOC_EDIT_OPS: ReadonlySet<string> = new Set(["doc.update", "doc.edit", "doc.restore"]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function paramString(params: Readonly<Record<string, unknown>>, key: string): string | null {
+  const value = params[key];
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+function paramStringList(params: Readonly<Record<string, unknown>>, key: string): string[] {
+  const value = params[key];
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const entry of value) {
+    if (typeof entry === "string" && entry !== "") out.push(entry);
+  }
+  return out;
+}
+
+function itemsOfSlice(state: WireState, sliceName: string): Record<string, unknown> | null {
+  const slice: unknown = Reflect.get(state.components, sliceName);
+  if (!isPlainObject(slice)) return null;
+  const items: unknown = Reflect.get(slice, "items");
+  return isPlainObject(items) ? items : null;
+}
+
+/**
+ * Find the canonical item id inside a component slice by id or display name.
+ * @param state - current project state.
+ * @param sliceName - component slice name (e.g. `"workflow"`, `"char"`, `"doc"`).
+ * @param idOrName - item id or name parameter value.
+ * @returns matching canonical id, or null when missing.
+ */
+export function resolveNamedItem(
+  state: WireState,
+  sliceName: string,
+  idOrName: string,
+): string | null {
+  if (idOrName === "") return null;
+  const items = itemsOfSlice(state, sliceName);
+  if (items === null) return null;
+  if (Object.hasOwn(items, idOrName)) return idOrName;
+  for (const [key, entry] of Object.entries(items)) {
+    if (!isPlainObject(entry)) continue;
+    if (Reflect.get(entry, "name") === idOrName) return key;
+  }
+  return null;
+}
+
+/**
+ * Whether an asset id is currently present in the project's asset library.
+ * @param state - current project state (or null before loading).
+ * @param assetId - candidate asset id.
+ * @returns true when the asset entry is live in `components.asset.items`.
+ */
+export function isAssetInLibrary(state: WireState | null, assetId: string): boolean {
+  if (state === null || assetId === "") return false;
+  const items = state.components.asset?.items;
+  return items !== undefined && Object.hasOwn(items, assetId);
+}
+
+function firstLiveAssetParam(
+  state: WireState,
+  params: Readonly<Record<string, unknown>>,
+): string | null {
+  const single = paramString(params, "asset");
+  if (single !== null && isAssetInLibrary(state, single)) return single;
+  for (const id of paramStringList(params, "assets")) {
+    if (isAssetInLibrary(state, id)) return id;
+  }
+  return null;
+}
+
+function firstLiveAssetInput(
+  state: WireState,
+  inputs: readonly { readonly ref: RecordInputRef }[],
+): string | null {
+  for (const { ref } of inputs) {
+    let candidate: string | undefined;
+    if ("asset" in ref) {
+      candidate = ref.asset;
+    } else if ("record" in ref && "output" in ref) {
+      const producer = state.components.proj.records.find((entry) => entry.id === ref.record);
+      candidate = producer?.outputs[ref.output];
+    }
+    if (candidate !== undefined && isAssetInLibrary(state, candidate)) return candidate;
+  }
+  return null;
+}
+
+function isManageOperation(operation: string): boolean {
+  return (
+    operation === "proj.settings" ||
+    operation === "gen.settings" ||
+    operation === "speech.settings" ||
+    operation === "image.settings" ||
+    operation === "blender.settings" ||
+    operation.startsWith("sched.") ||
+    operation.startsWith("schedule.")
+  );
+}
+
+/**
+ * Resolve the center view focus target for a live project record.
+ * @param record - record shown by the card.
+ * @param state - current project state, or null before load.
+ * @returns view jump target, or null when the target no longer exists or has no view.
+ */
+export function recordJumpOf(record: ProjectRecord, state: WireState | null): ViewJump | null {
+  if (state === null || record.operation === null) return null;
+  if (!state.components.proj.records.some((entry) => entry.id === record.id)) return null;
+
+  const { operation, params } = record;
+  if (operation === "gen.run") {
+    return { viewId: GENERATION_VIEW_ID, target: { recordId: record.id } };
+  }
+  if (WORKFLOW_CREATE_OPS.has(operation)) {
+    const id = resolveNamedItem(state, "workflow", record.id);
+    return id === null ? null : { viewId: WORKFLOW_VIEW_ID, target: { workflowId: id } };
+  }
+  if (WORKFLOW_EDIT_OPS.has(operation)) {
+    const raw = paramString(params, "workflow");
+    const id = raw === null ? null : resolveNamedItem(state, "workflow", raw);
+    return id === null ? null : { viewId: WORKFLOW_VIEW_ID, target: { workflowId: id } };
+  }
+  if (CHAR_CREATE_OPS.has(operation)) {
+    const id = resolveNamedItem(state, "char", record.id);
+    return id === null ? null : { viewId: CHARACTER_VIEW_ID, target: { characterId: id } };
+  }
+  if (CHAR_EDIT_OPS.has(operation)) {
+    const raw = paramString(params, "character");
+    const id = raw === null ? null : resolveNamedItem(state, "char", raw);
+    return id === null ? null : { viewId: CHARACTER_VIEW_ID, target: { characterId: id } };
+  }
+  if (operation === "char.set_roles") {
+    return { viewId: CHARACTER_VIEW_ID, target: {} };
+  }
+  if (DOC_CREATE_OPS.has(operation)) {
+    const id = resolveNamedItem(state, "doc", record.id);
+    return id === null ? null : { viewId: DOCUMENT_VIEW_ID, target: { documentId: id } };
+  }
+  if (DOC_EDIT_OPS.has(operation)) {
+    const raw = paramString(params, "doc") ?? paramString(params, "document");
+    const id = raw === null ? null : resolveNamedItem(state, "doc", raw);
+    return id === null ? null : { viewId: DOCUMENT_VIEW_ID, target: { documentId: id } };
+  }
+
+  for (const outputId of record.outputs) {
+    if (isAssetInLibrary(state, outputId)) {
+      return { viewId: GALLERY_VIEW_ID, target: { assetId: outputId } };
+    }
+  }
+  if (operation.startsWith("asset.")) {
+    const assetId = firstLiveAssetInput(state, record.inputs) ?? firstLiveAssetParam(state, params);
+    if (assetId !== null) return { viewId: GALLERY_VIEW_ID, target: { assetId } };
+    if (operation.startsWith("asset.folder_")) {
+      return { viewId: GALLERY_VIEW_ID, target: {} };
+    }
+  }
+  if (isManageOperation(operation)) {
+    return { viewId: MANAGE_VIEW_ID, target: {} };
+  }
+  return null;
+}
+
+/**
+ * Resolve the center view focus target for a proposal card before (or without) an executed record.
+ * @param proposal - proposal entry from state.
+ * @param state - current project state, or null before load.
+ * @returns view jump target, or null when nothing in state can be focused.
+ */
+export function proposalJumpOf(proposal: Proposal, state: WireState | null): ViewJump | null {
+  if (state === null) return null;
+  const { operation, params } = proposal;
+  if (operation === "gen.run" || operation.startsWith("workflow.")) {
+    const raw = paramString(params, "workflow");
+    const id = raw === null ? null : resolveNamedItem(state, "workflow", raw);
+    return id === null ? null : { viewId: WORKFLOW_VIEW_ID, target: { workflowId: id } };
+  }
+  if (operation === "char.set_roles") {
+    return { viewId: CHARACTER_VIEW_ID, target: {} };
+  }
+  if (operation.startsWith("char.")) {
+    const raw = paramString(params, "character");
+    const id = raw === null ? null : resolveNamedItem(state, "char", raw);
+    return id === null ? null : { viewId: CHARACTER_VIEW_ID, target: { characterId: id } };
+  }
+  if (operation.startsWith("doc.")) {
+    const raw = paramString(params, "doc") ?? paramString(params, "document");
+    const id = raw === null ? null : resolveNamedItem(state, "doc", raw);
+    return id === null ? null : { viewId: DOCUMENT_VIEW_ID, target: { documentId: id } };
+  }
+  if (operation.startsWith("asset.")) {
+    const assetId =
+      firstLiveAssetInput(state, proposal.inputs) ?? firstLiveAssetParam(state, params);
+    if (assetId !== null) return { viewId: GALLERY_VIEW_ID, target: { assetId } };
+    if (operation.startsWith("asset.folder_")) {
+      return { viewId: GALLERY_VIEW_ID, target: {} };
+    }
+  }
+  if (isManageOperation(operation)) {
+    return { viewId: MANAGE_VIEW_ID, target: {} };
+  }
+  return null;
+}

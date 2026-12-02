@@ -4,9 +4,10 @@
 
 import type { ShellService } from "@cs/ui-shell/service";
 import type { HistoryActions } from "./contract.ts";
+import { GALLERY_VIEW_ID } from "./ids.ts";
 
 /** The part of the shell's service the history actions use. */
-export type HistoryActionShell = Pick<ShellService, "api" | "reportFailure">;
+export type HistoryActionShell = Pick<ShellService, "api" | "reportFailure" | "openView">;
 
 /**
  * Make the history view's actions.
@@ -33,5 +34,11 @@ export function createHistoryActions(shell: HistoryActionShell): HistoryActions 
     moveTo: (record) => attempt(() => shell.api.undo(record)),
     acceptStale: (record) => attempt(() => shell.api.acceptStale(record)),
     cancel: (record) => attempt(() => shell.api.cancelRecord(record)),
+    openTarget: (jump) => {
+      shell.openView(jump.viewId, jump.target);
+    },
+    openAsset: (assetId) => {
+      shell.openView(GALLERY_VIEW_ID, { assetId });
+    },
   };
 }

@@ -14,6 +14,7 @@ import type {
   HistoryThumb,
   MoveDistance,
 } from "./contract.ts";
+import { isAssetInLibrary, rowJumpOf } from "./jump.ts";
 
 /** How many records one page holds; the route's own default. */
 export const PAGE_SIZE = 50;
@@ -149,6 +150,8 @@ export function placeOf(
 function thumbsOf(
   record: ProjectRecord,
   assets: Readonly<Record<string, WireAsset>>,
+  state: WireState | null,
+  allowLibrary: boolean,
 ): HistoryThumb[] {
   const thumbs: HistoryThumb[] = [];
   for (const id of record.outputs) {
@@ -161,6 +164,7 @@ function thumbsOf(
       kind,
       src: asset.thumb_url ?? (kind === "image" ? asset.url : null),
       durationSec: asset.duration_sec ?? null,
+      inLibrary: allowLibrary && isAssetInLibrary(state, asset.id),
     });
   }
   return thumbs;
@@ -194,7 +198,8 @@ export function rowsOf(
   return list.entries.map((entry) => {
     const record = live.get(entry.record.id) ?? entry.record;
     const operation = record.operation ?? "";
-    const thumbs = thumbsOf(record, assets);
+    const place = placeOf(entry, state, upTo);
+    const thumbs = thumbsOf(record, assets, state, place !== "after");
     return {
       id: record.id,
       record,
@@ -204,12 +209,13 @@ export function rowsOf(
       actor: record.actor,
       createdAt: record.created_at,
       status: record.status,
-      place: placeOf(entry, state, upTo),
+      place,
       stale: proj !== undefined && record.id in proj.stale,
       superseded: proj !== undefined && record.id in proj.superseded,
       unfinished: record.status === "pending" || record.status === "running",
       thumbs: thumbs.slice(0, MAX_THUMBS),
       moreOutputs: Math.max(0, record.outputs.length - Math.min(thumbs.length, MAX_THUMBS)),
+      jump: place === "after" ? null : rowJumpOf(record, state),
     };
   });
 }

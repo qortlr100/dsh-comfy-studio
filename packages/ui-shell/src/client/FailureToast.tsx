@@ -17,12 +17,14 @@ export type FailureToastProps = PropsRuntime<"shell.overlay"> & InjectFace<Shell
 export function FailureToast({ actions, useShell }: FailureToastProps) {
   const failure = useShell((state) => state.failure);
   if (failure === null) return null;
+  const isNotice = failure.tone === "success";
   return (
     <Toast
       key={failure.seq}
       text={failure.message}
-      icon={<IconWarningOutlineRegular />}
-      holdMs={HOLD_MS}
+      tone={isNotice ? "success" : undefined}
+      icon={isNotice ? undefined : <IconWarningOutlineRegular />}
+      holdMs={isNotice ? 3500 : HOLD_MS}
       onDone={() => {
         actions.dismissFailure(failure.seq);
       }}

@@ -150,6 +150,13 @@ export interface OperationInfo {
   readonly agent: "run" | "propose" | "none" | "by_state";
 }
 
+/** Input passed to `csShell.cite` to insert `@[label](cs:<kind>/<id>)` into the chat draft. */
+export interface CitationInput {
+  readonly kind: string;
+  readonly id: string;
+  readonly label: string;
+}
+
 /** The service: `ctx.csShell`. */
 export interface ShellService {
   /** The open project's live state. */
@@ -186,10 +193,14 @@ export interface ShellService {
   openView(this: void, viewId: string, target?: Readonly<Record<string, unknown>>): void;
   /** Expand the right panel on the requested tab kind (`cs-chat`, `cs-right-assets`, `cs-right-history`). */
   showRightTab(this: void, kind: string): void;
+  /** Open the chat tab and append `@[label](cs:<kind>/<id>)` into its composer draft (or copy to clipboard on block). */
+  cite(this: void, citation: CitationInput): void;
   /** Re-read the open project's state now, for a change no stream event reports. */
   refresh(this: void): void;
   /** Show a failure in the shell's toast. An `Error` shows its message. */
   reportFailure(this: void, failure: unknown): void;
+  /** Show a non-error confirmation message in the shell's toast. */
+  reportNotice(this: void, message: string): void;
   /** Expand the right panel on the chat tab of the main session. */
   showChat(this: void): void;
 }

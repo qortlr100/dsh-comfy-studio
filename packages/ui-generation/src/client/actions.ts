@@ -6,10 +6,14 @@ import { ASSET_OPERATIONS } from "@cs/asset/types";
 import { GEN_OPERATIONS } from "@cs/generation/types";
 import type { RunCall, ShellService } from "@cs/ui-shell/service";
 import type { GenerationActions } from "./contract.ts";
+import { GALLERY_VIEW_ID, WORKFLOW_VIEW_ID } from "./ids.ts";
 import { strings } from "./strings.ts";
 
 /** The part of the shell's service the actions use. */
-export type GenerationShell = Pick<ShellService, "api" | "project" | "reportFailure">;
+export type GenerationShell = Pick<
+  ShellService,
+  "api" | "project" | "reportFailure" | "cite" | "openView"
+>;
 
 /** The input role of the asset operations that change assets: it takes many assets at once. */
 const ASSET_ROLE = "asset";
@@ -88,5 +92,17 @@ export function createGenerationActions(shell: GenerationShell): GenerationActio
     }
   };
 
-  return { review, cancel, rerun };
+  const cite: GenerationActions["cite"] = (id, label) => {
+    shell.cite({ kind: "record", id, label });
+  };
+
+  const openAsset: GenerationActions["openAsset"] = (assetId) => {
+    shell.openView(GALLERY_VIEW_ID, { assetId });
+  };
+
+  const openWorkflow: GenerationActions["openWorkflow"] = (workflowId) => {
+    shell.openView(WORKFLOW_VIEW_ID, { workflowId });
+  };
+
+  return { review, cancel, rerun, cite, openAsset, openWorkflow };
 }

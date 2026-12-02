@@ -5,7 +5,7 @@
 import type { WireProject, WireProjectSummary } from "@cs/api/wire";
 import type {} from "@deepseek-ai/dsh-api-session-controller/client";
 import type { ViewFields } from "./center-view.ts";
-import type { ProjectFeed } from "./service.ts";
+import type { CitationInput, ProjectFeed } from "./service.ts";
 import type { SearchState } from "./search.ts";
 
 declare module "@deepseek-ai/dsh-api-session-controller/client" {
@@ -26,10 +26,11 @@ export interface Observable<T> {
   subscribe(this: void, listener: () => void): () => void;
 }
 
-/** A failed shell action on display. `seq` grows with every report, so a repeat shows again. */
+/** A toast notification on display. `seq` grows with every report, so a repeat shows again. */
 export interface ShellFailure {
   readonly seq: number;
   readonly message: string;
+  readonly tone?: "warning" | "success";
 }
 
 /** Pending one-shot target for a specific center view (`csShell.openView`). */
@@ -148,6 +149,8 @@ export interface ShellActions {
   showChat(this: void): void;
   /** Expand the right panel on the requested tab kind (`cs-chat`, `cs-right-assets`, `cs-right-history`). */
   showRightTab(this: void, kind: string): void;
+  /** Open chat and insert `@[label](cs:<kind>/<id>)` into the composer draft (or clipboard fallback). */
+  cite(this: void, citation: CitationInput): void;
   /** The center reports the dsh main session it was rendered for. */
   noteMainSession(this: void, sessionId: string | undefined): void;
   /** The toast reports that the failure with this `seq` has faded. */

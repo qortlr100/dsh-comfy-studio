@@ -118,6 +118,12 @@ export interface GenerationActions {
     this: void,
     call: RerunCall,
   ): Promise<{ ok: true; record: string } | { ok: false; problems: string[] }>;
+  /** Cite a batch record in the chat composer (`@[title](cs:record/<id>)`). */
+  cite(this: void, id: string, label: string): void;
+  /** Jump to `cs-gallery` focusing a generated output asset. */
+  openAsset(this: void, assetId: string): void;
+  /** Jump to `cs-workflow` focusing the batch's source workflow template. */
+  openWorkflow(this: void, workflowId: string): void;
 }
 
 /** What the registration hands the React components. Built once in `apply`. */

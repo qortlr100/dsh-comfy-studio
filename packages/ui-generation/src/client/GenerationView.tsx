@@ -7,7 +7,7 @@ import { IconChevronLeftOutlineRegular } from "@deepseek-ai/dsh-client-ui-primit
 import type { InjectFace, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import { EmptyState, IconButton, Spinner, cx } from "@cs/ui-kit";
 import type {} from "@cs/ui-shell/center-view";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { Batch, BatchFilter, GenerationInjected } from "./contract.ts";
 import { DetailPane } from "./DetailPane.tsx";
@@ -30,6 +30,7 @@ export function GenerationView(props: GenerationViewProps) {
 
 function GenerationBody({
   projectId,
+  request,
   actions,
   useProject,
   useProgress,
@@ -51,6 +52,29 @@ function GenerationBody({
   const batches = useMemo(() => batchesOf(state), [state]);
   const visible = useMemo(() => filterBatches(batches, filter), [batches, filter]);
   const workflows = useMemo(() => workflowsOf(state), [state]);
+
+  const [handledReqSeq, setHandledReqSeq] = useState<number | null>(null);
+  const reqRecordId =
+    request !== null && request !== undefined && typeof request.target["recordId"] === "string"
+      ? request.target["recordId"]
+      : null;
+  if (
+    request !== null &&
+    request !== undefined &&
+    reqRecordId !== null &&
+    reqRecordId !== "" &&
+    state !== null &&
+    handledReqSeq !== request.seq
+  ) {
+    setHandledReqSeq(request.seq);
+    if (!visible.some((batch) => batch.id === reqRecordId)) setFilter("all");
+    setSelectedId(reqRecordId);
+  }
+  useEffect(() => {
+    if (request === null || request === undefined || state === null) return;
+    if (handledReqSeq === request.seq) request.take();
+  }, [request, state, handledReqSeq]);
+
   // The chosen batch stays chosen when the filter hides it; one that is not in the state yet
   // (a run just asked for) is chosen as soon as the state has it.
   const selected = batches.find((batch) => batch.id === selectedId) ?? null;

@@ -3,12 +3,19 @@
 // Spec: docs/archive/PLAN_3-2.md "계약 ②".
 
 import { ASSET_LIMITS, ASSET_OPERATIONS, ASSET_ROUTES } from "@cs/asset/types";
+import { CHAR_OPERATIONS } from "@cs/character/types";
+import { LOC_OPERATIONS } from "@cs/location/types";
+import { STYLE_OPERATIONS } from "@cs/style/types";
 import type { Observable, RunCall, ShellService } from "@cs/ui-shell/service";
-import type { GalleryActions, UploadProgress } from "./contract.ts";
+import type { AddReferenceInput, GalleryActions, UploadProgress } from "./contract.ts";
+import { WORKFLOW_VIEW_ID } from "./ids.ts";
 import { strings } from "./strings.ts";
 
 /** The part of the shell's service the gallery's actions use. */
-export type GalleryShell = Pick<ShellService, "api" | "project" | "reportFailure" | "showChat">;
+export type GalleryShell = Pick<
+  ShellService,
+  "api" | "project" | "reportFailure" | "reportNotice" | "showChat" | "cite" | "openView"
+>;
 
 /** The actions and the upload counter they keep. */
 export interface GalleryActionKit {
@@ -245,6 +252,51 @@ export function createGalleryActions(shell: GalleryShell): GalleryActionKit {
     },
   };
 
+  const cite: GalleryActions["cite"] = (id, name) => {
+    shell.cite({ kind: "asset", id, label: name });
+  };
+
+  const useInWorkflow: GalleryActions["useInWorkflow"] = (workflowId, fieldId, assetId) => {
+    shell.openView(WORKFLOW_VIEW_ID, { workflowId, fieldId, assetId, tab: "run" });
+  };
+
+  const addToReference: GalleryActions["addToReference"] = async (input: AddReferenceInput) => {
+    const trimmedNote = input.note.trim();
+    const call: RunCall =
+      input.kind === "character"
+        ? {
+            operation: CHAR_OPERATIONS.addReferences,
+            params:
+              trimmedNote === ""
+                ? { character: input.targetId, role: input.role }
+                : { character: input.targetId, role: input.role, note: trimmedNote },
+            inputs: [{ role: "image", ref: input.assetId }],
+            intent: strings.intents.addReference(input.targetName),
+          }
+        : input.kind === "location"
+          ? {
+              operation: LOC_OPERATIONS.addReferences,
+              params:
+                trimmedNote === ""
+                  ? { location: input.targetId, role: input.role }
+                  : { location: input.targetId, role: input.role, note: trimmedNote },
+              inputs: [{ role: "image", ref: input.assetId }],
+              intent: strings.intents.addReference(input.targetName),
+            }
+          : {
+              operation: STYLE_OPERATIONS.addReferences,
+              params:
+                trimmedNote === ""
+                  ? { style: input.targetId, role: input.role }
+                  : { style: input.targetId, role: input.role, note: trimmedNote },
+              inputs: [{ role: "image", ref: input.assetId }],
+              intent: strings.intents.addReference(input.targetName),
+            };
+    const ok = await runAll([call]);
+    if (ok) shell.reportNotice(strings.notices.referenceAdded(input.targetName));
+    return ok;
+  };
+
   return {
     actions: {
       review,
@@ -257,6 +309,9 @@ export function createGalleryActions(shell: GalleryShell): GalleryActionKit {
       upload,
       cancel,
       showChat: shell.showChat,
+      cite,
+      useInWorkflow,
+      addToReference,
     },
     uploads,
   };

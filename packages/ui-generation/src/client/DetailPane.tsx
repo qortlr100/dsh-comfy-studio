@@ -9,6 +9,7 @@
 import { Button, Tag } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { TagTone } from "@deepseek-ai/dsh-client-ui-primitives";
 import {
+  CiteButton,
   DataList,
   MediaThumb,
   Section,
@@ -114,15 +115,31 @@ export function DetailPane({
   const unfinished = isUnfinished(batch);
   const line = unfinished ? progressLineOf(progress) : null;
 
+  const workflowValue =
+    batch.workflowName === null ? (
+      ""
+    ) : (
+      <button
+        type="button"
+        className={styles.workflowLink}
+        data-cs-gen-detail-workflow={batch.workflow}
+        onClick={() => {
+          actions.openWorkflow(batch.workflow);
+        }}
+      >
+        {batch.workflowName}
+      </button>
+    );
+
   const facts: DataListItem[] = [
-    { label: strings.detail.workflow, value: batch.workflowName ?? "" },
+    ...(workflowValue === "" ? [] : [{ label: strings.detail.workflow, value: workflowValue }]),
     { label: strings.detail.target, value: targetText(batch) || strings.detail.noTarget },
     {
       label: strings.detail.started,
       value: `${formatDateTime(batch.createdAt)} (${formatRelativeTime(batch.createdAt)})`,
     },
     { label: strings.detail.actor, value: strings.actor[batch.actor] },
-  ].filter((row) => row.value !== "");
+  ];
 
   const values = Object.entries(batch.values).map(([id, value]) => ({
     label: fieldLabels[id] ?? id,
@@ -144,6 +161,13 @@ export function DetailPane({
         {unfinished && (
           <StopButton record={batch.id} actions={actions} handle="data-cs-gen-detail-stop" />
         )}
+        <CiteButton
+          className={styles.citeAction}
+          data-cs-gen-detail-cite=""
+          onCite={() => {
+            actions.cite(batch.id, titleOf(batch));
+          }}
+        />
       </div>
       <DataList items={facts} data-cs-gen-detail-facts="" />
 
@@ -237,6 +261,9 @@ export function DetailPane({
                         key={output.id}
                         output={output}
                         onReview={(review) => actions.review([output.id], review)}
+                        onOpenGallery={() => {
+                          actions.openAsset(output.id);
+                        }}
                       />
                     ))}
                   </div>

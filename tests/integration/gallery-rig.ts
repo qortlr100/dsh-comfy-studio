@@ -52,6 +52,7 @@ export async function openGallery(
   }
   const root = page.locator(`[data-cs-gallery="${projectId}"]`);
   await root.waitFor({ timeout: GALLERY_STEP_TIMEOUT_MS });
+  await page.locator("[data-cs-chat]:visible").waitFor({ timeout: GALLERY_STEP_TIMEOUT_MS });
   return { projectId, root };
 }
 

@@ -270,9 +270,11 @@ describe("cardOf: result", () => {
           kind: "image",
           url: "/api/cs/asset?id=a1",
           thumbUrl: "/api/cs/asset/thumb?id=a1",
+          inLibrary: false,
         },
       ],
       error: null,
+      jump: null,
     });
   });
   it("gives a failed record's message", () => {
@@ -331,9 +333,18 @@ describe("cardOf: result", () => {
       status: "running",
       live: false,
       outputs: [
-        { id: "a1", name: "a1", mime: "audio/wav", kind: "audio", url: "/a", thumbUrl: null },
+        {
+          id: "a1",
+          name: "a1",
+          mime: "audio/wav",
+          kind: "audio",
+          url: "/a",
+          thumbUrl: null,
+          inLibrary: false,
+        },
       ],
       error: null,
+      jump: null,
     });
   });
   it("uses the meta when there is no state yet", () => {
@@ -531,6 +542,7 @@ describe("cardOf: proposal", () => {
       lines: [],
       result: null,
       decidable: false,
+      jump: null,
     };
     expect(cardOf(proposed(), feedOf({}), "s1", OPERATIONS)).toEqual(expected);
     expect(cardOf(proposed(), feedOf(null), "s1", OPERATIONS)).toEqual(expected);
@@ -607,5 +619,42 @@ describe("tailOf", () => {
       "a2",
     ]);
     expect(tailOf(feed, "s1", 3, OPERATIONS).outputs).toEqual([]);
+  });
+
+  it("sets jump and inLibrary on live result cards when targets exist", () => {
+    const base = stateOf({
+      records: [record("r1", "done", { operation: "gen.run", outputs: [assetId("a1")] })],
+      assets: [file("a1")],
+    });
+    const items: NonNullable<WireState["components"]["asset"]>["items"] = {};
+    items[assetId("a1")] = {
+      id: assetId("a1"),
+      folder: null,
+      tags: [],
+      review: "pending",
+      origin: "output",
+      added_at: "",
+      record: recordId("r1"),
+    };
+    const feed: ProjectFeed = {
+      projectId: "p",
+      sessionId: "s1",
+      phase: "ready",
+      state: {
+        ...base,
+        components: {
+          ...base.components,
+          asset: { folders: {}, items, marks: {} },
+        },
+      },
+      error: null,
+      revision: 1,
+    };
+    const card = cardOf(metaOf({ record: "r1", operation: "gen.run" }), feed, "s1", OPERATIONS);
+    expect(card.kind === "result" ? card.jump : null).toEqual({
+      viewId: "cs-generation",
+      target: { recordId: "r1" },
+    });
+    expect(card.kind === "result" ? card.outputs[0]?.inLibrary : null).toBe(true);
   });
 });

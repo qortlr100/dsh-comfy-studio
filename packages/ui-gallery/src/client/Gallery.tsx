@@ -23,9 +23,11 @@ import {
   foldersOf,
   itemsOf,
   pendingGroups,
+  referenceTargetsOf,
   reviewCounts,
   runningRecords,
   toggleSelection,
+  workflowChoicesForKind,
 } from "./model.ts";
 import { PendingGroups } from "./PendingGroups.tsx";
 import { RunningStrip } from "./RunningStrip.tsx";
@@ -94,6 +96,7 @@ function GalleryBody({
   const counts = useMemo(() => reviewCounts(items), [items]);
   const tags = useMemo(() => allTags(items), [items]);
   const running = useMemo(() => runningRecords(state), [state]);
+  const referenceTargets = useMemo(() => referenceTargetsOf(state), [state]);
   const visible = useMemo(() => applyFilter(items, filter, folders), [items, filter, folders]);
   // The counts of the folder column follow every filter but the folder.
   const inFolderColumn = useMemo(
@@ -116,13 +119,13 @@ function GalleryBody({
     request !== null && request !== undefined && typeof request.target["assetId"] === "string"
       ? request.target["assetId"]
       : null;
-  if (
+  const handlingRequest =
     request !== null &&
     request !== undefined &&
     requestedAssetId !== null &&
     state !== null &&
-    handledReqSeq !== request.seq
-  ) {
+    handledReqSeq !== request.seq;
+  if (handlingRequest) {
     setHandledReqSeq(request.seq);
     if (items.some((item) => item.id === requestedAssetId)) {
       if (!visible.some((item) => item.id === requestedAssetId)) {
@@ -144,7 +147,7 @@ function GalleryBody({
   );
   // Adjusting state while rendering (React's way to derive state from changed inputs): the
   // dropped ids leave the state at once instead of after a second render pass.
-  if (selection.length !== selectedIds.length) setSelectedIds(selection);
+  if (!handlingRequest && selection.length !== selectedIds.length) setSelectedIds(selection);
   const selectedSet = useMemo(() => new Set(selection), [selection]);
   const selectedItems = useMemo(
     () => selection.flatMap((id) => shownOrder.filter((item) => item.id === id)),
@@ -371,6 +374,8 @@ function GalleryBody({
               folders={folders}
               tagSuggestions={tags}
               madeByLabel={detail.madeBy === null ? null : (labels[detail.madeBy] ?? null)}
+              workflowChoices={workflowChoicesForKind(state, detail.kind)}
+              referenceTargets={referenceTargets}
               actions={actions}
               onClose={() => {
                 setSelectedIds([]);

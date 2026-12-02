@@ -1,7 +1,7 @@
 // Tests of the document actions on a hand-made shell face.
 
 import type { ProjectRecord } from "@cs/project/types";
-import type { ProjectFeed, RunCall } from "@cs/ui-shell/service";
+import type { CitationInput, ProjectFeed, RunCall } from "@cs/ui-shell/service";
 import { describe, expect, it } from "vitest";
 import { createDocActions } from "./actions.ts";
 import type { DocShell } from "./actions.ts";
@@ -43,6 +43,7 @@ interface Fake {
   runs: RunCall[];
   uploads: { path: string; query: Readonly<Record<string, string | undefined>> }[];
   texts: { path: string; query: Readonly<Record<string, string | undefined>> | undefined }[];
+  cited: CitationInput[];
   failures: unknown[];
   open(projectId: string | null): void;
 }
@@ -58,6 +59,7 @@ function fakeShell(
   const runs: RunCall[] = [];
   const uploads: Fake["uploads"] = [];
   const texts: Fake["texts"] = [];
+  const cited: CitationInput[] = [];
   const failures: unknown[] = [];
   let feed: ProjectFeed = {
     projectId: "p",
@@ -103,12 +105,16 @@ function fakeShell(
     reportFailure: (failure) => {
       failures.push(failure);
     },
+    cite: (citation) => {
+      cited.push(citation);
+    },
   };
   return {
     shell,
     runs,
     uploads,
     texts,
+    cited,
     failures,
     open: (projectId) => {
       feed = { ...feed, projectId };
@@ -250,5 +256,11 @@ describe("createDocActions", () => {
     const broken = fakeShell({ text: new Error("gone") });
     expect(await createDocActions(broken.shell).readText("blob-a")).toBeNull();
     expect(broken.failures).toHaveLength(1);
+  });
+
+  it("cites a document through the shell", () => {
+    const fake = fakeShell();
+    createDocActions(fake.shell).cite("d1", "시놉시스");
+    expect(fake.cited).toEqual([{ kind: "document", id: "d1", label: "시놉시스" }]);
   });
 });

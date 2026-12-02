@@ -155,6 +155,7 @@ export const strings = {
     problemsTitle: "실행할 수 없습니다",
     started: (name: string): string =>
       `‘${name}’을(를) 보냈습니다. 배경에서 돌고, 결과는 생성 화면에 나옵니다.`,
+    openBatch: "배치 보기",
     sizeOf: (nodeId: string, input: string): string => `${nodeId}.${input}`,
     selectEmpty: "고르세요",
   },

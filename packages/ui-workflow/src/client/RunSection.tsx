@@ -42,8 +42,8 @@ export interface RunSectionProps {
   /** A run of this workflow is out. */
   running: boolean;
   onRun: (request: RunRequest) => void;
-  /** The read of the readiness line. */
-  actions: Pick<WorkflowActions, "readiness">;
+  /** The read of the readiness line and opening a started batch. */
+  actions: Pick<WorkflowActions, "readiness" | "openBatch">;
 }
 
 /**
@@ -211,9 +211,21 @@ export function RunSection({
         </ul>
       )}
       {form.started !== null && (
-        <p className={styles.notice} role="status" data-cs-wf-run-started={form.started.record}>
-          {strings.run.started(form.started.name)}
-        </p>
+        <div className={styles.startedRow}>
+          <p className={styles.notice} role="status" data-cs-wf-run-started={form.started.record}>
+            {strings.run.started(form.started.name)}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            data-cs-wf-open-batch=""
+            onClick={() => {
+              if (form.started !== null) actions.openBatch(form.started.record);
+            }}
+          >
+            {strings.run.openBatch}
+          </Button>
+        </div>
       )}
 
       <div className={styles.bar}>

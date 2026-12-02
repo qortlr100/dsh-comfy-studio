@@ -104,8 +104,53 @@ export interface UploadProgress {
   readonly active: number;
   /** Files that arrived since the view was opened. */
   readonly done: number;
-  /** Files that failed since the view was opened. */
+  /** Upload progress across the browser session. */
   readonly failed: number;
+}
+
+/** One compatible media field on a workflow template (`ui-workflow`). */
+export interface WorkflowFieldTarget {
+  readonly id: string;
+  readonly label: string;
+}
+
+/** One workflow template that accepts the focused asset's media kind. */
+export interface WorkflowMediaChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly fields: readonly WorkflowFieldTarget[];
+}
+
+export type ReferenceKind = "character" | "location" | "style";
+
+export interface ReferenceEntityOption {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface ReferenceRoleOption {
+  readonly key: string;
+  readonly label: string;
+}
+
+export type ReferenceTargets = Readonly<
+  Record<
+    ReferenceKind,
+    {
+      readonly items: readonly ReferenceEntityOption[];
+      readonly roles: readonly ReferenceRoleOption[];
+    }
+  >
+>;
+
+/** Parameters for adding an image asset as a reference of a character, location, or style. */
+export interface AddReferenceInput {
+  readonly kind: ReferenceKind;
+  readonly targetId: string;
+  readonly targetName: string;
+  readonly assetId: string;
+  readonly role: string;
+  readonly note: string;
 }
 
 /**
@@ -138,6 +183,12 @@ export interface GalleryActions {
   cancel(this: void, record: string): Promise<boolean>;
   /** Expand the chat panel. */
   showChat(this: void): void;
+  /** Cite an asset in the chat composer (`@[name](cs:asset/<id>)`). */
+  cite(this: void, id: string, name: string): void;
+  /** Jump to `cs-workflow` with the chosen workflow's media field pre-filled. */
+  useInWorkflow(this: void, workflowId: string, fieldId: string, assetId: string): void;
+  /** Add an image asset as a reference to a character, location, or style. */
+  addToReference(this: void, input: AddReferenceInput): Promise<boolean>;
 }
 
 /** What the gallery's registration hands its React components. Built once in `apply`. */

@@ -41,6 +41,12 @@ export interface HistoryListState {
   readonly error: string | null;
 }
 
+/** One-shot focus destination for `ShellService.openView`. */
+export interface ViewJump {
+  readonly viewId: string;
+  readonly target: Readonly<Record<string, unknown>>;
+}
+
 /** The thumbnail of one output of a record. */
 export interface HistoryThumb {
   readonly id: string;
@@ -49,6 +55,8 @@ export interface HistoryThumb {
   /** The URL of the preview image; null when there is none to show. */
   readonly src: string | null;
   readonly durationSec: number | null;
+  /** Whether the output asset still exists in the current asset library (`place !== "after"`). */
+  readonly inLibrary: boolean;
 }
 
 /** One row of the list, joined with the project state. */
@@ -76,6 +84,8 @@ export interface HistoryRow {
   readonly thumbs: readonly HistoryThumb[];
   /** How many outputs have no thumbnail in the row. */
   readonly moreOutputs: number;
+  /** Where clicking "화면에서 열기" jumps, or null when not applicable / ahead of current head. */
+  readonly jump: ViewJump | null;
 }
 
 /** A name and a value of a record's detail, the value already a short text. */
@@ -113,6 +123,10 @@ export interface HistoryActions {
   acceptStale(this: void, record: string): Promise<boolean>;
   /** Stop a record that has not finished. */
   cancel(this: void, record: string): Promise<boolean>;
+  /** Open the row's target item in its center view. */
+  openTarget(this: void, jump: ViewJump): void;
+  /** Open an output asset's detail in the gallery view. */
+  openAsset(this: void, assetId: string): void;
 }
 
 /** The list's store as the components use it. */

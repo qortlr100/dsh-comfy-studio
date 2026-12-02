@@ -529,7 +529,7 @@ export const styleReducer: Reducer<"style"> = {
         ...(item.shared_rev === undefined ? {} : { shared_rev: item.shared_rev }),
       })),
       ...(more > 0 ? { styles_more: more } : {}),
-      roles: (slice ?? initialSlice()).roles.map((role) => role.key),
+      style_roles: (slice ?? initialSlice()).roles.map((role) => role.key),
     };
   },
   mentions(slice) {

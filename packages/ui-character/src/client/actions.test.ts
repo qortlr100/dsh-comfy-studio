@@ -1,5 +1,5 @@
 import type { ProjectRecord } from "@cs/project/types";
-import type { ProjectFeed, RunCall } from "@cs/ui-shell/service";
+import type { CitationInput, ProjectFeed, RunCall } from "@cs/ui-shell/service";
 import { describe, expect, it } from "vitest";
 import { createCharacterActions, type CharacterShell } from "./actions.ts";
 
@@ -43,6 +43,7 @@ function fakeShell(
   const runs: RunCall[] = [];
   const gets: { path: string; query: Readonly<Record<string, string | undefined>> | undefined }[] =
     [];
+  const cited: CitationInput[] = [];
   const failures: unknown[] = [];
   let feed: ProjectFeed = {
     projectId: "p",
@@ -82,11 +83,14 @@ function fakeShell(
     reportFailure: (failure) => {
       failures.push(failure);
     },
+    cite: (citation) => {
+      cited.push(citation);
+    },
   };
   const openAfterRun = (projectId: string | null): void => {
     openAfterRunId = projectId;
   };
-  return { shell, runs, gets, failures, openAfterRun };
+  return { shell, runs, gets, cited, failures, openAfterRun };
 }
 
 describe("profile and portrait", () => {
@@ -227,5 +231,11 @@ describe("failures", () => {
     const assets = Array.from({ length: 13 }, (_, index) => `a${String(index)}`);
     await expect(addReferences("c1", "Ann", assets, "face", "")).resolves.toBe(false);
     expect(runs).toHaveLength(1);
+  });
+
+  it("cites a character through the shell", () => {
+    const { shell, cited } = fakeShell();
+    createCharacterActions(shell).cite("c1", "서연");
+    expect(cited).toEqual([{ kind: "character", id: "c1", label: "서연" }]);
   });
 });

@@ -563,7 +563,7 @@ export const locReducer: Reducer<"loc"> = {
         ...(item.shared_rev === undefined ? {} : { shared_rev: item.shared_rev }),
       })),
       ...(more > 0 ? { locations_more: more } : {}),
-      roles: (slice ?? initialSlice()).roles.map((role) => role.key),
+      location_roles: (slice ?? initialSlice()).roles.map((role) => role.key),
     };
   },
   mentions(slice) {

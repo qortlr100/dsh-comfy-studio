@@ -98,6 +98,8 @@ export interface DocActions {
   remove(this: void, doc: DocEntry): Promise<boolean>;
   /** Read the text of a blob. @returns the text; null on failure (reported). */
   readText(this: void, content: string): Promise<string | null>;
+  /** Insert this document's `cs:document/...` mention into the chat draft. */
+  cite(this: void, id: string, name: string): void;
 }
 
 /** What this view's registration hands its React components. Built once in `apply`. */
