@@ -14,6 +14,9 @@ import type { AssetId, ProjectId, RecordId } from "@cs/project/types";
 /** The component key, the prefix of every operation name, and the key of the state slice. */
 export const WORKFLOW_COMPONENT = "workflow";
 
+/** The reference kind key workflows register in Project (`<id>@1`). */
+export const WORKFLOW_REFERENCE_KIND = "workflow";
+
 /** The operation names of the component. */
 export const WORKFLOW_OPERATIONS = {
   create: "workflow.create",
@@ -81,6 +84,8 @@ export interface WorkflowItem {
 export interface WorkflowSlice {
   /** The workflows, by ID. A deleted workflow is not here. */
   items: Record<RecordId, WorkflowItem>;
+  /** Deleted workflow IDs kept so `workflowReferenceKind.createdBy` resolves historical references for `stale` propagation. */
+  deleted?: Record<string, true>;
 }
 
 /**
@@ -174,5 +179,9 @@ declare module "@cs/project/types" {
   interface ComponentStates {
     /** The project's workflows; absent while the workflow component is not loaded. */
     workflow?: WorkflowSlice;
+  }
+  interface ReferenceKinds {
+    /** Versioned workflow reference (`<workflowId>@1`). */
+    workflow: RecordId;
   }
 }

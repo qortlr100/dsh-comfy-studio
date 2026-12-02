@@ -1,5 +1,7 @@
 import type { ProjectAsset, WireCatalogEntry, WireState } from "@cs/api/wire";
 import type { AssetItem } from "@cs/asset/types";
+import type {} from "@cs/character/types";
+import type {} from "@cs/document/types";
 import type { AssetId, ProjectId, ProjectRecord, RecordId, RecordStatus } from "@cs/project/types";
 import type { WorkflowItem } from "@cs/workflow/types";
 
@@ -447,6 +449,61 @@ describe("progressLineOf", () => {
       value: 9,
       max: 4,
       fraction: 1,
+    });
+  });
+});
+
+describe("rerun lineage handling", () => {
+  it("keeps characters and source_docs, re-resolves derived refs, preserves explicit refs, and omits retake_of/replace", () => {
+    const derived = record("r1", "done", "2026-01-01T00:00:01.000Z", {
+      params: {
+        workflow: "w1",
+        target: { provider: "fake", target: "one" },
+        characters: ["Hana"],
+        source_docs: ["Shot List"],
+        retake_of: "r0",
+        replace: true,
+      },
+      inputs: [
+        { role: "reference", ref: { character: recordId("c1"), version: 1 }, resolved_asset: null },
+        {
+          role: "reference",
+          ref: { document: recordId("d1"), version: 2 },
+          resolved_asset: assetId("doc1"),
+        },
+        {
+          role: "reference",
+          ref: { workflow: recordId("w0"), version: 1 },
+          resolved_asset: assetId("wf0"),
+        },
+      ],
+    });
+    const explicit = record("r2", "done", "2026-01-01T00:00:02.000Z", {
+      params: { workflow: "w1", target: { provider: "fake", target: "one" } },
+      inputs: [
+        {
+          role: "reference",
+          ref: { character: recordId("c2"), version: 3 },
+          resolved_asset: null,
+        },
+      ],
+    });
+
+    const [explicitBatch, derivedBatch] = batchesOf(stateOf([derived, explicit]));
+    expect(derivedBatch?.rerunBlock).toBeNull();
+    expect(derivedBatch?.rerun).toEqual({
+      params: {
+        workflow: "w1",
+        target: { provider: "fake", target: "one" },
+        characters: ["Hana"],
+        source_docs: ["Shot List"],
+      },
+      inputs: [{ role: "reference", ref: "w0@1" }],
+    });
+    expect(explicitBatch?.rerunBlock).toBeNull();
+    expect(explicitBatch?.rerun).toEqual({
+      params: { workflow: "w1", target: { provider: "fake", target: "one" } },
+      inputs: [{ role: "reference", ref: "c2@3" }],
     });
   });
 });

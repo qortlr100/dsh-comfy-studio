@@ -22,13 +22,15 @@ import {
   userOrigin,
 } from "@cs/project/testing/support";
 import { characterOperations } from "../operations.ts";
-import { charReducer } from "../reducer.ts";
+import { characterReferenceKind, charReducer } from "../reducer.ts";
 import { CHAR_OPERATIONS, type CharSlice, type CharacterItem } from "../types.ts";
 
 /** What a test says about one call beyond the operation and its params. */
 export interface CallOptions {
   /** The inputs by role, each a list of assets. */
   inputs?: Record<string, AssetId[]>;
+  /** Explicit input references overriding `inputs`. */
+  refs?: RunRequest["inputs"];
   /** Call as an agent in a chat turn instead of as the user. */
   agent?: boolean;
   /** The project to call in; the first project by default. */
@@ -79,6 +81,7 @@ export async function mount() {
   });
   m.runner.registerComponent("char");
   m.reducers.register("char", charReducer);
+  m.reducers.registerKind(characterReferenceKind);
   for (const spec of operations) m.runner.registerOperation(spec);
 
   /** @returns the request for a call. */
@@ -90,9 +93,11 @@ export async function mount() {
     project: call.project ?? project,
     operation,
     params,
-    inputs: Object.entries(call.inputs ?? {}).flatMap(([role, assets]) =>
-      assets.map((asset) => ({ role, ref: { asset } })),
-    ),
+    inputs:
+      call.refs ??
+      Object.entries(call.inputs ?? {}).flatMap(([role, assets]) =>
+        assets.map((asset) => ({ role, ref: { asset } })),
+      ),
     ...(call.agent === true ? agentOrigin() : userOrigin()),
   });
 

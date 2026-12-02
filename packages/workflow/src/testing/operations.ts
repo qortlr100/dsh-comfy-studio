@@ -23,7 +23,7 @@ import {
 } from "@cs/project/testing/support";
 import { tellFamilies } from "../families.ts";
 import { workflowOperations } from "../operations.ts";
-import { workflowReducer } from "../reducer.ts";
+import { workflowReducer, workflowReferenceKind } from "../reducer.ts";
 import {
   WORKFLOW_OPERATIONS,
   type WorkflowItem,
@@ -106,6 +106,7 @@ export async function mount(setup: { objectInfo?: ObjectInfo; withHas?: boolean 
   });
   m.runner.registerComponent("workflow");
   m.reducers.register("workflow", workflowReducer);
+  m.reducers.registerKind(workflowReferenceKind);
   for (const spec of operations) m.runner.registerOperation(spec);
 
   /** @returns the request for a call. */

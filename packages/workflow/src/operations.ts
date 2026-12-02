@@ -99,6 +99,7 @@ const variantParams = zod.object({
   ops: zod.unknown(),
   name: zod.string(),
   description: zod.string().optional(),
+  replace: zod.boolean().optional(),
 });
 const copyParams = zod.object({ project: projectId, workflow: recordId });
 const workflowParams = zod.object({ workflow: recordId });
@@ -385,11 +386,10 @@ export function workflowOperations(deps: OperationDeps): OperationSpec[] {
     name: WORKFLOW_OPERATIONS.saveVariant,
     label: OPERATION_LABELS.saveVariant,
     description:
-      "Save a patched copy of a workflow as a new workflow (a variant). Workflows are templates: a graph is never " +
-      "edited in place and the original stays as it is. To change one, read it with cs_workflow_graph, test the " +
-      "patch with cs_workflow_check_patch, then save it here. " +
+      "Save a patched copy of a workflow as a new variant; the original stays intact unless `replace: true` is set. " +
+      "Read with cs_workflow_graph, test with cs_workflow_check_patch, then save here. " +
       PATCH_SHAPES +
-      " At most 100 ops. A patch that makes a broken graph is refused; family warnings do not stop it.",
+      " Up to 100 ops; broken graphs are refused while family warnings do not block.",
     params: {
       workflow: WORKFLOW_PARAM,
       ops: OPS_SPEC,
@@ -399,11 +399,34 @@ export function workflowOperations(deps: OperationDeps): OperationSpec[] {
         description: "The variant's name, 1 to 100 characters.",
       },
       description: { type: "string", description: "What the variant changes." },
+      replace: {
+        type: "boolean",
+        description:
+          "Set true when this variant replaces the original workflow (marks dependents stale).",
+      },
     },
     inputs: {},
     outputs: [],
     agent: "run",
     omitParamsFromResult: true,
+    basedOn(params, state) {
+      const parsed = variantParams.safeParse(params);
+      if (!parsed.success) return null;
+      try {
+        return requireItem(sliceOf(state), parsed.data.workflow).id;
+      } catch {
+        return null;
+      }
+    },
+    supersedes(params, state) {
+      const parsed = variantParams.safeParse(params);
+      if (!parsed.success || parsed.data.replace !== true) return [];
+      try {
+        return [requireItem(sliceOf(state), parsed.data.workflow).id];
+      } catch {
+        return [];
+      }
+    },
     summarize: (record) => `saved variant ${quotedName(record, "")}`,
     precondition(request, state) {
       const params = parseParams(variantParams, request.params);
@@ -534,6 +557,15 @@ export function workflowOperations(deps: OperationDeps): OperationSpec[] {
     inputs: {},
     outputs: [],
     agent: "propose",
+    supersedes(params, state) {
+      const parsed = workflowParams.safeParse(params);
+      if (!parsed.success) return [];
+      try {
+        return [requireItem(sliceOf(state), parsed.data.workflow).id];
+      } catch {
+        return [];
+      }
+    },
     summarize: () => "deleted workflow",
     precondition(request, state) {
       requireItem(sliceOf(state), parseParams(workflowParams, request.params).workflow);

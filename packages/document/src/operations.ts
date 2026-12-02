@@ -19,11 +19,18 @@ import type {
   OperationContext,
   ProjectRecord,
   ProjectState,
+  RecordId,
+  RecordInputRef,
   RunRequest,
 } from "@cs/project/types";
 import { z as zod } from "zod";
-import { listReport, readReport, requireDocument, sliceOf } from "./read.ts";
-import type { DocNamedReport } from "./reducer.ts";
+import { findDocument, listReport, readReport, requireDocument, sliceOf } from "./read.ts";
+import {
+  latestBodyRecord,
+  latestDocSources,
+  latestDocVersion,
+  type DocNamedReport,
+} from "./reducer.ts";
 import { OPERATION_LABELS } from "./strings.ts";
 import {
   readBlobText,
@@ -55,7 +62,11 @@ export interface OperationDeps {
   assets(): Pick<AssetStore, "has" | "get" | "read">;
 }
 
-const createParams = zod.object({ name: zod.string(), content: zod.string() });
+/** The most source documents one `from` parameter may name. */
+const MAX_SOURCES = 20;
+
+const fromSchema = zod.array(zod.string()).max(MAX_SOURCES).optional();
+const createParams = zod.object({ name: zod.string(), content: zod.string(), from: fromSchema });
 const editsSchema = zod
   .array(zod.object({ old_text: zod.string(), new_text: zod.string() }))
   .min(1)
@@ -65,6 +76,7 @@ const updateParams = zod.object({
   name: zod.string().optional(),
   content: zod.string().optional(),
   edits: editsSchema.optional(),
+  from: fromSchema,
 });
 const addLinkParams = zod.object({ url: zod.string(), title: zod.string().optional() });
 const docParams = zod.object({ doc: zod.string() });
@@ -74,7 +86,10 @@ const restoreParams = zod.object({
   record: zod.string().optional(),
 });
 const importParams = zod.object({ name: zod.string().optional() });
-const listParams = zod.object({ query: zod.string().max(100).optional() });
+const listParams = zod.object({
+  query: zod.string().max(100).optional(),
+  stale: zod.boolean().optional(),
+});
 const readParams = zod.object({
   doc: zod.string(),
   offset: zod.number().int().nonnegative().optional(),
@@ -306,6 +321,62 @@ const DOC_PARAM = {
     "The document's ID, or its exact name when only one document has it. From the project summary (`documents`) or cs_doc_list.",
 } as const;
 
+/** The `source` input role shared by document creation, update and restore operations. */
+const SOURCE_INPUT = {
+  source: {
+    type: "any",
+    many: true,
+    versioned: true,
+    description:
+      "Source document versions (`<id>@<version>`) or assets this document derives from.",
+  },
+} as const;
+
+/**
+ * Resolve source document IDs or names in `from` into latest-version `{ role: "source", ref }` inputs.
+ * @param from - caller-supplied document IDs or names.
+ * @param slice - the document slice.
+ * @param selfId - document ID being updated (forbidden as its own source).
+ * @returns deduplicated source input refs.
+ */
+function sourceRefsOf(
+  from: readonly string[],
+  slice: ReturnType<typeof sliceOf>,
+  selfId?: RecordId,
+): Array<{ role: string; ref: RecordInputRef }> {
+  const seen = new Set<RecordId>();
+  const refs: Array<{ role: string; ref: RecordInputRef }> = [];
+  for (const raw of from) {
+    const src = requireDocument(slice, raw);
+    if (selfId !== undefined && src.id === selfId) {
+      throw new ProjectError("invalid_params", "A document cannot list itself in `from`.");
+    }
+    if (seen.has(src.id)) continue;
+    seen.add(src.id);
+    const version = latestDocVersion(slice, src.id) ?? 1;
+    refs.push({ role: "source", ref: { document: src.id, version } });
+  }
+  return refs;
+}
+
+/**
+ * Carry forward a document's prior source IDs, rebound to each live source's latest version.
+ * @param slice - the document slice.
+ * @param id - the updated or restored document's ID.
+ * @returns derived source input refs.
+ */
+function carryForwardSources(
+  slice: ReturnType<typeof sliceOf>,
+  id: RecordId,
+): Array<{ role: string; ref: RecordInputRef }> {
+  const refs: Array<{ role: string; ref: RecordInputRef }> = [];
+  for (const srcId of latestDocSources(slice, id)) {
+    const version = latestDocVersion(slice, srcId);
+    if (version !== null) refs.push({ role: "source", ref: { document: srcId, version } });
+  }
+  return refs;
+}
+
 /**
  * @param deps - what the host provides.
  * @returns the operations of the document component, to register with `csProject.registerOperation`.
@@ -317,8 +388,8 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
     label: OPERATION_LABELS.create,
     description:
       "Create a document in the project: a plan, brief, prompt sheet or review note. It is Markdown, or plain text " +
-      "when the name ends in .txt. It is saved at once. One call carries at most 100000 characters; write a longer " +
-      "document in parts: create it, then add the rest with cs_doc_update `edits`. Names may repeat.",
+      "when the name ends in .txt. It is saved at once. Pass `from` (source document IDs or names) to track lineage so " +
+      "editing a source marks this document stale. Max 100000 chars per call; extend longer documents with cs_doc_update.",
     params: {
       name: {
         type: "string",
@@ -326,11 +397,22 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
         description: "The name, one line, at most 200 characters.",
       },
       content: { type: "string", required: true, description: "The whole text; may be empty." },
+      from: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Source document IDs or exact names this document derives from; editing any source marks it stale.",
+      },
     },
-    inputs: {},
+    inputs: SOURCE_INPUT,
     outputs: [],
     omitParamsFromResult: true,
     summarize: (record) => `created document ${madeName(record)}`,
+    deriveInputs(params, state) {
+      const parsed = createParams.safeParse(params);
+      if (!parsed.success || parsed.data.from === undefined) return [];
+      return sourceRefsOf(parsed.data.from, sliceOf(state));
+    },
     precondition(request, state) {
       const params = parseParams(createParams, request.params);
       cleanName(params.name);
@@ -366,12 +448,9 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
     name: DOC_OPERATIONS.update,
     label: OPERATION_LABELS.update,
     description:
-      "Change a document: rename it with `name`, replace its whole text with `content`, or change passages with " +
-      "`edits` (give one of the two). Prefer `edits`: each `old_text` is copied exactly from cs_doc_read and must " +
-      "occur exactly once in the text as it is now; all apply or none does. The change is saved at once and the " +
-      "replaced text stays as a version the user can bring back (the newest 20 are kept). A link can only be " +
-      "renamed. One call carries at most 100000 characters of text: `content`, or the `old_text` and `new_text` of " +
-      "all edits together.",
+      "Change a document: rename with `name`, replace text with `content`, or patch passages with `edits` (preferred; " +
+      "exact match once). Changes save immediately and keep up to 20 prior versions. `from` replaces source document IDs " +
+      "or names (omitted keeps prior sources). Only the name changes on a link. Max 100000 chars per call.",
     params: {
       doc: DOC_PARAM,
       name: { type: "string", description: "The new name, one line, at most 200 characters." },
@@ -396,11 +475,49 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
           additionalProperties: false,
         },
       },
+      from: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Replace the document's source documents (`from`). Leave out when editing text to keep existing sources.",
+      },
     },
-    inputs: {},
+    inputs: SOURCE_INPUT,
     outputs: [],
     omitParamsFromResult: true,
     summarize: (record) => `changed document ${quotedName(record)}`,
+    deriveInputs(params, state) {
+      const parsed = updateParams.safeParse(params);
+      if (!parsed.success) return [];
+      const slice = sliceOf(state);
+      const item = requireDocument(slice, parsed.data.doc);
+      const touchesText = parsed.data.content !== undefined || parsed.data.edits !== undefined;
+      if (parsed.data.from !== undefined) {
+        if (item.kind === "link") {
+          throw new ProjectError("invalid_params", "A link has no text; leave out `from`.");
+        }
+        if (!touchesText) {
+          throw new ProjectError(
+            "invalid_params",
+            "Give `content` or `edits` when changing `from`.",
+          );
+        }
+        return sourceRefsOf(parsed.data.from, slice, item.id);
+      }
+      return touchesText ? carryForwardSources(slice, item.id) : [];
+    },
+    supersedes(params, state) {
+      const parsed = updateParams.safeParse(params);
+      if (!parsed.success) return [];
+      try {
+        const plan = planUpdate(parsed.data, state, deps);
+        return plan.kind === "change" && plan.text !== null
+          ? [latestBodyRecord(sliceOf(state), plan.item.id)]
+          : [];
+      } catch {
+        return [];
+      }
+    },
     precondition(request, state) {
       planUpdate(parseParams(updateParams, request.params), state, deps);
       return Promise.resolve();
@@ -487,6 +604,13 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
     outputs: [],
     agent: "propose",
     summarize: (record) => `deleted document ${quotedName(record)}`,
+    supersedes(params, state) {
+      const parsed = docParams.safeParse(params);
+      if (!parsed.success) return [];
+      const slice = sliceOf(state);
+      const item = findDocument(slice, parsed.data.doc);
+      return item === undefined ? [] : [latestBodyRecord(slice, item.id)];
+    },
     // A proposal names the document by its ID: a name can change, or pass to another document, before the user
     // decides.
     proposed(params, state) {
@@ -570,10 +694,27 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
         description: "The version's number: 0 is the newest. It moves when a change lands.",
       },
     },
-    inputs: {},
+    inputs: SOURCE_INPUT,
     outputs: [],
     agent: "none",
     summarize: (record) => `restored an earlier version of ${quotedName(record)}`,
+    deriveInputs(params, state) {
+      const parsed = restoreParams.safeParse(params);
+      if (!parsed.success) return [];
+      const slice = sliceOf(state);
+      const item = requireDocument(slice, parsed.data.doc);
+      return carryForwardSources(slice, item.id);
+    },
+    supersedes(params, state) {
+      const parsed = restoreParams.safeParse(params);
+      if (!parsed.success) return [];
+      try {
+        const { item, version } = restorePlan(parsed.data, state);
+        return version.content === item.content ? [] : [latestBodyRecord(sliceOf(state), item.id)];
+      } catch {
+        return [];
+      }
+    },
     precondition(request, state) {
       restorePlan(parseParams(restoreParams, request.params), state);
       return Promise.resolve();
@@ -669,12 +810,15 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
     label: OPERATION_LABELS.list,
     description:
       "List the project's documents, the most recently changed first: ID, name, kind (markdown, text or link), " +
-      "length in characters or the address, change time and number of versions. Param `query` keeps the documents " +
-      "whose name contains every word of it.",
+      "length or address, change time, version count and stale status. Param `query` matches name words; `stale` filters by stale state.",
     params: {
       query: {
         type: "string",
         description: "Words to look for in the names (at most 100 characters).",
+      },
+      stale: {
+        type: "boolean",
+        description: "When true or false, keep only stale or non-stale documents.",
       },
     },
     inputs: {},
@@ -689,7 +833,14 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
       const params = parseParams(listParams, context.params);
       return Promise.resolve({
         outputs: [],
-        report: { ...listReport(sliceOf(context.state), params.query) },
+        report: {
+          ...listReport(
+            sliceOf(context.state),
+            params.query,
+            context.state.components.proj.stale,
+            params.stale,
+          ),
+        },
       });
     },
   };
@@ -716,10 +867,22 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
     },
     execute(context) {
       const params = parseParams(readParams, context.params);
-      const item = requireDocument(sliceOf(context.state), params.doc);
+      const slice = sliceOf(context.state);
+      const item = requireDocument(slice, params.doc);
+      const bodyRecord = latestBodyRecord(slice, item.id);
+      const staleBy = Object.hasOwn(context.state.components.proj.stale, bodyRecord)
+        ? context.state.components.proj.stale[bodyRecord]
+        : undefined;
       return Promise.resolve({
         outputs: [],
-        report: { ...readReport(item, textOf(item, deps), params.offset ?? 0) },
+        report: {
+          ...readReport(
+            item,
+            textOf(item, deps),
+            params.offset ?? 0,
+            staleBy === undefined ? undefined : { record: bodyRecord, by: staleBy },
+          ),
+        },
       });
     },
   };

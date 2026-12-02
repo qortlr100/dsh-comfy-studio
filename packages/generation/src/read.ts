@@ -31,6 +31,7 @@ import {
 export interface ListQuery {
   status?: RecordStatus | undefined;
   workflow?: string | undefined;
+  stale?: boolean | undefined;
   limit?: number | undefined;
 }
 
@@ -39,8 +40,16 @@ export type GenSummary = {
   agent_may_run: boolean;
   /** Batches that are queued or running. */
   unfinished: number;
+  /** Batches currently marked stale; absent when zero. */
+  stale?: number;
   /** The last batches, newest first; absent when there are none. */
-  recent?: Array<{ id: string; label: string; status: RecordStatus; outputs: number }>;
+  recent?: Array<{
+    id: string;
+    label: string;
+    status: RecordStatus;
+    outputs: number;
+    stale?: true;
+  }>;
 };
 
 const fieldValue = zod.union([zod.string(), zod.number(), zod.boolean()]);
@@ -102,6 +111,45 @@ function labelOf(record: ProjectRecord, state: ProjectState): string {
 }
 
 /**
+ * Read a record-to-record link from a `proj` map safely across full or stand-in project states.
+ * @param map - the `proj.stale` or `proj.superseded` map.
+ * @param id - key record ID.
+ * @returns linked record ID, or undefined.
+ */
+function recordLink(
+  map: Partial<Record<RecordId, RecordId>> | undefined,
+  id: RecordId,
+): RecordId | undefined {
+  if (!isObject(map) || !Object.hasOwn(map, id)) return undefined;
+  const target: unknown = Reflect.get(map, id);
+  return typeof target === "string" ? brandString<RecordId>(target) : undefined;
+}
+
+/**
+ * Compute optional lineage properties for one batch record, omitting unset keys.
+ * @param record - the `gen.run` record.
+ * @param state - the project state.
+ * @returns optional `stale`, `stale_by`, `based_on`, and `superseded_by` properties.
+ */
+function lineageOf(
+  record: ProjectRecord,
+  state: ProjectState,
+): {
+  stale?: true;
+  stale_by?: RecordId;
+  based_on?: RecordId;
+  superseded_by?: RecordId;
+} {
+  const staleBy = recordLink(state.components.proj.stale, record.id);
+  const supersededBy = recordLink(state.components.proj.superseded, record.id);
+  return {
+    ...(staleBy === undefined ? {} : { stale: true as const, stale_by: staleBy }),
+    ...(record.based_on === null ? {} : { based_on: record.based_on }),
+    ...(supersededBy === undefined ? {} : { superseded_by: supersededBy }),
+  };
+}
+
+/**
  * @param state - a project's state.
  * @param query - the filters and the page size.
  * @returns the report of `gen.list`: the `gen.run` records, newest first, filtered; a record whose params do not
@@ -119,6 +167,12 @@ export function listReport(state: ProjectState, query: ListQuery = {}): GenListR
     if (!params.success) continue;
     if (query.status !== undefined && record.status !== query.status) continue;
     if (query.workflow !== undefined && params.data.workflow !== query.workflow) continue;
+    if (
+      query.stale !== undefined &&
+      (recordLink(state.components.proj.stale, record.id) !== undefined) !== query.stale
+    ) {
+      continue;
+    }
     const report = reportSchema.safeParse(record.report);
     const item = state.components.workflow?.items[brandString<RecordId>(params.data.workflow)];
     batches.push({
@@ -134,6 +188,7 @@ export function listReport(state: ProjectState, query: ListQuery = {}): GenListR
       outputs: record.outputs.length,
       created_at: record.created_at,
       ...(record.error === undefined ? {} : { error: record.error.message }),
+      ...lineageOf(record, state),
     });
   }
   return { batches };
@@ -238,21 +293,27 @@ export function getReport(
       ? { warnings: report.data.warnings }
       : {}),
     ...(record.error === undefined ? {} : { error: record.error }),
+    ...lineageOf(record, state),
   };
 }
 
 /**
  * @param state - a project's state.
  * @returns the `generation` field of the agent summary: whether an agent's call runs at once, how many batches are
- *   unfinished, and the last `GEN_LIMITS.summaryItems` batches, newest first (no `recent` without batches).
+ *   unfinished, how many are stale (omitted when zero), and the last `GEN_LIMITS.summaryItems` batches, newest first
+ *   (no `recent` without batches).
  */
 export function summaryOf(state: ProjectState): GenSummary {
   const batches = batchesOf(state);
+  const staleCount = batches.filter(
+    (record) => recordLink(state.components.proj.stale, record.id) !== undefined,
+  ).length;
   const summary: GenSummary = {
     agent_may_run: state.components.gen?.settings.agent_run === true,
     unfinished: batches.filter(
       (record) => record.status === "pending" || record.status === "running",
     ).length,
+    ...(staleCount > 0 ? { stale: staleCount } : {}),
   };
   if (batches.length > 0) {
     summary.recent = batches.slice(0, GEN_LIMITS.summaryItems).map((record) => ({
@@ -260,6 +321,9 @@ export function summaryOf(state: ProjectState): GenSummary {
       label: labelOf(record, state),
       status: record.status,
       outputs: record.outputs.length,
+      ...(recordLink(state.components.proj.stale, record.id) === undefined
+        ? {}
+        : { stale: true as const }),
     }));
   }
   return summary;

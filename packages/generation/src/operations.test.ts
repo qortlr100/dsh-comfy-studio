@@ -1050,3 +1050,161 @@ describe("resourceKey and per-target concurrency", () => {
     expect(f.csProject.getRecord(f.project, r2).status).toBe("done");
   });
 });
+
+describe("gen.run lineage, characters/source_docs, retake_of, and replace", () => {
+  it("records character and document version refs on direct runs and accepted proposals, and propagates stale", async () => {
+    const { f, workflow } = await mountWithEntry({ outputs: 1 });
+    // Enable agent_run: false first to verify proposal derivation too.
+    const proseChar = defined(
+      (
+        await f.csProject.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "char.create",
+          params: { name: "Hana", summary: "v1" },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+    const shotList = defined(
+      (
+        await f.csProject.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "doc.create",
+          params: { name: "Shot List", content: "Shot 1 wide" },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+
+    // Agent proposes gen.run with characters + source_docs; user updates Hana while proposal waits -> accept binds v2!
+    const proposal = await f.csProject.propose({
+      ...agentOrigin(),
+      project: f.project,
+      operation: GEN_OPERATIONS.run,
+      params: { workflow, characters: ["hana"], source_docs: ["shot list"], label: "Shot 1" },
+      inputs: [],
+    });
+    const charV2 = defined(
+      (
+        await f.csProject.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "char.update",
+          params: { character: proseChar, changes: { appearance: "coat" } },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+    const accepted = await f.csProject.decideProposal(
+      f.project,
+      proposal.id,
+      "accept",
+      userOrigin(),
+    );
+    const batch1Id = defined(accepted.result?.record, "accepted gen.run record").id;
+    await f.csProject.wait(f.project, [batch1Id]);
+    const batch1 = f.csProject.getRecord(f.project, batch1Id);
+    expect(batch1.inputs).toEqual([
+      { role: "reference", ref: { character: proseChar, version: 2 }, resolved_asset: null },
+      {
+        role: "reference",
+        ref: { document: shotList, version: 1 },
+        resolved_asset: expect.any(String),
+      },
+    ]);
+
+    // Updating Shot List supersedes shotList v1 -> batch1 turns stale.
+    const docV2 = defined(
+      (
+        await f.csProject.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "doc.update",
+          params: { doc: shotList, content: "Shot 1 closeup" },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+    expect(f.state().components.proj.stale[batch1Id]).toBe(docV2);
+    expect((await f.call(GEN_OPERATIONS.list, { stale: true })).report).toMatchObject({
+      batches: [{ record: batch1Id, stale: true, stale_by: docV2 }],
+    });
+    expect((await f.call(GEN_OPERATIONS.list, { stale: false })).report).toEqual({ batches: [] });
+    expect((await f.call(GEN_OPERATIONS.get, { record: batch1Id })).report).toMatchObject({
+      record: batch1Id,
+      stale: true,
+      stale_by: docV2,
+    });
+
+    // Accepting stale keeps batch1 fresh; a second batch using Hana v2 turns stale when Hana updates to v3.
+    await f.csProject.acceptStale(f.project, batch1Id, userOrigin());
+    expect(f.state().components.proj.stale[batch1Id]).toBeUndefined();
+    const batch2 = await f.runToEnd({ workflow, characters: ["Hana"], label: "Shot 1b" });
+    const charV3 = defined(
+      (
+        await f.csProject.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "char.update",
+          params: { character: proseChar, changes: { appearance: "scar" } },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+    expect(charV2).not.toBe(charV3);
+    expect(f.state().components.proj.stale[batch1Id]).toBeUndefined();
+    expect(f.state().components.proj.stale[batch2.id]).toBe(charV3);
+  });
+
+  it("supports retake_of and replace, marks downstream consumers stale, and refuses bad lineage params", async () => {
+    const { f, workflow } = await mountWithEntry({ outputs: 1 });
+    const shot1 = await f.runToEnd({ workflow, label: "Shot 1" });
+    const consumer = await f.runToEnd(
+      { workflow, label: "Shot 2" },
+      { reference: [{ record: shot1.id, output: 0 }] },
+    );
+
+    // Retake without replace: sets based_on, keeps consumer fresh.
+    const kept = await f.runToEnd({ workflow, label: "Shot 1 alt", retake_of: shot1.id });
+    expect(kept.based_on).toBe(shot1.id);
+    expect(kept.supersedes).toEqual([]);
+    expect(f.state().components.proj.stale[consumer.id]).toBeUndefined();
+
+    // Retake with replace: true sets based_on and supersedes -> marks consumer stale.
+    const replaced = await f.runToEnd({
+      workflow,
+      label: "Shot 1 v2",
+      retake_of: shot1.id,
+      replace: true,
+    });
+    expect(replaced.based_on).toBe(shot1.id);
+    expect(replaced.supersedes).toEqual([shot1.id]);
+    expect(f.state().components.proj.superseded[shot1.id]).toBe(replaced.id);
+    expect(f.state().components.proj.stale[consumer.id]).toBe(replaced.id);
+    expect((await f.call(GEN_OPERATIONS.get, { record: shot1.id })).report).toMatchObject({
+      superseded_by: replaced.id,
+    });
+    expect((await f.call(GEN_OPERATIONS.get, { record: replaced.id })).report).toMatchObject({
+      based_on: shot1.id,
+    });
+
+    // Refusals: unknown character/doc, replace without retake_of, non-gen retake_of, unknown retake_of.
+    await expect(f.run({ workflow, characters: ["Nobody"] })).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    await expect(f.run({ workflow, source_docs: ["Missing"] })).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    await expect(f.run({ workflow, replace: true })).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    await expect(f.run({ workflow, retake_of: workflow })).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    await expect(
+      f.run({ workflow, retake_of: brandString<RecordId>("no-such-record") }),
+    ).rejects.toMatchObject({ code: "invalid_params" });
+  });
+});

@@ -13,11 +13,21 @@
  */
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { z as zod } from "zod";
-import type { AssetId, ProjectRecord, Reducer, RecordId } from "@cs/project/types";
+import type {
+  AssetId,
+  ProjectRecord,
+  ProjectState,
+  Reducer,
+  RecordId,
+  ReferenceKindSpec,
+} from "@cs/project/types";
 import {
+  DOC_COMPONENT,
   DOC_LIMITS,
   DOC_OPERATIONS,
+  DOCUMENT_REFERENCE_KIND,
   type DocItem,
+  type DocRevision,
   type DocSlice,
   type DocVersion,
 } from "./types.ts";
@@ -70,6 +80,91 @@ function find(slice: DocSlice, key: string): DocItem | undefined {
 }
 
 /**
+ * Extract distinct source document IDs referenced under `role: "source"` on a record.
+ * @param record - the record.
+ * @returns unique source document IDs in input order.
+ */
+function sourceDocsOf(record: ProjectRecord): RecordId[] {
+  const ids = new Set<RecordId>();
+  for (const input of record.inputs) {
+    if (input.role !== "source") continue;
+    const raw: unknown = Reflect.get(input.ref, DOCUMENT_REFERENCE_KIND);
+    if (typeof raw === "string" && raw !== "") ids.add(brandString<RecordId>(raw));
+  }
+  return [...ids];
+}
+
+/**
+ * The revisions list of a document ID, seeded from its `items` entry when missing from `slice.revisions`.
+ * @param slice - the doc slice.
+ * @param item - the current item.
+ * @returns existing revisions (not empty).
+ */
+function revisionsOf(slice: DocSlice, item: DocItem): DocRevision[] {
+  const stored =
+    slice.revisions !== undefined && Object.hasOwn(slice.revisions, item.id)
+      ? slice.revisions[item.id]
+      : undefined;
+  return stored !== undefined && stored.length > 0
+    ? stored
+    : [{ record: item.id, content: item.content, sources: [] }];
+}
+
+/**
+ * Read `state.components.proj.stale` safely even when reducer tests pass a minimal stand-in state.
+ * @param state - a project state (or test stand-in).
+ * @returns map of stale record ID → superseding record ID.
+ */
+function projStaleOf(state: ProjectState): Readonly<Record<string, RecordId>> {
+  const components: unknown = Reflect.get(state, "components");
+  if (typeof components !== "object" || components === null) return {};
+  const proj: unknown = Reflect.get(components, "proj");
+  if (typeof proj !== "object" || proj === null) return {};
+  const stale: unknown = Reflect.get(proj, "stale");
+  return typeof stale === "object" && stale !== null ? state.components.proj.stale : {};
+}
+
+/**
+ * @param slice - the `doc` slice.
+ * @param id - a document ID.
+ * @returns the record ID that wrote the document's current body (or `id` when no revision table exists yet).
+ */
+export function latestBodyRecord(slice: DocSlice, id: RecordId): RecordId {
+  const revs =
+    slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+      ? slice.revisions[id]
+      : undefined;
+  return revs?.at(-1)?.record ?? id;
+}
+
+/**
+ * @param slice - the `doc` slice.
+ * @param id - a document ID.
+ * @returns current 1-based version number, or null when no live document has that ID.
+ */
+export function latestDocVersion(slice: DocSlice, id: string): number | null {
+  if (!Object.hasOwn(slice.items, id)) return null;
+  const revs =
+    slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+      ? slice.revisions[id]
+      : undefined;
+  return revs !== undefined && revs.length > 0 ? revs.length : 1;
+}
+
+/**
+ * @param slice - the `doc` slice.
+ * @param id - a document ID.
+ * @returns the source document IDs recorded on the latest body revision.
+ */
+export function latestDocSources(slice: DocSlice, id: RecordId): RecordId[] {
+  const revs =
+    slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+      ? slice.revisions[id]
+      : undefined;
+  return [...(revs?.at(-1)?.sources ?? [])];
+}
+
+/**
  * @param slice - the slice before.
  * @param record - a done `doc.create`, `doc.add_link` or `doc.import` record.
  * @returns the slice with the new document; its ID and times are the record's.
@@ -92,7 +187,11 @@ function reduceMade(slice: DocSlice, record: ProjectRecord): DocSlice {
     created_at: record.created_at,
     updated_at: record.created_at,
   };
-  return { items: { ...slice.items, [item.id]: item } };
+  const revisions: Record<string, DocRevision[]> = {
+    ...slice.revisions,
+    [item.id]: [{ record: record.id, content: item.content, sources: sourceDocsOf(record) }],
+  };
+  return { items: { ...slice.items, [item.id]: item }, revisions };
 }
 
 /**
@@ -133,7 +232,22 @@ function reduceChanged(slice: DocSlice, record: ProjectRecord): DocSlice {
     versions: [version, ...item.versions].slice(0, DOC_LIMITS.versions),
     updated_at: record.created_at,
   };
-  return { items: { ...slice.items, [item.id]: next } };
+  const revisions =
+    nameOnly && slice.revisions === undefined
+      ? undefined
+      : nameOnly
+        ? slice.revisions
+        : {
+            ...slice.revisions,
+            [item.id]: [
+              ...revisionsOf(slice, item),
+              { record: record.id, content, sources: sourceDocsOf(record) },
+            ],
+          };
+  return {
+    items: { ...slice.items, [item.id]: next },
+    ...(revisions === undefined ? {} : { revisions }),
+  };
 }
 
 /**
@@ -151,13 +265,14 @@ function reduceRenamed(slice: DocSlice, record: ProjectRecord): DocSlice {
       ...slice.items,
       [item.id]: { ...item, name: report.data.name, updated_at: record.created_at },
     },
+    ...(slice.revisions === undefined ? {} : { revisions: slice.revisions }),
   };
 }
 
 /**
  * @param slice - the slice before.
  * @param record - a done `doc.delete` record.
- * @returns the slice without the document; its blobs stay in the store.
+ * @returns the slice without the document; its blobs and revision table stay so stale propagation still resolves deleted sources.
  */
 function reduceDelete(slice: DocSlice, record: ProjectRecord): DocSlice {
   const report = namedSchema.safeParse(record.report);
@@ -166,7 +281,11 @@ function reduceDelete(slice: DocSlice, record: ProjectRecord): DocSlice {
   if (gone === undefined) return slice;
   const items = { ...slice.items };
   Reflect.deleteProperty(items, gone.id);
-  return { items };
+  const revisions = {
+    ...slice.revisions,
+    [gone.id]: revisionsOf(slice, gone),
+  };
+  return { items, revisions };
 }
 
 /**
@@ -216,24 +335,67 @@ export function newestFirst(slice: DocSlice): DocItem[] {
   );
 }
 
+/** The reference kind `document`, resolved against the `doc` slice. */
+export const documentReferenceKind: ReferenceKindSpec<"doc"> = {
+  kind: DOCUMENT_REFERENCE_KIND,
+  component: DOC_COMPONENT,
+  assetsOf(slice, id, version) {
+    if (slice === undefined || !Number.isInteger(version) || version < 1) return null;
+    if (!Object.hasOwn(slice.items, id)) return null;
+    const rev =
+      slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+        ? slice.revisions[id]?.[version - 1]
+        : version === 1
+          ? { content: slice.items[id]?.content ?? null }
+          : undefined;
+    if (rev === undefined) return null;
+    return rev.content === null ? [] : [rev.content];
+  },
+  createdBy(slice, id, version) {
+    if (slice === undefined || !Number.isInteger(version) || version < 1) return null;
+    const revs =
+      slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+        ? slice.revisions[id]
+        : undefined;
+    const rev = revs?.[version - 1];
+    if (rev !== undefined) return rev.record;
+    return version === 1 && Object.hasOwn(slice.items, id) ? brandString<RecordId>(id) : null;
+  },
+  latest(slice, id) {
+    return slice === undefined ? null : latestDocVersion(slice, id);
+  },
+};
+
 /** The reducer of the `doc` slice. */
 export const docReducer: Reducer<"doc"> = {
   initial: emptySlice,
   reduce: (slice, record) => reduceRecord(slice ?? emptySlice(), record),
-  agentSummary(slice) {
-    const items = newestFirst(slice ?? emptySlice());
+  agentSummary(slice, _assets, state) {
+    const current = slice ?? emptySlice();
+    const items = newestFirst(current);
     if (items.length === 0) return {};
+    const staleMap = projStaleOf(state);
+    const staleInfo = (item: DocItem): { record: RecordId; by: RecordId } | null => {
+      const rec = latestBodyRecord(current, item.id);
+      const by = Object.hasOwn(staleMap, rec) ? staleMap[rec] : undefined;
+      return by === undefined ? null : { record: rec, by };
+    };
     const shown = items.slice(0, DOC_LIMITS.summaryItems);
     const more = items.length - shown.length;
+    const staleCount = items.filter((item) => staleInfo(item) !== null).length;
     return {
-      documents: shown.map((item) =>
-        item.kind === "link"
+      documents: shown.map((item) => {
+        const stale = staleInfo(item);
+        const mark =
+          stale === null ? {} : { stale: true, stale_record: stale.record, stale_by: stale.by };
+        return item.kind === "link"
           ? {
               id: item.id,
               name: item.name,
               kind: item.kind,
               url: item.url,
               updated_at: item.updated_at,
+              ...mark,
             }
           : {
               id: item.id,
@@ -241,9 +403,11 @@ export const docReducer: Reducer<"doc"> = {
               kind: item.kind,
               chars: item.chars,
               updated_at: item.updated_at,
-            },
-      ),
+              ...mark,
+            };
+      }),
       ...(more > 0 ? { documents_more: more } : {}),
+      ...(staleCount > 0 ? { stale_documents: staleCount } : {}),
     };
   },
   mentions(slice) {

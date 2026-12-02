@@ -11,14 +11,24 @@
  */
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { z as zod } from "zod";
-import type { AssetId, ProjectId, ProjectRecord, Reducer, RecordId } from "@cs/project/types";
+import type {
+  AssetId,
+  ProjectId,
+  ProjectRecord,
+  Reducer,
+  RecordId,
+  ReferenceKindSpec,
+} from "@cs/project/types";
 import { ellipsize, nameKey } from "./fields.ts";
 import { DEFAULT_ROLES } from "./strings.ts";
 import {
+  CHAR_COMPONENT,
   CHAR_LIMITS,
   CHAR_OPERATIONS,
+  CHARACTER_REFERENCE_KIND,
   type CharField,
   type CharFieldValue,
+  type CharRevision,
   type CharSlice,
   type CharacterItem,
   type CharacterReference,
@@ -127,17 +137,77 @@ function find(slice: CharSlice, id: string): CharacterItem | undefined {
 }
 
 /**
+ * @param item - a character.
+ * @returns distinct portrait and reference assets in order.
+ */
+function characterAssets(item: CharacterItem): AssetId[] {
+  const assets = new Set<AssetId>();
+  if (item.portrait !== null) assets.add(item.portrait);
+  for (const reference of item.references) assets.add(reference.asset);
+  return [...assets];
+}
+
+/**
+ * Existing revision list for `item`, seeded from its creation record if absent.
+ * @param slice - the character slice.
+ * @param item - the current character.
+ * @returns revisions oldest first.
+ */
+function revisionsOf(slice: CharSlice, item: CharacterItem): CharRevision[] {
+  const stored =
+    slice.revisions !== undefined && Object.hasOwn(slice.revisions, item.id)
+      ? slice.revisions[item.id]
+      : undefined;
+  return stored !== undefined && stored.length > 0
+    ? stored
+    : [{ record: item.id, assets: characterAssets(item) }];
+}
+
+/**
+ * @param slice - the character slice.
+ * @param id - a character ID.
+ * @returns the record that wrote the character's current state (or `id` when absent).
+ */
+export function latestCharacterRecord(slice: CharSlice, id: RecordId): RecordId {
+  const revs =
+    slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+      ? slice.revisions[id]
+      : undefined;
+  return revs?.at(-1)?.record ?? id;
+}
+
+/**
+ * @param slice - the character slice.
+ * @param id - a character ID.
+ * @returns current 1-based version number, or null when no live character has that ID.
+ */
+export function latestCharacterVersion(slice: CharSlice, id: string): number | null {
+  if (!Object.hasOwn(slice.items, id)) return null;
+  const revs =
+    slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+      ? slice.revisions[id]
+      : undefined;
+  return revs !== undefined && revs.length > 0 ? revs.length : 1;
+}
+
+/**
  * @param slice - the slice.
  * @param item - a character.
  * @param roles - the roles of the slice afterwards.
+ * @param revisions - updated revision map when a character state changed.
  * @returns the slice with the character put in (by its ID).
  */
 function put(
   slice: CharSlice,
   item: CharacterItem,
   roles: CharacterRole[] = slice.roles,
+  revisions: Record<string, CharRevision[]> | undefined = slice.revisions,
 ): CharSlice {
-  return { items: { ...slice.items, [item.id]: item }, roles };
+  return {
+    items: { ...slice.items, [item.id]: item },
+    roles,
+    ...(revisions === undefined ? {} : { revisions }),
+  };
 }
 
 /**
@@ -201,7 +271,11 @@ function reduceMade(slice: CharSlice, record: ProjectRecord): CharSlice {
   if (!report.success) return slice;
   const made = itemOf(report.data.character, record);
   made.name = freeName(slice, made.name, made.id);
-  return put(slice, made, withRoles(slice.roles, report.data.new_roles));
+  const revisions: Record<string, CharRevision[]> = {
+    ...slice.revisions,
+    [made.id]: [{ record: record.id, assets: characterAssets(made) }],
+  };
+  return put(slice, made, withRoles(slice.roles, report.data.new_roles), revisions);
 }
 
 /**
@@ -265,13 +339,17 @@ function reduceUpdate(slice: CharSlice, record: ProjectRecord): CharSlice {
   if (changed.portrait !== undefined) {
     next.portrait = changed.portrait === null ? null : brandString<AssetId>(changed.portrait);
   }
-  return put(slice, next);
+  const revisions: Record<string, CharRevision[]> = {
+    ...slice.revisions,
+    [item.id]: [...revisionsOf(slice, item), { record: record.id, assets: characterAssets(next) }],
+  };
+  return put(slice, next, slice.roles, revisions);
 }
 
 /**
  * @param slice - the slice before.
  * @param record - a done `char.delete` record.
- * @returns the slice without the character.
+ * @returns the slice without the character (revisions stay for downstream `stale` checks).
  */
 function reduceDelete(slice: CharSlice, record: ProjectRecord): CharSlice {
   const report = deleteSchema.safeParse(record.report);
@@ -280,7 +358,11 @@ function reduceDelete(slice: CharSlice, record: ProjectRecord): CharSlice {
   if (gone === undefined) return slice;
   const items = { ...slice.items };
   Reflect.deleteProperty(items, gone.id);
-  return { items, roles: slice.roles };
+  const revisions: Record<string, CharRevision[]> = {
+    ...slice.revisions,
+    [gone.id]: revisionsOf(slice, gone),
+  };
+  return { items, roles: slice.roles, revisions };
 }
 
 /**
@@ -320,7 +402,12 @@ function reduceAddReferences(slice: CharSlice, record: ProjectRecord): CharSlice
   }
   const roles =
     report.data.new_role === null ? slice.roles : withRoles(slice.roles, [report.data.new_role]);
-  return put(slice, { ...item, references, updated_at: record.created_at }, roles);
+  const next = { ...item, references, updated_at: record.created_at };
+  const revisions: Record<string, CharRevision[]> = {
+    ...slice.revisions,
+    [item.id]: [...revisionsOf(slice, item), { record: record.id, assets: characterAssets(next) }],
+  };
+  return put(slice, next, roles, revisions);
 }
 
 /**
@@ -335,7 +422,12 @@ function reduceRemoveReference(slice: CharSlice, record: ProjectRecord): CharSli
   if (item === undefined) return slice;
   const gone = new Set(report.data.removed);
   const references = item.references.filter((reference) => !gone.has(reference.asset));
-  return put(slice, { ...item, references, updated_at: record.created_at });
+  const next = { ...item, references, updated_at: record.created_at };
+  const revisions: Record<string, CharRevision[]> = {
+    ...slice.revisions,
+    [item.id]: [...revisionsOf(slice, item), { record: record.id, assets: characterAssets(next) }],
+  };
+  return put(slice, next, slice.roles, revisions);
 }
 
 /**
@@ -376,7 +468,12 @@ function reduceSetReference(slice: CharSlice, record: ProjectRecord): CharSlice 
     }
     references = [...others.slice(0, at), changed, ...others.slice(at)];
   }
-  return put(slice, { ...item, references, updated_at: record.created_at });
+  const next = { ...item, references, updated_at: record.created_at };
+  const revisions: Record<string, CharRevision[]> = {
+    ...slice.revisions,
+    [item.id]: [...revisionsOf(slice, item), { record: record.id, assets: characterAssets(next) }],
+  };
+  return put(slice, next, slice.roles, revisions);
 }
 
 /**
@@ -387,7 +484,11 @@ function reduceSetReference(slice: CharSlice, record: ProjectRecord): CharSlice 
 function reduceSetRoles(slice: CharSlice, record: ProjectRecord): CharSlice {
   const report = setRolesSchema.safeParse(record.report);
   if (!report.success) return slice;
-  return { items: slice.items, roles: report.data.roles.map((role) => ({ ...role })) };
+  return {
+    items: slice.items,
+    roles: report.data.roles.map((role) => ({ ...role })),
+    ...(slice.revisions === undefined ? {} : { revisions: slice.revisions }),
+  };
 }
 
 /**
@@ -445,6 +546,36 @@ export function newestFirst(slice: CharSlice): CharacterItem[] {
 export function fieldValue(item: CharacterItem, field: CharField): CharFieldValue {
   return item[field];
 }
+
+/** The reference kind `character`, resolved against the `char` slice. */
+export const characterReferenceKind: ReferenceKindSpec<"char"> = {
+  kind: CHARACTER_REFERENCE_KIND,
+  component: CHAR_COMPONENT,
+  assetsOf(slice, id, version) {
+    if (slice === undefined || !Number.isInteger(version) || version < 1) return null;
+    if (!Object.hasOwn(slice.items, id)) return null;
+    const rev =
+      slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+        ? slice.revisions[id]?.[version - 1]
+        : version === 1 && slice.items[id] !== undefined
+          ? { assets: characterAssets(slice.items[id]) }
+          : undefined;
+    return rev === undefined ? null : [...rev.assets];
+  },
+  createdBy(slice, id, version) {
+    if (slice === undefined || !Number.isInteger(version) || version < 1) return null;
+    const revs =
+      slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
+        ? slice.revisions[id]
+        : undefined;
+    const rev = revs?.[version - 1];
+    if (rev !== undefined) return rev.record;
+    return version === 1 && Object.hasOwn(slice.items, id) ? brandString<RecordId>(id) : null;
+  },
+  latest(slice, id) {
+    return slice === undefined ? null : latestCharacterVersion(slice, id);
+  },
+};
 
 /** The reducer of the `char` slice. */
 export const charReducer: Reducer<"char"> = {

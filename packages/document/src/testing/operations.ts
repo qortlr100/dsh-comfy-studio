@@ -23,7 +23,7 @@ import {
 } from "@cs/project/testing/support";
 import { documentOperations } from "../operations.ts";
 import { decodeBlob } from "../text.ts";
-import { docReducer } from "../reducer.ts";
+import { docReducer, documentReferenceKind } from "../reducer.ts";
 import { DOC_OPERATIONS, type DocItem, type DocSlice } from "../types.ts";
 
 /** What a test says about one call beyond the operation and its params. */
@@ -32,6 +32,8 @@ export interface CallOptions {
   file?: AssetId;
   /** Call as an agent in a chat turn instead of as the user. */
   agent?: boolean;
+  /** Explicit inputs in addition to or instead of `file`. */
+  inputs?: RunRequest["inputs"];
 }
 
 /** A file in the fake store. */
@@ -83,6 +85,7 @@ export async function mount() {
   });
   m.runner.registerComponent("doc");
   m.reducers.register("doc", docReducer);
+  m.reducers.registerKind(documentReferenceKind);
   for (const spec of operations) m.runner.registerOperation(spec);
 
   /** @returns the request for a call. */
@@ -94,7 +97,8 @@ export async function mount() {
     project,
     operation,
     params,
-    inputs: call.file === undefined ? [] : [{ role: "file", ref: { asset: call.file } }],
+    inputs:
+      call.inputs ?? (call.file === undefined ? [] : [{ role: "file", ref: { asset: call.file } }]),
     ...(call.agent === true ? agentOrigin() : userOrigin()),
   });
 

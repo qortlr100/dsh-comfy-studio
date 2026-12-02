@@ -39,6 +39,10 @@ export interface RunParams {
   target: WorkflowTarget | undefined;
   count: number;
   label: string | undefined;
+  characters: string[];
+  sourceDocs: string[];
+  retakeOf: RecordId | undefined;
+  replace: boolean;
 }
 
 /** What `planRun` builds. */
@@ -81,6 +85,10 @@ const paramsSchema = zod
       .optional(),
     ops: zod.unknown().optional(),
     media_fields: zod.array(zod.string()).optional(),
+    characters: zod.array(zod.string().min(1)).max(GEN_LIMITS.lineageRefs).optional(),
+    source_docs: zod.array(zod.string().min(1)).max(GEN_LIMITS.lineageRefs).optional(),
+    retake_of: zod.string().min(1).optional(),
+    replace: zod.boolean().optional(),
     target: targetSchema.optional(),
     count: zod.number().optional(),
     label: zod.string().optional(),
@@ -88,8 +96,25 @@ const paramsSchema = zod
   .strict();
 
 /**
+ * Trim a list of lineage identifier params and reject blank strings.
+ * @param values - raw identifiers if provided.
+ * @param field - parameter name for error reporting.
+ * @returns trimmed identifiers.
+ */
+function trimmedList(values: readonly string[] | undefined, field: string): string[] {
+  if (values === undefined) return [];
+  return values.map((value) => {
+    const trimmed = value.trim();
+    if (trimmed === "") {
+      throw new ProjectError("invalid_params", `Entries of '${field}' must not be empty.`);
+    }
+    return trimmed;
+  });
+}
+
+/**
  * @param params - the params of a `gen.run` call.
- * @returns the params, read; the count and the label are checked.
+ * @returns the params, read; the count, the label, and lineage options are checked.
  * @throws ProjectError `invalid_params` for an unknown key, a value of the wrong type, a count outside
  *   1 to `GEN_LIMITS.count`, or a label over `GEN_LIMITS.labelChars` characters.
  */
@@ -118,6 +143,19 @@ export function parseRunParams(params: unknown): RunParams {
       `'label' must have at most ${String(GEN_LIMITS.labelChars)} characters.`,
     );
   }
+  const characters = trimmedList(data.characters, "characters");
+  const sourceDocs = trimmedList(data.source_docs, "source_docs");
+  let retakeOf: RecordId | undefined;
+  if (data.retake_of !== undefined) {
+    const trimmed = data.retake_of.trim();
+    if (trimmed === "") {
+      throw new ProjectError("invalid_params", "'retake_of' must not be empty.");
+    }
+    retakeOf = brandString<RecordId>(trimmed);
+  }
+  if (data.replace === true && retakeOf === undefined) {
+    throw new ProjectError("invalid_params", "Give 'retake_of' when 'replace' is true.");
+  }
   return {
     workflow: brandString<RecordId>(data.workflow),
     values: data.values ?? {},
@@ -126,6 +164,10 @@ export function parseRunParams(params: unknown): RunParams {
     target: data.target,
     count,
     label: label === undefined || label === "" ? undefined : label,
+    characters,
+    sourceDocs,
+    retakeOf,
+    replace: data.replace === true,
   };
 }
 

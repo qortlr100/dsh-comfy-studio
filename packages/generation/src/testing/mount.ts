@@ -11,7 +11,9 @@ import { Context } from "@deepseek-ai/cordis";
 import { onTestFinished } from "vitest";
 import CsCatalog from "@cs/catalog";
 import type { FakeGraphEntry } from "@cs/catalog/testing/fake-provider";
+import CsCharacter from "@cs/character";
 import { MAX_SEED, type ApiGraph, type WorkflowParam } from "@cs/comfy/workflow";
+import CsDocument from "@cs/document";
 import CsProject from "@cs/project";
 import type {
   AssetId,
@@ -120,6 +122,8 @@ export function sampleFields(): WorkflowParam[] {
 export interface RunOptions {
   /** The `media` inputs: assets, or `{record, output}` references. */
   media?: RecordInputRef[];
+  /** Explicit `reference` lineage inputs: version refs, assets, or `{record, output}` references. */
+  reference?: RecordInputRef[];
   /** Call as the agent of a chat turn instead of as the user. */
   agent?: boolean;
   signal?: AbortSignal;
@@ -147,6 +151,8 @@ export async function mount() {
   const assets = new FileAssets();
   context.csProject.registerAssetStore(assets);
   await context.plugin(CsCatalog, { factsTimeoutMs: 1000 }).await();
+  await context.plugin(CsCharacter, {}).await();
+  await context.plugin(CsDocument, {}).await();
   await context.plugin(CsWorkflow, {}).await();
   await context.plugin(CsGeneration, {}).await();
   const { csProject, csCatalog } = context;
@@ -211,7 +217,10 @@ export async function mount() {
         project,
         operation: GEN_OPERATIONS.run,
         params,
-        inputs: (options.media ?? []).map((ref) => ({ role: "media", ref })),
+        inputs: [
+          ...(options.media ?? []).map((ref) => ({ role: "media", ref })),
+          ...(options.reference ?? []).map((ref) => ({ role: "reference", ref })),
+        ],
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });
     },

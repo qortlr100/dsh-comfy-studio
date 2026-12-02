@@ -15,11 +15,12 @@ import { documentExporter } from "./export.ts";
 import { describeDocument, DOCUMENT_MENTION_KIND } from "./mention.ts";
 import { documentOperations } from "./operations.ts";
 import { findDocument, sliceOf } from "./read.ts";
-import { docReducer } from "./reducer.ts";
+import { docReducer, documentReferenceKind } from "./reducer.ts";
 import { readBlobText } from "./text.ts";
 import { DOC_COMPONENT, type DocItem } from "./types.ts";
 
 export * from "./types.ts";
+export { documentReferenceKind } from "./reducer.ts";
 export {
   ChatDocuments,
   isTextAttachment,
@@ -53,6 +54,10 @@ export default class CsDocument extends Service {
     ctx.effect(
       () => ctx.csProject.registerReducer(DOC_COMPONENT, docReducer),
       "csDocument reducer",
+    );
+    ctx.effect(
+      () => ctx.csProject.registerReferenceKind(documentReferenceKind),
+      "csDocument reference kind",
     );
     ctx.effect(
       () =>

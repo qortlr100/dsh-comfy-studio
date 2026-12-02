@@ -34,6 +34,8 @@ export const GEN_LIMITS = {
   labelChars: 100,
   /** The most media inputs of one request. */
   mediaInputs: 16,
+  /** The most character or source-document lineage refs of one request. */
+  lineageRefs: 20,
   listLimit: 50,
   listDefault: 10,
   /** Batches the agent summary lists. */
@@ -61,6 +63,14 @@ export interface GenRunParams {
   ops?: GraphPatch;
   /** The field IDs (`<node>.<input>`) that the `media` inputs fill, in the order of those inputs. */
   media_fields?: string[];
+  /** Character IDs or names whose current versions are recorded in `inputs.reference`. */
+  characters?: string[];
+  /** Document IDs or names whose current versions are recorded in `inputs.reference`. */
+  source_docs?: string[];
+  /** Earlier `gen.run` batch record ID that this batch retakes (`based_on`). */
+  retake_of?: RecordId;
+  /** When `true` with `retake_of`, supersedes that earlier batch so downstream consumers turn `stale`. */
+  replace?: boolean;
   /** The catalog entry to run on; the workflow's default, or the only entry, when left out. */
   target?: WorkflowTarget;
   /** How many runs, 1 to `GEN_LIMITS.count`; 1 when left out. */
@@ -134,6 +144,14 @@ export interface GenListEntry {
   created_at: string;
   /** The record's error message; absent unless it failed or was stopped. */
   error?: string;
+  /** Present and `true` when an upstream dependency was superseded; absent otherwise. */
+  stale?: true;
+  /** The record that superseded an upstream dependency; absent unless stale. */
+  stale_by?: RecordId;
+  /** Earlier batch record this batch retakes; absent when none. */
+  based_on?: RecordId;
+  /** Later batch record that superseded this batch; absent unless superseded. */
+  superseded_by?: RecordId;
 }
 
 /** What `gen.list` answers in its report. */
@@ -170,6 +188,14 @@ export interface GenGetReport {
   warnings?: string[];
   /** The record's error; absent unless it failed or was stopped. */
   error?: { code: string; message: string };
+  /** Present and `true` when an upstream dependency was superseded; absent otherwise. */
+  stale?: true;
+  /** The record that superseded an upstream dependency; absent unless stale. */
+  stale_by?: RecordId;
+  /** Earlier batch record this batch retakes; absent when none. */
+  based_on?: RecordId;
+  /** Later batch record that superseded this batch; absent unless superseded. */
+  superseded_by?: RecordId;
 }
 
 declare module "@cs/project/types" {

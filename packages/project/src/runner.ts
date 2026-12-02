@@ -53,6 +53,7 @@ import type {
   RecordFailure,
   RecordId,
   RecordInput,
+  RecordInputRef,
   RecordOrigin,
   RecordUpdate,
   RunRequest,
@@ -167,8 +168,38 @@ function canonicalJson(value: unknown): string {
  */
 function resolvedAssetsKey(inputs: RecordInput[]): string {
   const byRole: Record<string, string[]> = {};
-  for (const input of inputs) (byRole[input.role] ??= []).push(String(input.resolved_asset));
+  for (const input of inputs) {
+    const entry =
+      input.resolved_asset !== null
+        ? input.resolved_asset
+        : "record" in input.ref
+          ? "null"
+          : `ref:${canonicalJson(input.ref)}`;
+    (byRole[input.role] ??= []).push(entry);
+  }
   return canonicalJson(byRole);
+}
+
+/**
+ * Append derived input references after explicit request inputs without duplicating `(role, ref)` pairs.
+ * @param explicit - inputs given on the run request.
+ * @param derived - inputs computed by `OperationSpec.deriveInputs`.
+ * @returns merged input references in order.
+ */
+function mergeRequestInputs(
+  explicit: RunRequest["inputs"],
+  derived: ReadonlyArray<{ role: string; ref: RecordInputRef }>,
+): RunRequest["inputs"] {
+  if (derived.length === 0) return explicit;
+  const merged = [...explicit];
+  const seen = new Set(explicit.map((input) => `${input.role}:${canonicalJson(input.ref)}`));
+  for (const input of derived) {
+    const key = `${input.role}:${canonicalJson(input.ref)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(input);
+  }
+  return merged;
 }
 
 /**
@@ -671,9 +702,11 @@ export class Runner {
       });
     }
     // A pending input role may name a generation that is still running or failed: the operation handles the null asset.
+    // A version reference without assets (`resolved_asset: null`, not a `{record, output}` ref) also arrives resolved.
     const pendingRoles = new Set(spec.pendingInputRoles ?? []);
     const unresolved = pending.inputs.find(
-      (input) => input.resolved_asset === null && !pendingRoles.has(input.role),
+      (input) =>
+        "record" in input.ref && input.resolved_asset === null && !pendingRoles.has(input.role),
     );
     if (unresolved !== undefined) {
       return await this.finish(project, record, "failed", {
@@ -1328,8 +1361,14 @@ export class Runner {
   ): Promise<RecordInput[]> {
     this.checkRequest(spec, request);
     for (const record of request.after ?? []) this.deps.store.getRecord(request.project, record);
-    const inputs = this.resolveInputs(spec, request, state, allowUnfinished);
-    await spec.precondition?.(request, state);
+    const derived = spec.deriveInputs?.(request.params, state, request.inputs) ?? [];
+    const effective =
+      derived.length === 0
+        ? request
+        : { ...request, inputs: mergeRequestInputs(request.inputs, derived) };
+    if (derived.length > 0) this.checkInputRoles(spec, effective.inputs);
+    const inputs = this.resolveInputs(spec, effective, state, allowUnfinished);
+    await spec.precondition?.(effective, state);
     return inputs;
   }
 
@@ -1346,7 +1385,16 @@ export class Runner {
         `Invalid parameters for ${spec.name}: ${messages.join("; ")}`,
       );
     }
-    const role = request.inputs.find((input) => !Object.hasOwn(spec.inputs, input.role));
+    this.checkInputRoles(spec, request.inputs);
+  }
+
+  /**
+   * Check every input role against `spec.inputs`.
+   * @param spec - the operation.
+   * @param inputs - the request inputs to verify.
+   */
+  private checkInputRoles(spec: OperationSpec, inputs: RunRequest["inputs"]): void {
+    const role = inputs.find((input) => !Object.hasOwn(spec.inputs, input.role));
     if (role !== undefined) {
       throw new ProjectError(
         "invalid_inputs",
@@ -1461,7 +1509,9 @@ export class Runner {
           "invalid_inputs",
           `Input '${role}' names an unknown version: ${JSON.stringify(ref)}.`,
         );
-      return resolved.map((asset) => ({ role, ref, resolved_asset: asset }));
+      return resolved.length === 0
+        ? [{ role, ref, resolved_asset: null }]
+        : resolved.map((asset) => ({ role, ref, resolved_asset: asset }));
     });
   }
 

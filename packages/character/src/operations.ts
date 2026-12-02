@@ -42,6 +42,7 @@ import {
 import { getReport, listReport, requireCharacter, sliceOf } from "./read.ts";
 import {
   fieldValue,
+  latestCharacterRecord,
   type CharDeleteReport,
   type CharRemoveReport,
   type CharSetReferenceReport,
@@ -615,6 +616,21 @@ function planRoles(params: zod.infer<typeof setRolesParams>): CharacterRole[] {
 }
 
 /**
+ * Resolve `character` against `state` and return its latest state record ID to supersede, or `[]` if not found.
+ * @param state - project state before the call.
+ * @param ref - character ID, name, or undefined when the project has one character.
+ * @returns records to supersede.
+ */
+function supersedeCharacter(state: ProjectState, ref: string | undefined): RecordId[] {
+  const slice = sliceOf(state);
+  try {
+    return [latestCharacterRecord(slice, requireCharacter(slice, ref).id)];
+  } catch {
+    return [];
+  }
+}
+
+/**
  * @param deps - what the host provides.
  * @returns the operations of the character component, to register with `csProject.registerOperation`.
  */
@@ -718,6 +734,10 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
     inputs: { portrait: { type: "image", description: "The new portrait image, an image asset." } },
     outputs: [],
     agent: "propose",
+    supersedes(params, state) {
+      const parsed = updateParams.safeParse(params);
+      return parsed.success ? supersedeCharacter(state, parsed.data.character) : [];
+    },
     summarize: (record) => {
       const changed: unknown = record.report?.["changed"];
       const fields = typeof changed === "object" && changed !== null ? Object.keys(changed) : [];
@@ -788,6 +808,10 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
     inputs: {},
     outputs: [],
     agent: "none",
+    supersedes(params, state) {
+      const parsed = deleteParams.safeParse(params);
+      return parsed.success ? supersedeCharacter(state, parsed.data.character) : [];
+    },
     summarize: (record) => `deleted character ${quotedName(record)}`,
     precondition(request, state) {
       requireCharacter(sliceOf(state), parseParams(deleteParams, request.params).character);
@@ -824,6 +848,10 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
       image: { type: "image", many: true, required: true, description: "The reference images." },
     },
     outputs: [],
+    supersedes(params, state) {
+      const parsed = addParams.safeParse(params);
+      return parsed.success ? supersedeCharacter(state, parsed.data.character) : [];
+    },
     summarize: (record) => {
       const added = reportCount(record, "added");
       const moved = reportCount(record, "moved");
@@ -870,6 +898,10 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
     },
     outputs: [],
     agent: "propose",
+    supersedes(params, state) {
+      const parsed = characterParams.safeParse(params);
+      return parsed.success ? supersedeCharacter(state, parsed.data.character) : [];
+    },
     summarize: (record) =>
       `removed ${plural(reportCount(record, "removed"), "reference")} from ${quotedName(record)}`,
     // A proposal names the character by its ID: a name can change hands before the user decides.
@@ -920,6 +952,10 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
     inputs: { image: { type: "image", required: true, description: "The reference to change." } },
     outputs: [],
     agent: "none",
+    supersedes(params, state) {
+      const parsed = setReferenceParams.safeParse(params);
+      return parsed.success ? supersedeCharacter(state, parsed.data.character) : [];
+    },
     summarize: (record) => `changed a reference of ${quotedName(record)}`,
     precondition(request, state) {
       planSetReference(

@@ -12,6 +12,9 @@ import type { AssetId, ProjectId, RecordId } from "@cs/project/types";
 /** The component key, the prefix of every operation name, and the key of the state slice. */
 export const CHAR_COMPONENT = "char";
 
+/** The reference kind key characters register in Project (`<id>@<version>`). */
+export const CHARACTER_REFERENCE_KIND = "character";
+
 /** The operation names of the component. */
 export const CHAR_OPERATIONS = {
   create: "char.create",
@@ -128,12 +131,23 @@ export interface CharacterRole {
   label: string;
 }
 
+/** One revision of a character tracked in slice state for `stale` propagation. */
+export interface CharRevision {
+  record: RecordId;
+  assets: AssetId[];
+}
+
 /** The `char` slice of the project state. */
 export interface CharSlice {
   /** The characters by ID. */
   items: Record<string, CharacterItem>;
   /** The reference roles, in order. A new project has the six of `DEFAULT_ROLES`. */
   roles: CharacterRole[];
+  /**
+   * Revisions per character ID, oldest first (optional so hand-built slices need not include it). Kept across
+   * `char.delete` so `createdBy` still answers for deleted characters when computing `stale`.
+   */
+  revisions?: Record<string, CharRevision[]>;
 }
 
 /** A value a profile change replaces or sets: text, a tag list, or a portrait (an asset or none). */
@@ -224,5 +238,9 @@ declare module "@cs/project/types" {
   interface ComponentStates {
     /** The project's characters and reference roles; absent while the character component is not loaded. */
     char?: CharSlice;
+  }
+  interface ReferenceKinds {
+    /** Versioned character reference (`<characterId>@<version>`). */
+    character: RecordId;
   }
 }

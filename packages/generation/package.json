@@ -15,7 +15,9 @@
   },
   "dependencies": {
     "@cs/catalog": "workspace:*",
+    "@cs/character": "workspace:*",
     "@cs/comfy": "workspace:*",
+    "@cs/document": "workspace:*",
     "@cs/project": "workspace:*",
     "@cs/workflow": "workspace:*",
     "@deepseek-ai/dsh-brand": "0.2.2-rc.5",

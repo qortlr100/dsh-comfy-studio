@@ -35,7 +35,17 @@ const WIRE_PARAM_CHARS = 4000;
 const MEDIA_TYPES: readonly string[] = ["image", "audio", "video"];
 
 /** The params of `gen.run` that run it again; `ops` is the one-off graph patch. */
-const RERUN_PARAMS = ["workflow", "values", "ops", "media_fields", "target", "count", "label"];
+const RERUN_PARAMS = [
+  "workflow",
+  "values",
+  "ops",
+  "media_fields",
+  "characters",
+  "source_docs",
+  "target",
+  "count",
+  "label",
+];
 
 /**
  * @param value - any value.
@@ -161,6 +171,22 @@ function statusOf(record: ProjectRecord, stopped: boolean): BatchStatus {
 }
 
 /**
+ * Read a version reference from a serialized record input ref when it is neither an asset nor a record output.
+ * @param ref - a serialized input ref.
+ * @returns kind, id, and version, or null.
+ */
+function versionRefOf(
+  ref: ProjectRecord["inputs"][number]["ref"],
+): { kind: string; id: string; version: number } | null {
+  if ("asset" in ref || "record" in ref) return null;
+  const fields: Record<string, string | number> = ref;
+  const kind = Object.keys(fields).find((key) => key !== "version");
+  return kind === undefined
+    ? null
+    : { kind, id: String(fields[kind]), version: Number(fields["version"]) };
+}
+
+/**
  * What it takes to run a record again, rebuilt from the state's copy of it.
  * @param record - a `gen.run` record.
  * @param target - the entry the batch ran on (the request's, else the report's); null when unknown.
@@ -179,8 +205,24 @@ function rerunOf(
   // (or of the only entry) cannot move it.
   if (target === null) return { call: null, block: "untargeted" };
   params["target"] = { provider: target.provider, target: target.target };
+  const hasChars = Array.isArray(params["characters"]) && params["characters"].length > 0;
+  const hasDocs = Array.isArray(params["source_docs"]) && params["source_docs"].length > 0;
   const inputs: { role: string; ref: string }[] = [];
+  const seenVersionRefs = new Set<string>();
   for (const input of record.inputs) {
+    const version = versionRefOf(input.ref);
+    if (version !== null) {
+      // Characters and source documents listed in params re-resolve to their latest version on rerun.
+      if ((version.kind === "character" && hasChars) || (version.kind === "document" && hasDocs)) {
+        continue;
+      }
+      const ref = `${version.id}@${String(version.version)}`;
+      const key = `${input.role}:${ref}`;
+      if (seenVersionRefs.has(key)) continue;
+      seenVersionRefs.add(key);
+      inputs.push({ role: input.role, ref });
+      continue;
+    }
     if (input.resolved_asset === null) return { call: null, block: "media" };
     inputs.push({ role: input.role, ref: input.resolved_asset });
   }
