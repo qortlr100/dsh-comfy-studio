@@ -558,8 +558,8 @@ describe("rerun lineage handling", () => {
       params: {
         workflow: "w1",
         target: { provider: "fake", target: "one" },
-        characters: [" Hana "],
-        source_docs: ["shot list"],
+        characters: ["c1"],
+        source_docs: ["d1"],
       },
       inputs: [
         { role: "reference", ref: "c2@3" },
@@ -571,6 +571,66 @@ describe("rerun lineage handling", () => {
     expect(explicitBatch?.rerun).toEqual({
       params: { workflow: "w1", target: { provider: "fake", target: "one" } },
       inputs: [{ role: "reference", ref: "c2@3" }],
+    });
+  });
+
+  it("preserves original entity IDs when name-based characters or source_docs are renamed or reassigned", () => {
+    const batchRecord = record("r3", "done", "2026-01-01T00:00:03.000Z", {
+      params: {
+        workflow: "w1",
+        target: { provider: "fake", target: "one" },
+        characters: ["Hana"],
+        source_docs: ["Shot List"],
+      },
+      inputs: [
+        // Explicit reference comes before derived refs (`mergeRequestInputs`).
+        { role: "reference", ref: { character: recordId("c2"), version: 3 }, resolved_asset: null },
+        {
+          role: "reference",
+          ref: { document: recordId("d2"), version: 1 },
+          resolved_asset: assetId("doc2"),
+        },
+        {
+          role: "reference",
+          ref: { workflow: recordId("w1"), version: 1 },
+          resolved_asset: assetId("wf1"),
+        },
+        { role: "reference", ref: { character: recordId("c1"), version: 1 }, resolved_asset: null },
+        {
+          role: "reference",
+          ref: { document: recordId("d1"), version: 2 },
+          resolved_asset: assetId("doc1"),
+        },
+      ],
+    });
+
+    const [renamedBatch] = batchesOf(
+      stateOf([batchRecord], {}, [], {
+        // c1/d1 were renamed and c3/d3 acquired their historical names.
+        characters: [
+          { id: recordId("c1"), name: "Hana (Older)" },
+          { id: recordId("c2"), name: "Minji" },
+          { id: recordId("c3"), name: "Hana" },
+        ],
+        documents: [
+          { id: recordId("d1"), name: "Shot List v1" },
+          { id: recordId("d2"), name: "Style Bible" },
+          { id: recordId("d3"), name: "Shot List" },
+        ],
+      }),
+    );
+
+    expect(renamedBatch?.rerun).toEqual({
+      params: {
+        workflow: "w1",
+        target: { provider: "fake", target: "one" },
+        characters: ["c1"],
+        source_docs: ["d1"],
+      },
+      inputs: [
+        { role: "reference", ref: "c2@3" },
+        { role: "reference", ref: "d2@1" },
+      ],
     });
   });
 });

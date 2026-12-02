@@ -189,35 +189,115 @@ function versionRefOf(
 }
 
 /**
- * Resolve IDs or names listed in `characters` or `source_docs` to the entity IDs `gen.run` derives from them.
- * @param raw - raw parameter value from `record.params`.
- * @param items - current slice items keyed by record ID.
- * @returns entity IDs whose version refs should be omitted on rerun so `deriveInputs` re-resolves them.
+ * @param entries - recorded version ref entries with IDs.
+ * @param exclude - entity IDs already matched by ID or current name.
+ * @returns distinct remaining entity IDs in order.
  */
-function derivedEntityIds(
+function distinctIds(entries: readonly { id: string }[], exclude: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  const seen = new Set(exclude);
+  for (const entry of entries) {
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    out.push(entry.id);
+  }
+  return out;
+}
+
+/**
+ * Reconstruct name-based `characters` or `source_docs` parameters using the entity IDs recorded on the batch so
+ * reruns track the original entities across renames instead of re-resolving stale names.
+ * @param raw - raw `characters` or `source_docs` param from `record.params`.
+ * @param record - the `gen.run` record whose `inputs` hold derived and explicit version refs.
+ * @param kind - version ref kind (`"character"` or `"document"`).
+ * @param workflowId - workflow param ID whose `{ workflow, version: 1 }` input separates explicit from derived refs.
+ * @param items - current slice items keyed by entity ID.
+ * @returns rewritten param value (when `raw` is an array) and entity IDs derived from it.
+ */
+function resolveParamEntities(
   raw: unknown,
+  record: ProjectRecord,
+  kind: "character" | "document",
+  workflowId: string | null,
   items: Readonly<Record<string, { id: string; name: string }>> | undefined,
-): Set<string> {
+): { param: unknown; ids: Set<string> } {
   const ids = new Set<string>();
-  if (!Array.isArray(raw)) return ids;
-  const entries = items === undefined ? [] : Object.entries(items);
-  for (const entry of raw) {
+  if (!Array.isArray(raw)) return { param: raw, ids };
+
+  const recorded: { id: string; index: number }[] = [];
+  let workflowIndex = -1;
+  for (const [index, input] of record.inputs.entries()) {
+    const version = versionRefOf(input.ref);
+    if (version === null) continue;
+    if (
+      workflowIndex === -1 &&
+      version.kind === "workflow" &&
+      workflowId !== null &&
+      version.id === workflowId
+    ) {
+      workflowIndex = index;
+    } else if (version.kind === kind) {
+      recorded.push({ id: version.id, index });
+    }
+  }
+
+  const recordedIds = new Set(recorded.map((entry) => entry.id));
+  const currentEntries = items === undefined ? [] : Object.entries(items);
+  const resolved: (string | undefined)[] = Array.from({ length: raw.length }, () => undefined);
+  const unresolved: number[] = [];
+  const used = new Set<string>();
+
+  for (const [index, entry] of raw.entries()) {
     if (typeof entry !== "string") continue;
     const trimmed = entry.trim();
     if (trimmed === "") continue;
-    ids.add(trimmed);
-    const byId = entries.find(([id]) => id === trimmed);
-    if (byId !== undefined) {
-      ids.add(byId[1].id);
+    if (recordedIds.has(trimmed)) {
+      resolved[index] = trimmed;
+      used.add(trimmed);
       continue;
     }
     const key = trimmed.toLowerCase();
-    const byName = entries.filter(([, item]) => item.name.trim().toLowerCase() === key);
+    const byName = currentEntries.filter(
+      ([id, item]) => recordedIds.has(id) && item.name.trim().toLowerCase() === key,
+    );
     if (byName.length === 1 && byName[0] !== undefined) {
-      ids.add(byName[0][1].id);
+      const id = byName[0][1].id;
+      resolved[index] = id;
+      used.add(id);
+      continue;
+    }
+    unresolved.push(index);
+  }
+
+  if (unresolved.length > 0) {
+    // Derived refs are appended after explicit inputs and `workflow@1`; prefer unmatched refs after `workflow@1`.
+    const afterWorkflow = distinctIds(
+      recorded.filter((entry) => entry.index > workflowIndex),
+      used,
+    );
+    const pool =
+      afterWorkflow.length >= unresolved.length ? afterWorkflow : distinctIds(recorded, used);
+    if (pool.length >= unresolved.length) {
+      const assigned = pool.slice(pool.length - unresolved.length);
+      for (const [offset, paramIndex] of unresolved.entries()) {
+        const candidate = assigned[offset];
+        if (candidate !== undefined) resolved[paramIndex] = candidate;
+      }
     }
   }
-  return ids;
+
+  const next = raw.map((entry, index) => {
+    const id = resolved[index];
+    if (id !== undefined) {
+      ids.add(id);
+      return id;
+    }
+    if (typeof entry === "string" && entry.trim() !== "") {
+      ids.add(entry.trim());
+    }
+    return entry;
+  });
+  return { param: next, ids };
 }
 
 /**
@@ -241,9 +321,23 @@ function rerunOf(
   // (or of the only entry) cannot move it.
   if (target === null) return { call: null, block: "untargeted" };
   params["target"] = { provider: target.provider, target: target.target };
-  const derivedCharIds = derivedEntityIds(params["characters"], source.characters);
-  const derivedDocIds = derivedEntityIds(params["source_docs"], source.documents);
   const workflowId = typeof params["workflow"] === "string" ? params["workflow"] : null;
+  const characters = resolveParamEntities(
+    params["characters"],
+    record,
+    "character",
+    workflowId,
+    source.characters,
+  );
+  if ("characters" in params) params["characters"] = characters.param;
+  const sourceDocs = resolveParamEntities(
+    params["source_docs"],
+    record,
+    "document",
+    workflowId,
+    source.documents,
+  );
+  if ("source_docs" in params) params["source_docs"] = sourceDocs.param;
   const inputs: { role: string; ref: string }[] = [];
   const seenVersionRefs = new Set<string>();
   for (const input of record.inputs) {
@@ -252,8 +346,8 @@ function rerunOf(
       // Param-derived workflow, character, and source document refs re-resolve on rerun; explicit refs remain pinned.
       if (
         (version.kind === "workflow" && workflowId !== null && version.id === workflowId) ||
-        (version.kind === "character" && derivedCharIds.has(version.id)) ||
-        (version.kind === "document" && derivedDocIds.has(version.id))
+        (version.kind === "character" && characters.ids.has(version.id)) ||
+        (version.kind === "document" && sourceDocs.ids.has(version.id))
       ) {
         continue;
       }

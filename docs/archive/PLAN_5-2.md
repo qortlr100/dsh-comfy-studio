@@ -51,7 +51,7 @@
   - `deriveInputs`가 선택한 워크플로(`workflow@1`)와 `characters`·`source_docs`를 최신 버전 참조 `{ role: "reference", ref: { workflow|character|document, version } }`로 푼다.
   - `basedOn`은 `retake_of ?? null`, `supersedes`는 `replace && retake_of ? [retake_of] : []`로 기록한다.
   - `gen.list`(선택 `stale?: boolean` 필터), `gen.get`, `summaryOf`가 `stale`·`stale_by`·`based_on`·`superseded_by`를 명확히 알린다.
-- **`packages/ui-generation/src/client/model.ts`**: `RERUN_PARAMS`에 `characters`, `source_docs`를 포함하고, `rerunOf`가 에셋 없는 버전 참조로 다시 실행을 막지 않으며 `workflow` 및 `characters`/`source_docs`로 파생된 버전 참조 ID만 빼고 나머지 명시 버전 참조(`c2@3`, `d2@1`, `w0@1`)는 유지한다.
+- **`packages/ui-generation/src/client/model.ts`**: `RERUN_PARAMS`에 `characters`, `source_docs`를 포함하고, `rerunOf`가 이름 기반 `characters`/`source_docs` 인자를 기록의 원래 개체 ID로 복원해 이름 변경 뒤에도 원래 개체의 최신 버전으로 다시 풀며, 파생된 버전 참조(`workflow`, `characters`, `source_docs`)만 빼고 나머지 명시 버전 참조(`c2@3`, `d2@1`, `w0@1`)는 유지한다.
 - **`packages/procedures/skills/`**: `cs-generate.md`, `cs-documents.md`, `cs-edit-workflow.md`, `cs-characters.md`에 `from`·`characters`·`source_docs`·`retake_of`·`replace`·`stale` 확인과 `cs_proj_stale_accept` 절차를 반영한다.
 
 ## 시험
