@@ -161,6 +161,7 @@ describe("style operations", () => {
     const f = await mount();
     const img1 = f.upload("a.png");
     const img2 = f.upload("b.png");
+    const img3 = f.upload("deleted.png");
     const styleId = await f.make("Pastel Ink", { summary: "Muted watercolor ink" });
 
     standIn<
@@ -175,7 +176,9 @@ describe("style operations", () => {
           [img2]: { review: "adopted" },
         },
         folders: {},
-        marks: {},
+        marks: {
+          [img3]: { deleted_at: "2026-02-01T00:00:00.000Z" },
+        },
       }),
       reduce: (slice) => slice ?? { items: {}, folders: {}, marks: {} },
     });
@@ -194,6 +197,17 @@ describe("style operations", () => {
             STYLE_OPERATIONS.addReferences,
             { style: styleId, role: "look", note: "hero" },
             { inputs: { image: [img1] }, agent: true },
+          ),
+        )
+      ).code,
+    ).toBe("invalid_inputs");
+    expect(
+      (
+        await refusal(
+          f.run(
+            STYLE_OPERATIONS.addReferences,
+            { style: styleId, role: "look", note: "ghost" },
+            { inputs: { image: [img3] }, agent: true },
           ),
         )
       ).code,

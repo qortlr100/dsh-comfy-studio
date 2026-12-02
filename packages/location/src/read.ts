@@ -35,11 +35,11 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * Read an asset's review state (`pending`, `adopted`, `held`) by shape when `@cs/asset` is mounted.
  * @param state - a project's state.
  * @param asset - an asset ID.
- * @returns the review string, or null when absent or asset slice is unloaded.
+ * @returns the review string, `null` when missing/deleted from a mounted asset slice, or `undefined` when unloaded.
  */
-export function reviewOf(state: ProjectState, asset: AssetId): string | null {
+export function reviewOf(state: ProjectState, asset: AssetId): string | null | undefined {
   const slice: unknown = Reflect.get(state.components, "asset");
-  if (!isObject(slice) || !isObject(slice["items"])) return null;
+  if (!isObject(slice) || !isObject(slice["items"])) return undefined;
   const items = slice["items"];
   if (!Object.hasOwn(items, asset)) return null;
   const item = items[asset];

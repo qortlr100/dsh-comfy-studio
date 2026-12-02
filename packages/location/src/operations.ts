@@ -183,7 +183,7 @@ function requireAgentAdopted(
   if (request.actor !== "agent") return;
   for (const asset of assets) {
     const review = reviewOf(state, asset);
-    if (review !== null && review !== "adopted") {
+    if (review !== undefined && review !== "adopted") {
       throw new ProjectError(
         "invalid_inputs",
         "Only adopted assets may be added as references by an agent; ask the user to adopt the asset first.",

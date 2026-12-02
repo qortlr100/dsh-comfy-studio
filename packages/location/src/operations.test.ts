@@ -162,6 +162,7 @@ describe("location operations", () => {
     const f = await mount();
     const img1 = f.upload("a.png");
     const img2 = f.upload("b.png");
+    const img3 = f.upload("deleted.png");
     const locId = await f.make("Rooftop", { summary: "Windy rooftop" });
 
     // Register a fake asset library reducer ("asset" is already registered as a stand-in component).
@@ -177,7 +178,9 @@ describe("location operations", () => {
           [img2]: { review: "adopted" },
         },
         folders: {},
-        marks: {},
+        marks: {
+          [img3]: { deleted_at: "2026-02-01T00:00:00.000Z" },
+        },
       }),
       reduce: (slice) => slice ?? { items: {}, folders: {}, marks: {} },
     });
@@ -189,7 +192,7 @@ describe("location operations", () => {
       inputs: [],
     });
 
-    // Agent cannot add pending asset; adopted asset succeeds.
+    // Agent cannot add pending or deleted assets; adopted asset succeeds.
     expect(
       (
         await refusal(
@@ -197,6 +200,17 @@ describe("location operations", () => {
             LOC_OPERATIONS.addReferences,
             { location: locId, role: "wide", note: "skyline" },
             { inputs: { image: [img1] }, agent: true },
+          ),
+        )
+      ).code,
+    ).toBe("invalid_inputs");
+    expect(
+      (
+        await refusal(
+          f.run(
+            LOC_OPERATIONS.addReferences,
+            { location: locId, role: "wide", note: "ghost" },
+            { inputs: { image: [img3] }, agent: true },
           ),
         )
       ).code,
