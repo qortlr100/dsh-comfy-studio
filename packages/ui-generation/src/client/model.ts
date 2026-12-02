@@ -8,6 +8,8 @@ import { kindOfMime } from "@cs/asset/types";
 import type { AssetReview } from "@cs/asset/types";
 import type {} from "@cs/character/types";
 import type {} from "@cs/document/types";
+import type {} from "@cs/location/types";
+import type {} from "@cs/style/types";
 import type { FieldValue } from "@cs/generation/types";
 import type { ProjectRecord, RecordProgress } from "@cs/project/types";
 import type { WorkflowItem, WorkflowTarget } from "@cs/workflow/types";
@@ -43,6 +45,8 @@ const RERUN_PARAMS = [
   "ops",
   "media_fields",
   "characters",
+  "locations",
+  "styles",
   "source_docs",
   "target",
   "count",
@@ -217,7 +221,7 @@ function distinctIds(entries: readonly { id: string }[], exclude: ReadonlySet<st
 function resolveParamEntities(
   raw: unknown,
   record: ProjectRecord,
-  kind: "character" | "document",
+  kind: "character" | "document" | "location" | "style",
   workflowId: string | null,
   items: Readonly<Record<string, { id: string; name: string }>> | undefined,
 ): { param: unknown; ids: Set<string> } {
@@ -322,32 +326,26 @@ function rerunOf(
   if (target === null) return { call: null, block: "untargeted" };
   params["target"] = { provider: target.provider, target: target.target };
   const workflowId = typeof params["workflow"] === "string" ? params["workflow"] : null;
-  const characters = resolveParamEntities(
-    params["characters"],
-    record,
-    "character",
-    workflowId,
-    source.characters,
-  );
-  if ("characters" in params) params["characters"] = characters.param;
-  const sourceDocs = resolveParamEntities(
-    params["source_docs"],
-    record,
-    "document",
-    workflowId,
-    source.documents,
-  );
-  if ("source_docs" in params) params["source_docs"] = sourceDocs.param;
+  const resolvedByKind = new Map<string, Set<string>>();
+  for (const [paramKey, kind, items] of [
+    ["characters", "character", source.characters],
+    ["locations", "location", source.locations],
+    ["styles", "style", source.styles],
+    ["source_docs", "document", source.documents],
+  ] as const) {
+    const resolved = resolveParamEntities(params[paramKey], record, kind, workflowId, items);
+    if (paramKey in params) params[paramKey] = resolved.param;
+    resolvedByKind.set(kind, resolved.ids);
+  }
   const inputs: { role: string; ref: string }[] = [];
   const seenVersionRefs = new Set<string>();
   for (const input of record.inputs) {
     const version = versionRefOf(input.ref);
     if (version !== null) {
-      // Param-derived workflow, character, and source document refs re-resolve on rerun; explicit refs remain pinned.
+      // Param-derived workflow, character, location, style, and source document refs re-resolve on rerun; explicit refs remain pinned.
       if (
         (version.kind === "workflow" && workflowId !== null && version.id === workflowId) ||
-        (version.kind === "character" && characters.ids.has(version.id)) ||
-        (version.kind === "document" && sourceDocs.ids.has(version.id))
+        resolvedByKind.get(version.kind)?.has(version.id) === true
       ) {
         continue;
       }
@@ -372,6 +370,10 @@ interface OutputSource {
   workflowNames: Map<string, string>;
   /** The project's characters by id, when `@cs/character` is loaded. */
   characters: Readonly<Record<string, { id: string; name: string }>> | undefined;
+  /** The project's locations by id, when `@cs/location` is loaded. */
+  locations: Readonly<Record<string, { id: string; name: string }>> | undefined;
+  /** The project's styles by id, when `@cs/style` is loaded. */
+  styles: Readonly<Record<string, { id: string; name: string }>> | undefined;
   /** The project's documents by id, when `@cs/document` is loaded. */
   documents: Readonly<Record<string, { id: string; name: string }>> | undefined;
 }
@@ -394,6 +396,8 @@ function sourceOf(state: WireState): OutputSource {
     reviews,
     workflowNames,
     characters: state.components.char?.items,
+    locations: state.components.loc?.items,
+    styles: state.components.style?.items,
     documents: state.components.doc?.items,
   };
 }

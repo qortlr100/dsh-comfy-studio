@@ -76,6 +76,14 @@
     - id: cs-character
       name: "@cs/character"
 
+    # The location feature component: a project's locations/sets (a profile and framing references).
+    - id: cs-location
+      name: "@cs/location"
+
+    # The style feature component: a project's visual styles (a profile and visual references).
+    - id: cs-style
+      name: "@cs/style"
+
     # The document feature component: a project's documents (plans, prompt sheets, review notes,
     # links). An agent writes and edits them; each change keeps what it replaced as a version.
     - id: cs-document

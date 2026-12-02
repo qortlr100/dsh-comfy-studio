@@ -15,6 +15,8 @@ import type { CatalogEntry, Graph, GraphRequest, GraphRunEvent } from "@cs/catal
 import type {} from "@cs/character/types";
 import type { ApiGraph } from "@cs/comfy/workflow";
 import type {} from "@cs/document/types";
+import type {} from "@cs/location/types";
+import type {} from "@cs/style/types";
 import { OperationFailure, ProjectError } from "@cs/project";
 import type { OperationSpec } from "@cs/project";
 import type {
@@ -74,9 +76,29 @@ export interface OperationDeps {
    */
   familyWarnings(graph: Graph, target: WorkflowTarget, signal: AbortSignal): Promise<string[]>;
   /** Resolve a character ID or name to its entity ID and latest version; throws `invalid_params` when unknown. */
-  characterVersion?(state: ProjectState, idOrName: string): { id: RecordId; version: number };
+  characterVersion?: (state: ProjectState, idOrName: string) => { id: RecordId; version: number };
+  /** Resolve a location ID or name to its entity ID and latest version; throws `invalid_params` when unknown. */
+  locationVersion?: (state: ProjectState, idOrName: string) => { id: RecordId; version: number };
+  /** Resolve a style ID or name to its entity ID and latest version; throws `invalid_params` when unknown. */
+  styleVersion?: (state: ProjectState, idOrName: string) => { id: RecordId; version: number };
   /** Resolve a document ID or name to its entity ID and latest version; throws `invalid_params` when unknown. */
-  documentVersion?(state: ProjectState, idOrName: string): { id: RecordId; version: number };
+  documentVersion?: (state: ProjectState, idOrName: string) => { id: RecordId; version: number };
+}
+
+function appendDerivedRefs(
+  derived: RunRequest["inputs"],
+  items: readonly string[],
+  resolve:
+    ((state: ProjectState, idOrName: string) => { id: RecordId; version: number }) | undefined,
+  missingMessage: string,
+  state: ProjectState,
+  makeRef: (id: RecordId, version: number) => RunRequest["inputs"][number]["ref"],
+): void {
+  for (const idOrName of items) {
+    if (resolve === undefined) throw new ProjectError("invalid_params", missingMessage);
+    const resolved = resolve(state, idOrName);
+    derived.push({ role: "reference", ref: makeRef(resolved.id, resolved.version) });
+  }
 }
 
 const BASE = {
@@ -256,9 +278,9 @@ export function runOperation(deps: OperationDeps): OperationSpec {
     description:
       "Run a workflow on a ComfyUI server. Queues the batch and returns `pending`; wait with cs_proj_wait, then " +
       "read outputs with cs_gen_get. Set exposed fields in `values`, pass one-off graph edits in `ops`, and pair " +
-      "`inputs.media` with `media_fields`. Record source `characters`, `source_docs`, or `inputs.reference` for " +
-      "lineage; use `retake_of` (and `replace` to supersede) when retaking a batch. Give `target` (from " +
-      "cs_gen_targets) without a default; `count` runs up to 4 seeds. Outputs enter the library as pending.",
+      "`inputs.media` with `media_fields`. Record source `characters`, `locations`, `styles`, `source_docs`, or " +
+      "`inputs.reference` for lineage; use `retake_of` (and `replace` to supersede) when retaking a batch. Give " +
+      "`target` (from cs_gen_targets) without a default; `count` runs up to 4 seeds. Outputs enter the library as pending.",
     params: {
       workflow: {
         type: "string",
@@ -293,6 +315,18 @@ export function runOperation(deps: OperationDeps): OperationSpec {
         items: { type: "string" },
         description:
           "Character IDs or names used by this batch, recorded in `inputs.reference` for lineage.",
+      },
+      locations: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Location IDs or names used by this batch, recorded in `inputs.reference` for lineage.",
+      },
+      styles: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Style IDs or names used by this batch, recorded in `inputs.reference` for lineage.",
       },
       source_docs: {
         type: "array",
@@ -329,7 +363,7 @@ export function runOperation(deps: OperationDeps): OperationSpec {
       reference: {
         type: "any",
         description:
-          "Lineage references (workflow, character or document versions, or assets) recorded on the batch without filling graph media fields.",
+          "Lineage references (workflow, character, location, style, or document versions, or assets) recorded on the batch without filling graph media fields.",
         many: true,
         versioned: true,
       },
@@ -356,26 +390,38 @@ export function runOperation(deps: OperationDeps): OperationSpec {
       const derived: RunRequest["inputs"] = [
         { role: "reference", ref: { workflow: workflow.item.id, version: 1 } },
       ];
-      for (const idOrName of parsed.characters) {
-        if (deps.characterVersion === undefined) {
-          throw new ProjectError("invalid_params", "Characters are not available in this project.");
-        }
-        const resolved = deps.characterVersion(state, idOrName);
-        derived.push({
-          role: "reference",
-          ref: { character: resolved.id, version: resolved.version },
-        });
-      }
-      for (const idOrName of parsed.sourceDocs) {
-        if (deps.documentVersion === undefined) {
-          throw new ProjectError("invalid_params", "Documents are not available in this project.");
-        }
-        const resolved = deps.documentVersion(state, idOrName);
-        derived.push({
-          role: "reference",
-          ref: { document: resolved.id, version: resolved.version },
-        });
-      }
+      appendDerivedRefs(
+        derived,
+        parsed.characters,
+        deps.characterVersion,
+        "Characters are not available in this project.",
+        state,
+        (id, version) => ({ character: id, version }),
+      );
+      appendDerivedRefs(
+        derived,
+        parsed.locations,
+        deps.locationVersion,
+        "Locations are not available in this project.",
+        state,
+        (id, version) => ({ location: id, version }),
+      );
+      appendDerivedRefs(
+        derived,
+        parsed.styles,
+        deps.styleVersion,
+        "Styles are not available in this project.",
+        state,
+        (id, version) => ({ style: id, version }),
+      );
+      appendDerivedRefs(
+        derived,
+        parsed.sourceDocs,
+        deps.documentVersion,
+        "Documents are not available in this project.",
+        state,
+        (id, version) => ({ document: id, version }),
+      );
       return derived;
     },
     resource: "gpu",

@@ -100,6 +100,34 @@ export const CHAR_TOOLS = [
 ];
 
 /**
+ * The tools of the location component's operations (@cs/location). Delete is proposed (`agent: "propose"`);
+ * copy, roles, and changing a reference have no tool.
+ */
+export const LOC_TOOLS = [
+  "cs_loc_add_references",
+  "cs_loc_create",
+  "cs_loc_delete",
+  "cs_loc_get",
+  "cs_loc_list",
+  "cs_loc_remove_reference",
+  "cs_loc_update",
+];
+
+/**
+ * The tools of the style component's operations (@cs/style). Delete is proposed (`agent: "propose"`);
+ * copy, roles, and changing a reference have no tool.
+ */
+export const STYLE_TOOLS = [
+  "cs_style_add_references",
+  "cs_style_create",
+  "cs_style_delete",
+  "cs_style_get",
+  "cs_style_list",
+  "cs_style_remove_reference",
+  "cs_style_update",
+];
+
+/**
  * The tools of the document component's operations (@cs/document). Bringing a version back and
  * importing an uploaded file have no tool.
  */
@@ -140,6 +168,8 @@ export const BUNDLE_TOOLS = [
   ...WORKFLOW_TOOLS,
   ...GEN_TOOLS,
   ...CHAR_TOOLS,
+  ...LOC_TOOLS,
+  ...STYLE_TOOLS,
   ...DOC_TOOLS,
   ...PRESET_TOOLS,
   ...SCHED_TOOLS,

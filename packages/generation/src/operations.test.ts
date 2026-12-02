@@ -1161,6 +1161,73 @@ describe("gen.run lineage, characters/source_docs, retake_of, and replace", () =
     expect(charV2).not.toBe(charV3);
     expect(f.state().components.proj.stale[batch1Id]).toBeUndefined();
     expect(f.state().components.proj.stale[batch2.id]).toBe(charV3);
+
+    // Location & style lineage params resolve names, write versioned refs, and turn stale on update or delete.
+    const harbor = defined(
+      (
+        await f.csProject.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "loc.create",
+          params: { name: "Harbor Pier", summary: "Foggy dock" },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+    const noir = defined(
+      (
+        await f.csProject.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "style.create",
+          params: { name: "Neo-Noir", summary: "Rainy neon" },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+    const styledBatch = await f.runToEnd({
+      workflow,
+      locations: ["harbor pier"],
+      styles: ["neo-noir"],
+      label: "Styled Shot",
+    });
+    expect(styledBatch.inputs).toEqual([
+      { role: "reference", ref: { workflow, version: 1 }, resolved_asset: expect.any(String) },
+      { role: "reference", ref: { location: harbor, version: 1 }, resolved_asset: null },
+      { role: "reference", ref: { style: noir, version: 1 }, resolved_asset: null },
+    ]);
+    const locV2 = defined(
+      (
+        await f.csProject.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "loc.update",
+          params: { location: harbor, changes: { lighting: "Sodium lamps" } },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+    expect(f.state().components.proj.stale[styledBatch.id]).toBe(locV2);
+    await f.csProject.acceptStale(f.project, styledBatch.id, userOrigin());
+
+    const styledBatch2 = await f.runToEnd({
+      workflow,
+      locations: ["Harbor Pier"],
+      styles: ["Neo-Noir"],
+      label: "Styled Shot v2",
+    });
+    const styleDeleted = defined(
+      (
+        await f.csProject.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "style.delete",
+          params: { style: noir },
+          inputs: [],
+        })
+      ).record,
+    ).id;
+    expect(f.state().components.proj.stale[styledBatch2.id]).toBe(styleDeleted);
   });
 
   it("supports retake_of and replace, marks downstream consumers stale, and refuses bad lineage params", async () => {
@@ -1195,8 +1262,14 @@ describe("gen.run lineage, characters/source_docs, retake_of, and replace", () =
       based_on: shot1.id,
     });
 
-    // Refusals: unknown character/doc, replace without retake_of, non-gen retake_of, unknown retake_of.
+    // Refusals: unknown character/location/style/doc, replace without retake_of, non-gen retake_of, unknown retake_of.
     await expect(f.run({ workflow, characters: ["Nobody"] })).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    await expect(f.run({ workflow, locations: ["Nowhere"] })).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    await expect(f.run({ workflow, styles: ["None"] })).rejects.toMatchObject({
       code: "invalid_params",
     });
     await expect(f.run({ workflow, source_docs: ["Missing"] })).rejects.toMatchObject({

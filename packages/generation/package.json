@@ -18,7 +18,9 @@
     "@cs/character": "workspace:*",
     "@cs/comfy": "workspace:*",
     "@cs/document": "workspace:*",
+    "@cs/location": "workspace:*",
     "@cs/project": "workspace:*",
+    "@cs/style": "workspace:*",
     "@cs/workflow": "workspace:*",
     "@deepseek-ai/dsh-brand": "0.2.2-rc.5",
     "zod": "4.6.6"

@@ -140,10 +140,59 @@ describe("summarize: per operation", () => {
     expect(summarize("char.remove_reference", { character: "c1" })).toEqual([
       { label: "캐릭터", value: "c1" },
     ]);
+    expect(summarize("loc.delete", { location: "l1" })).toEqual([{ label: "장소", value: "l1" }]);
+    expect(summarize("loc.remove_reference", { location: "l1" })).toEqual([
+      { label: "장소", value: "l1" },
+    ]);
+    expect(summarize("style.delete", { style: "s1" })).toEqual([{ label: "화풍", value: "s1" }]);
+    expect(summarize("style.remove_reference", { style: "s1" })).toEqual([
+      { label: "화풍", value: "s1" },
+    ]);
     expect(summarize("sched.delete", { schedule: "s1", title: "Nightly" })).toEqual([
       { label: "예약", value: "Nightly (s1)" },
     ]);
     expect(summarize("sched.delete", { schedule: "s1" })).toEqual([{ label: "예약", value: "s1" }]);
+  });
+  it("loc.create, loc.update, style.create, and style.update format Korean field labels", () => {
+    expect(
+      summarize("loc.create", { name: "Alley", space: "Brick wall", lighting: "Neon" }),
+    ).toEqual([
+      { label: "이름", value: "Alley" },
+      { label: "공간", value: "Brick wall" },
+      { label: "조명", value: "Neon" },
+    ]);
+    expect(
+      summarize("loc.update", {
+        location: "Alley",
+        changes: { era_time: "Midnight" },
+        clear_portrait: true,
+      }),
+    ).toEqual([
+      { label: "장소", value: "Alley" },
+      { label: "시대·시간대", value: "Midnight" },
+      { label: "대표 이미지", value: "지움" },
+    ]);
+    expect(
+      summarize("style.create", {
+        name: "Noir",
+        visual_style: "35mm",
+        color_palette: "Cyan and amber",
+      }),
+    ).toEqual([
+      { label: "이름", value: "Noir" },
+      { label: "시각 스타일", value: "35mm" },
+      { label: "색채 팔레트", value: "Cyan and amber" },
+    ]);
+    expect(
+      summarize("style.update", {
+        style: "Noir",
+        changes: { camera_lens: "40mm anamorphic", texture_grain: "250D" },
+      }),
+    ).toEqual([
+      { label: "화풍", value: "Noir" },
+      { label: "카메라·렌즈", value: "40mm anamorphic" },
+      { label: "질감·그레인", value: "250D" },
+    ]);
   });
 });
 
