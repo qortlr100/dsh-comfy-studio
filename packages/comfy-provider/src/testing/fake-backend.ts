@@ -7,9 +7,11 @@
  */
 import {
   ComfyError,
+  ComfyUnknownJobError,
   type CancelOutcome,
   type ComfyBackend,
   type SystemStats,
+  type UploadOptions,
   type ViewRef,
 } from "@cs/comfy/backend";
 import type { HistoryResult, OutputFile, SavedWorkflow, ServerRun } from "@cs/comfy/protocol";
@@ -57,6 +59,11 @@ export interface FakeBackendOptions {
    * self-hosted ComfyUI answers it.
    */
   unknownFails?: string;
+  /**
+   * When true, `result()` rejects with `ComfyUnknownJobError` for a run the server does not know (never queued nor
+   * settled, or forgotten), as Comfy Cloud `/api/job/{id}/status` answers 404.
+   */
+  unknownNotFound?: boolean;
 }
 
 /** The server kinds a run goes to, as {@link backendLike} shapes them. */
@@ -64,7 +71,7 @@ export type RunnableKind = "local" | "cloud" | "modal";
 
 /**
  * A fake backend with the capabilities of one kind's real backend (`@cs/comfy`): `local` has a socket and `knows`;
- * `cloud` has a socket only (its job status of an unknown run is not established); `modal` has no socket (progress
+ * `cloud` has a socket and rejects unknown runs with `ComfyUnknownJobError` (404); `modal` has no socket (progress
  * rides on the polls: settle a run `pending` with a `progress`), releases its outputs, and answers an unknown run
  * as failed.
  * @param kind - the kind.
@@ -72,7 +79,7 @@ export type RunnableKind = "local" | "cloud" | "modal";
  */
 export function backendLike(kind: RunnableKind): FakeBackend {
   if (kind === "local") return new FakeBackend({ socket: true, knows: true });
-  if (kind === "cloud") return new FakeBackend({ socket: true });
+  if (kind === "cloud") return new FakeBackend({ socket: true, unknownNotFound: true });
   return new FakeBackend({ release: true, unknownFails: "Modal이 이 작업을 찾지 못했습니다" });
 }
 
@@ -102,8 +109,9 @@ export class FakeBackend implements ComfyBackend {
 
   /** Every graph that was submitted, with its client ID, in order. */
   readonly queued: Array<{ graph: ApiGraph; clientId: string }> = [];
-  /** Every upload: the file name, the media type and the bytes. */
-  readonly uploads: Array<{ name: string; type: string; bytes: Uint8Array }> = [];
+  /** Every upload: the file name, the media type, whether overwrite was requested, and the bytes. */
+  readonly uploads: Array<{ name: string; type: string; overwrite: boolean; bytes: Uint8Array }> =
+    [];
   /** The run IDs `cancel` was called with, in order. */
   readonly cancelled: string[] = [];
   /** Every `releaseOutputs` call. */
@@ -263,8 +271,12 @@ export class FakeBackend implements ComfyBackend {
     if (this.pollError !== null) return Promise.reject(this.pollError);
     const known = this.results.get(promptId);
     if (known !== undefined) return Promise.resolve(known);
+    const unknown = !this.taken.has(promptId) || this.forgotten.has(promptId);
+    if (this.options.unknownNotFound === true && unknown) {
+      return Promise.reject(new ComfyUnknownJobError("ComfyUI 요청 실패 (404 Not Found)"));
+    }
     const unknownFails = this.options.unknownFails;
-    if (unknownFails !== undefined && (!this.taken.has(promptId) || this.forgotten.has(promptId))) {
+    if (unknownFails !== undefined && unknown) {
       return Promise.resolve({ state: "failed", error: unknownFails });
     }
     return Promise.resolve({ state: "pending" });
@@ -278,11 +290,12 @@ export class FakeBackend implements ComfyBackend {
     return Promise.resolve(answer);
   }
 
-  async uploadImage(file: Blob, filename: string): Promise<string> {
+  async uploadImage(file: Blob, filename: string, options?: UploadOptions): Promise<string> {
     if (this.uploadError !== null) throw this.uploadError;
     this.uploads.push({
       name: filename,
       type: file.type,
+      overwrite: options?.overwrite === true,
       bytes: new Uint8Array(await file.arrayBuffer()),
     });
     return `uploaded/${filename}`;

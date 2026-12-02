@@ -105,6 +105,10 @@ export async function startFakeCloud(
 
   /** Where a job stands, as Comfy Cloud's status route says it; null for a job it does not know. */
   async function jobStatus(id: string): Promise<Record<string, unknown> | null> {
+    // Read `/queue` before `/history` (matching `ComfyClient.hasTrace`): the engine moves a
+    // finished run from the queue into history synchronously under Node's event loop, so
+    // reading history first could miss a run that finishes between the two HTTP reads.
+    const queue: unknown = await (await fetch(new URL("/queue", engine.url))).json();
     const entry = await historyOf(id);
     if (entry !== null) {
       const status = isRecord(entry.status) ? entry.status : {};
@@ -125,7 +129,6 @@ export async function startFakeCloud(
         error_message: typeof error?.exception_message === "string" ? error.exception_message : "",
       };
     }
-    const queue: unknown = await (await fetch(new URL("/queue", engine.url))).json();
     const holds = (field: string): boolean =>
       isRecord(queue) &&
       Array.isArray(queue[field]) &&

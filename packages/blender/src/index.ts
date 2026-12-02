@@ -3,11 +3,11 @@
  * and its reducer, so a project whose history holds Blender records reads its state whatever the configuration, and it
  * registers `blender.render`, `blender.settings` and `blender.status` only while a usable worker address is configured
  * (`baseURL`, from `CS_BLENDER_URL`): a tool that could only refuse would still be called. The design is
- * `docs/archive/PLAN_2-7.md`.
+ * `docs/archive/PLAN_2-7.md` and `docs/archive/PLAN_5-0.md`.
  *
- * When the plugin goes down, renders still running are cancelled and deleted on the worker (best effort), and their
- * records fail with `plugin_stopped`. A process that dies without going down leaves its jobs on the worker; the project
- * layer ends their records `cancelled` at the next start.
+ * When DSH or the plugin stops, running renders are left untouched on the worker; `blender.render` is `resumable`,
+ * so once the host starts again with the worker configured, the project layer resumes the record from its checkpoint
+ * and collects its outputs.
  *
  * @module @cs/blender
  */
@@ -17,7 +17,7 @@ import { checkBaseURL, createWorker, type WorkerClient } from "./client.ts";
 import { blenderOperations } from "./operations.ts";
 import { blenderReducer } from "./reducer.ts";
 import { RenderRegistry } from "./render.ts";
-import { BLENDER_COMPONENT, type Config as BlenderConfig } from "./types.ts";
+import { BLENDER_COMPONENT, BLENDER_TIMING, type Config as BlenderConfig } from "./types.ts";
 
 export * from "./types.ts";
 
@@ -34,6 +34,7 @@ export type Config = BlenderConfig;
 /** Loader validation. */
 export const Config: z<Config> = z.object({
   baseURL: z.string(),
+  pollMs: z.natural().min(10).default(BLENDER_TIMING.pollMs),
 });
 
 /** The Blender render feature component. */
@@ -67,19 +68,11 @@ export default class CsBlender extends Service {
     this.worker = worker;
     if (worker === null) return;
 
-    // Renders still running when the plugin goes down are cancelled and deleted on the worker.
-    const lifetime = new AbortController();
-    ctx.effect(
-      () => () => {
-        lifetime.abort();
-      },
-      "csBlender stop renders",
-    );
     const specs = blenderOperations({
       worker,
       assets: ctx.csProject.assets(),
       registry: this.renders,
-      lifetime: lifetime.signal,
+      ...(config.pollMs === undefined ? {} : { timing: { pollMs: config.pollMs } }),
       onWarning: (message) => {
         logger.warn("%s", message);
       },

@@ -7,9 +7,13 @@
 // The first test uses the package's fake worker. The second renders for real and runs only when
 // CS_TEST_BLENDER_URL names a render worker; the address is never written here.
 
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { afterEach, expect, test } from "vitest";
 import { FakeWorker } from "../../packages/blender/src/testing/fake-worker.ts";
+import { openPage, type PageSession } from "../harness/browser.ts";
+import { createTestHome, launchDsh, type DshInstance, type TestHome } from "../harness/dsh.ts";
 import type { FakeReply, FakeRequest, FakeScript } from "../harness/llm.ts";
 import {
   BLENDER_TOOLS,
@@ -17,6 +21,7 @@ import {
   agentRequests,
   createProject,
   isTitleRequest,
+  patchFile,
   removeTempFiles,
   seeText,
   send,
@@ -317,6 +322,206 @@ test("an agent's Blender render waits for the user by default, runs on the worke
     await worker.close();
   }
 });
+
+interface LaunchedWorkerDsh {
+  dsh: DshInstance;
+  session: PageSession;
+  page: Page;
+}
+
+interface HeldRender {
+  project: ListedProject;
+  record: string;
+  job: string;
+  checkpoint: string;
+}
+
+async function launchWithWorker(
+  home: TestHome,
+  workerUrl: string,
+  again: boolean,
+): Promise<LaunchedWorkerDsh> {
+  const patch = patchFile(
+    [{ id: "cs-blender", config: { baseURL: workerUrl, pollMs: 40 } }],
+    "blender-timing.patch.yml",
+  );
+  const dsh = await launchDsh({ home, patches: [patch], env: { CS_BLENDER_URL: workerUrl } });
+  try {
+    const session = await openPage(dsh.url, { dismissFirstRun: !again });
+    return { dsh, session, page: session.page };
+  } catch (error) {
+    await dsh.stop();
+    throw error;
+  }
+}
+
+async function shutDownWorkerDsh(launched: LaunchedWorkerDsh, issues = true): Promise<void> {
+  try {
+    if (issues) expect(launched.session.issues).toEqual([]);
+  } finally {
+    await launched.session.close();
+    await launched.dsh.stop();
+  }
+}
+
+function statusOnDisk(folder: string, record: string): string | undefined {
+  let status: string | undefined;
+  const lines = readFileSync(join(folder, ".comfy-studio", "records.jsonl"), "utf8").split("\n");
+  for (const line of lines) {
+    if (line === "") continue;
+    const entry: unknown = JSON.parse(line);
+    if (typeof entry !== "object" || entry === null) continue;
+    const id = Reflect.get(entry, "id") ?? Reflect.get(entry, "update");
+    const value: unknown = Reflect.get(entry, "status");
+    if (id === record && typeof value === "string") status = value;
+  }
+  return status;
+}
+
+async function startHeldRenderAndStop(
+  home: TestHome,
+  worker: FakeWorker,
+  title: string,
+): Promise<HeldRender> {
+  const first = await launchWithWorker(home, worker.url, false);
+  let held: HeldRender;
+  try {
+    const made = await postJson<ListedProject>(first.page, "/api/cs/projects", { title });
+    expect(made.status).toBe(200);
+    const projects = await first.page.evaluate<ListedProject[]>(
+      `fetch("/api/cs/projects", { cache: "no-store" }).then((response) => response.json())`,
+    );
+    const project = projects.find((candidate) => candidate.id === made.body.id);
+    if (project === undefined) throw new Error("The created project is not listed.");
+
+    worker.mode = { kind: "hold-running" };
+    const started = await postJson<WireRecord>(first.page, "/api/cs/operation", {
+      project: project.id,
+      operation: "blender.render",
+      params: ONE_FRAME,
+      inputs: [],
+      surface: "view",
+    });
+    expect(started.status).toBe(200);
+    const record = started.body.id;
+
+    await expect
+      .poll(async () => (await renders(first.page, project)).find((r) => r.id === record)?.status, {
+        timeout: TURN_TIMEOUT_MS,
+      })
+      .toBe("running");
+    await expect
+      .poll(() => (worker.jobs.size === 1 ? worker.only().state : null), {
+        timeout: TURN_TIMEOUT_MS,
+      })
+      .toBe("running");
+    const job = worker.only().id;
+    const checkpoint = join(project.path, ".comfy-studio", "checkpoints", `${record}.json`);
+    await expect.poll(() => existsSync(checkpoint), { timeout: TURN_TIMEOUT_MS }).toBe(true);
+
+    const raw = readFileSync(checkpoint, "utf8");
+    expect(JSON.parse(raw)).toEqual({
+      v: 1,
+      job,
+      started_at: expect.any(String),
+    });
+    const parsedUrl = new URL(worker.url);
+    expect(raw).not.toContain(worker.url);
+    expect(raw).not.toContain(parsedUrl.port);
+    expect(raw).not.toContain("http");
+    expect(raw).not.toContain("CS-SCRIPT-RAN");
+
+    held = { project, record, job, checkpoint };
+  } catch (error) {
+    await shutDownWorkerDsh(first, false);
+    throw error;
+  }
+
+  await shutDownWorkerDsh(first);
+  expect(worker.calls("POST", /\/cancel$/)).toEqual([]);
+  expect(worker.deleted).toEqual([]);
+  expect(statusOnDisk(held.project.path, held.record)).toBe("running");
+  return held;
+}
+
+test("a held Blender render goes on after a DSH restart and its output waits for review", async () => {
+  const home = createTestHome();
+  const worker = await FakeWorker.start();
+  worker.makeOutputs = () => [{ name: "frame_0001.png", bytes: solidPng(128, 96, [40, 90, 200]) }];
+  try {
+    const held = await startHeldRenderAndStop(home, worker, "Blender Resumed");
+    const readsBeforeRestart = worker.calls("GET", /^\/jobs\/[0-9a-f]{32}$/).length;
+
+    const second = await launchWithWorker(home, worker.url, true);
+    try {
+      await expect
+        .poll(() => worker.calls("GET", /^\/jobs\/[0-9a-f]{32}$/).length, {
+          timeout: TURN_TIMEOUT_MS,
+        })
+        .toBeGreaterThan(readsBeforeRestart);
+      worker.release();
+
+      let ended: WireRecord | undefined;
+      await expect
+        .poll(
+          async () => {
+            ended = (await renders(second.page, held.project)).find((r) => r.id === held.record);
+            return ended?.status;
+          },
+          { timeout: TURN_TIMEOUT_MS },
+        )
+        .toBe("done");
+      expect(ended?.outputs).toHaveLength(1);
+      expect(worker.calls("POST", /^\/jobs$/)).toHaveLength(1);
+      const output = ended?.outputs[0];
+      if (output === undefined) throw new Error("The resumed render has no output.");
+      const library = (await stateOf(second.page, held.project)).components.asset.items;
+      expect(library[output]).toMatchObject({ origin: "output", review: "pending" });
+      expect(worker.deleted).toEqual([held.job]);
+      expect(worker.jobs.size).toBe(0);
+      expect(existsSync(held.checkpoint)).toBe(false);
+      expect(statusOnDisk(held.project.path, held.record)).toBe("done");
+    } finally {
+      await shutDownWorkerDsh(second);
+    }
+  } finally {
+    await worker.close();
+    home.remove();
+  }
+}, 120_000);
+
+test("a Blender render whose job the worker lost while DSH was down ends failed with worker_lost", async () => {
+  const home = createTestHome();
+  const worker = await FakeWorker.start();
+  try {
+    const held = await startHeldRenderAndStop(home, worker, "Blender Lost");
+    worker.jobs.clear();
+
+    const second = await launchWithWorker(home, worker.url, true);
+    try {
+      let ended: WireRecord | undefined;
+      await expect
+        .poll(
+          async () => {
+            ended = (await renders(second.page, held.project)).find((r) => r.id === held.record);
+            return ended?.status;
+          },
+          { timeout: TURN_TIMEOUT_MS },
+        )
+        .toBe("failed");
+      expect(ended?.error?.code).toBe("worker_lost");
+      expect(ended?.outputs).toEqual([]);
+      expect(worker.calls("POST", /^\/jobs$/)).toHaveLength(1);
+      expect(worker.deleted).toEqual([]);
+      expect(existsSync(held.checkpoint)).toBe(false);
+    } finally {
+      await shutDownWorkerDsh(second);
+    }
+  } finally {
+    await worker.close();
+    home.remove();
+  }
+}, 120_000);
 
 test.skipIf(REAL_WORKER === "")(
   "a real render worker renders the agent's frame and animation into assets",

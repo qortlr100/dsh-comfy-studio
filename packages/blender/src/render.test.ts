@@ -9,7 +9,13 @@ import { join } from "node:path";
 import { OperationFailure } from "@cs/project";
 import { asError } from "@cs/project/testing/support";
 import { describe, expect, it, vi } from "vitest";
-import { render, STOPPED_MESSAGE, type RenderInput } from "./render.ts";
+import {
+  RENDER_FAILURES,
+  render,
+  resumeRender,
+  STOPPED_MESSAGE,
+  type RenderInput,
+} from "./render.ts";
 import type { FakeWorker } from "./testing/fake-worker.ts";
 import {
   addressTexts,
@@ -116,12 +122,20 @@ describe("a render that finishes", () => {
   it("makes, uploads, starts, polls, downloads the video and deletes the job", async () => {
     const world = await setup();
     const jobs: string[] = [];
+    const started: string[] = [];
+    let requestsAtStart: string[] = [];
     let reads = 0;
 
     const outcome = await render(
       world.input({
         onJob: (id) => {
           jobs.push(id);
+        },
+        onStarted: (id) => {
+          started.push(id);
+          requestsAtStart = world.fake.requests.map(
+            (entry) => `${entry.method} ${entry.path.replace(id, "ID")}`,
+          );
         },
         onStatus: () => {
           reads += 1;
@@ -130,6 +144,13 @@ describe("a render that finishes", () => {
     );
 
     expect(jobs).toEqual([outcome.job]);
+    expect(started).toEqual([outcome.job]);
+    expect(requestsAtStart).toEqual([
+      "POST /jobs",
+      "PUT /jobs/ID/files/scene.blend",
+      "PUT /jobs/ID/files/file-1.glb",
+      "POST /jobs/ID/start",
+    ]);
     expect(reads).toBeGreaterThan(0);
     expect(outcome.frames).toEqual({ start: 1, end: 48 });
     expect(outcome.seconds).toBe(1.5);
@@ -680,5 +701,323 @@ describe("a stop", () => {
     expect(world.fake.calls("DELETE", JOB).map((entry) => entry.path)).toEqual([
       `/jobs/${"c".repeat(32)}`,
     ]);
+  });
+});
+
+/** Create, upload, and start a job on the fake worker, then reset the request log. */
+async function startJob(
+  world: Awaited<ReturnType<typeof setup>>,
+  request = world.job("mp4"),
+): Promise<string> {
+  const id = await world.worker.createJob(request);
+  for (const file of world.files) {
+    await world.worker.upload(id, file.upload, file.path, file.size, new AbortController().signal);
+  }
+  await world.worker.start(id);
+  world.fake.requests.length = 0;
+  return id;
+}
+
+describe("resumeRender", () => {
+  it("collects outputs of a job already done on the worker and deletes it", async () => {
+    const world = await setup();
+    const request = world.job("mp4");
+    const id = await startJob(world, request);
+    let reads = 0;
+
+    const outcome = await resumeRender({
+      worker: world.worker,
+      job: id,
+      startedAt: new Date().toISOString(),
+      settings: request.settings,
+      signal: new AbortController().signal,
+      scratchDir: world.scratch,
+      timing: { pollMs: 10, unreachableMs: 300, retryMs: 10 },
+      timers: world.counting.timers,
+      onStatus: () => {
+        reads += 1;
+      },
+      onWarning: (message) => {
+        world.warnings.push(message);
+      },
+    });
+
+    expect(outcome.job).toBe(id);
+    expect(reads).toBeGreaterThan(0);
+    expect(outcome.files).toHaveLength(1);
+    expect(readFileSync(outcome.files[0]?.path ?? "", "utf8")).toBe(`fake mp4 of job ${id}`);
+    expect(world.fake.calls("POST", /^\/jobs$/)).toEqual([]);
+    expect(world.fake.calls("PUT")).toEqual([]);
+    expect(world.fake.calls("POST", /\/start$/)).toEqual([]);
+    expect(world.fake.calls("POST", /\/cancel$/)).toEqual([]);
+    expect(world.fake.deleted).toEqual([id]);
+    await world.leftNothing();
+  });
+
+  it("follows a still-running job until released and downloads its outputs", async () => {
+    const world = await setup();
+    world.fake.mode = { kind: "hold-running" };
+    const request = world.job("mp4");
+    const id = await startJob(world, request);
+    const states: string[] = [];
+
+    const resuming = resumeRender({
+      worker: world.worker,
+      job: id,
+      startedAt: new Date().toISOString(),
+      settings: request.settings,
+      signal: new AbortController().signal,
+      scratchDir: world.scratch,
+      timing: { pollMs: 10, unreachableMs: 300, retryMs: 10 },
+      timers: world.counting.timers,
+      onStatus: (job) => {
+        states.push(job.state);
+      },
+    });
+    await vi.waitFor(() => {
+      expect(states).toContain("running");
+    });
+    world.fake.release();
+
+    const outcome = await resuming;
+    expect(outcome.job).toBe(id);
+    expect(outcome.files).toHaveLength(1);
+    expect(readFileSync(outcome.files[0]?.path ?? "", "utf8")).toBe(`fake mp4 of job ${id}`);
+    expect(world.fake.calls("POST", /\/cancel$/)).toEqual([]);
+    expect(world.fake.deleted).toEqual([id]);
+    await world.leftNothing();
+  });
+
+  it("fails at once with worker_lost when the worker forgot the job", async () => {
+    const world = await setup();
+    world.fake.mode = { kind: "hold-running" };
+    const request = world.job("mp4");
+    const id = await startJob(world, request);
+    world.fake.jobs.delete(id);
+
+    const error = await failure(
+      resumeRender({
+        worker: world.worker,
+        job: id,
+        startedAt: new Date().toISOString(),
+        settings: request.settings,
+        signal: new AbortController().signal,
+        scratchDir: world.scratch,
+        timing: { pollMs: 10, unreachableMs: 300, retryMs: 10 },
+        timers: world.counting.timers,
+        onWarning: (message) => {
+          world.warnings.push(message);
+        },
+      }),
+    );
+
+    expect(error.code).toBe(RENDER_FAILURES.lost);
+    expect(world.fake.calls("DELETE", JOB)).toHaveLength(1);
+    expect(world.warnings).toEqual([]);
+    expect(world.counting.live()).toBe(0);
+    expect(world.fake.jobs.size).toBe(0);
+  });
+
+  it("fails with render_interrupted when the worker restarted", async () => {
+    const world = await setup();
+    world.fake.mode = { kind: "hold-running" };
+    const request = world.job("mp4");
+    const id = await startJob(world, request);
+    world.fake.restart();
+
+    const error = await failure(
+      resumeRender({
+        worker: world.worker,
+        job: id,
+        startedAt: new Date().toISOString(),
+        settings: request.settings,
+        signal: new AbortController().signal,
+        scratchDir: world.scratch,
+        timing: { pollMs: 10, unreachableMs: 300, retryMs: 10 },
+        timers: world.counting.timers,
+      }),
+    );
+
+    expect(error.code).toBe(RENDER_FAILURES.interrupted);
+    expect(error.message).toContain("restarted");
+    await world.leftNothing();
+  });
+
+  it("cancels and deletes the job when pre-aborted", async () => {
+    const world = await setup();
+    world.fake.mode = { kind: "hold-running" };
+    const request = world.job("mp4");
+    const id = await startJob(world, request);
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      resumeRender({
+        worker: world.worker,
+        job: id,
+        startedAt: new Date().toISOString(),
+        settings: request.settings,
+        signal: controller.signal,
+        scratchDir: world.scratch,
+        timing: { pollMs: 10, unreachableMs: 300, retryMs: 10 },
+        timers: world.counting.timers,
+      }),
+    ).rejects.toThrow(STOPPED_MESSAGE);
+
+    expect(world.fake.calls("POST", /\/cancel$/)).toHaveLength(1);
+    expect(world.fake.deleted).toEqual([id]);
+    await world.leftNothing();
+  });
+
+  it("cancels and deletes the job when aborted mid-poll", async () => {
+    const world = await setup();
+    world.fake.mode = { kind: "hold-running" };
+    const request = world.job("mp4");
+    const id = await startJob(world, request);
+    const controller = new AbortController();
+    let polled = false;
+
+    const resuming = resumeRender({
+      worker: world.worker,
+      job: id,
+      startedAt: new Date().toISOString(),
+      settings: request.settings,
+      signal: controller.signal,
+      scratchDir: world.scratch,
+      timing: { pollMs: 10, unreachableMs: 300, retryMs: 10 },
+      timers: world.counting.timers,
+      onStatus: () => {
+        polled = true;
+      },
+    });
+    await vi.waitFor(() => {
+      expect(polled).toBe(true);
+    });
+    controller.abort();
+
+    await expect(resuming).rejects.toThrow(STOPPED_MESSAGE);
+    expect(world.fake.calls("POST", /\/cancel$/)).toHaveLength(1);
+    expect(world.fake.deleted).toEqual([id]);
+    await world.leftNothing();
+  });
+
+  it("excludes queue time from runLimitMs using the worker's startedAt when running", async () => {
+    const world = await setup();
+    world.fake.mode = { kind: "hold-running" };
+    const base = world.job("mp4");
+    const request: WorkerJobRequest = {
+      ...base,
+      settings: { ...base.settings, timeoutSeconds: 10 },
+    };
+    const id = await startJob(world, request);
+    // Queued at t=0, started executing on the worker at t=15_000, resumed at t=20_000 (5_000 running elapsed;
+    // total wall age 20_000 already exceeds runLimitMs 11_000 if queue wait were incorrectly counted).
+    world.fake.only().startedAt = new Date(15_000).toISOString();
+    const clock = manualClock();
+    const states: string[] = [];
+
+    const resuming = resumeRender({
+      worker: world.worker,
+      job: id,
+      startedAt: new Date(0).toISOString(),
+      settings: request.settings,
+      signal: new AbortController().signal,
+      scratchDir: world.scratch,
+      timing: { pollMs: 10, runGraceMs: 1000 },
+      timers: world.counting.timers,
+      now: clock.now,
+      wallNow: () => 20_000,
+      onStatus: (job) => {
+        states.push(job.state);
+      },
+    });
+    await vi.waitFor(() => {
+      expect(states.length).toBeGreaterThanOrEqual(2);
+    });
+
+    clock.advance(5999);
+    const readsBeforeLimit = states.length;
+    await vi.waitFor(() => {
+      expect(states.length).toBeGreaterThan(readsBeforeLimit + 1);
+    });
+    clock.advance(1);
+
+    const error = await failure(resuming);
+    expect(error.code).toBe(RENDER_FAILURES.overdue);
+    expect(world.fake.calls("POST", /\/cancel$/)).toHaveLength(1);
+    await world.leftNothing();
+  });
+
+  it("falls back to checkpoint startedAt for runLimitMs when worker startedAt is absent", async () => {
+    const world = await setup();
+    world.fake.mode = { kind: "hold-running" };
+    const base = world.job("mp4");
+    const request: WorkerJobRequest = {
+      ...base,
+      settings: { ...base.settings, timeoutSeconds: 10 },
+    };
+    const id = await startJob(world, request);
+    world.fake.only().startedAt = null;
+    const clock = manualClock();
+    const states: string[] = [];
+
+    const resuming = resumeRender({
+      worker: world.worker,
+      job: id,
+      startedAt: new Date(10_000).toISOString(),
+      settings: request.settings,
+      signal: new AbortController().signal,
+      scratchDir: world.scratch,
+      timing: { pollMs: 10, runGraceMs: 1000 },
+      timers: world.counting.timers,
+      now: clock.now,
+      wallNow: () => 20_500,
+      onStatus: (job) => {
+        states.push(job.state);
+      },
+    });
+    await vi.waitFor(() => {
+      expect(states.length).toBeGreaterThanOrEqual(2);
+    });
+    clock.advance(500);
+
+    const error = await failure(resuming);
+    expect(error.code).toBe(RENDER_FAILURES.overdue);
+    expect(world.fake.calls("POST", /\/cancel$/)).toHaveLength(1);
+    await world.leftNothing();
+  });
+
+  it("counts pre-restart elapsed time toward queueMs", async () => {
+    const world = await setup();
+    world.fake.mode = { kind: "hold-queued" };
+    const request = world.job("mp4");
+    const id = await startJob(world, request);
+    const clock = manualClock();
+    const states: string[] = [];
+
+    const resuming = resumeRender({
+      worker: world.worker,
+      job: id,
+      startedAt: new Date(10_000).toISOString(),
+      settings: request.settings,
+      signal: new AbortController().signal,
+      scratchDir: world.scratch,
+      timing: { pollMs: 10, queueMs: 5000 },
+      timers: world.counting.timers,
+      now: clock.now,
+      wallNow: () => 14_500,
+      onStatus: (job) => {
+        states.push(job.state);
+      },
+    });
+    await vi.waitFor(() => {
+      expect(states.length).toBeGreaterThanOrEqual(2);
+    });
+    clock.advance(500);
+
+    const error = await failure(resuming);
+    expect(error.code).toBe(RENDER_FAILURES.queue);
+    expect(world.fake.calls("POST", /\/cancel$/)).toHaveLength(1);
+    await world.leftNothing();
   });
 });
