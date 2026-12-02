@@ -241,7 +241,8 @@ describe("CsCharacter", () => {
     expect(ops).toContain("char.import_shared");
     expect(ops).toContain("char.sync_shared");
     const created = await f.decide(
-      (await f.propose("char.create", { name: "Nora", summary: "Pilot" })).id,
+      (await f.propose("char.create", { name: "Nora", summary: "Pilot", voice_hint: "nova calm" }))
+        .id,
       "accept",
     );
     const published = await lib.service.publish({
@@ -251,5 +252,38 @@ describe("CsCharacter", () => {
     });
     expect(published.kind).toBe("character");
     expect(published.name).toBe("Nora");
+    expect(published.payload["voice_hint"]).toBe("nova calm");
+
+    // Importing a newly published item keeps `voice_hint`, and importing a pre-6-1 item without `voice_hint` defaults to "".
+    const project2 = await chatProject(f.csProject, f.services, "Characters 2", userOrigin(), "s3");
+    const imported = await f.csProject.run({
+      ...userOrigin(),
+      project: project2,
+      operation: "char.import_shared",
+      params: { shared_id: published.id },
+      inputs: [],
+    });
+    const importedItem = f.csProject.getState(project2).components.char?.items[imported.record!.id];
+    expect(importedItem?.voice_hint).toBe("nova calm");
+
+    const legacyPayload = Object.fromEntries(
+      Object.entries(published.payload).filter(([key]) => key !== "voice_hint"),
+    );
+    lib.table.records.set("lib-legacy-char", {
+      ...published,
+      id: "lib-legacy-char",
+      name: "Legacy Nora",
+      payload: legacyPayload,
+    });
+    const importedLegacy = await f.csProject.run({
+      ...userOrigin(),
+      project: project2,
+      operation: "char.import_shared",
+      params: { shared_id: "lib-legacy-char" },
+      inputs: [],
+    });
+    const legacyImportedItem =
+      f.csProject.getState(project2).components.char?.items[importedLegacy.record!.id];
+    expect(legacyImportedItem?.voice_hint).toBe("");
   });
 });

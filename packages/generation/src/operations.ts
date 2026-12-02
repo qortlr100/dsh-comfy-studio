@@ -62,7 +62,6 @@ export interface OperationDeps {
    * ProjectError `invalid_params` (a sentence that says to call cs_gen_targets and pass `target`) when none can be
    * chosen or the named one is not registered.
    */
-  // oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- "graph" is the only primitive today; it is not the default by design.
   entry(target: WorkflowTarget | undefined, fallback: WorkflowTarget | null): CatalogEntry<"graph">;
   /** Every `graph` entry with its facts, as the catalog's summary gives them. */
   targets(): Promise<GenTargetEntry[]>;
@@ -569,7 +568,6 @@ const CANNOT_RESUME =
  * @param key - the catalog key a checkpoint names.
  * @returns the entry registered under the key; null when there is none any more.
  */
-// oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- "graph" is the only primitive today; it is not the default by design.
 function entryAt(deps: OperationDeps, key: WorkflowTarget): CatalogEntry<"graph"> | null {
   try {
     return deps.entry(key, null);
@@ -603,7 +601,6 @@ function nodeLabel(graph: Graph, node: string | null): string | null {
 /** Where a batch runs: the entry, and the catalog key the report and the checkpoint name. */
 interface BatchPlace {
   /** The entry; null when a resumed batch's entry is no longer registered. */
-  // oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- "graph" is the only primitive today; it is not the default by design.
   entry: CatalogEntry<"graph"> | null;
   key: WorkflowTarget;
   /** The family warnings of the batch's graph, told while it runs. */

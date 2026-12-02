@@ -30,6 +30,7 @@ export const FIELD_LABELS = {
   personality: "성격",
   background: "배경",
   speech_style: "말투",
+  voice_hint: "음성 힌트",
   restrictions: "금지 사항",
   prompt_tags: "프롬프트 태그",
   negative_tags: "네거티브 태그",

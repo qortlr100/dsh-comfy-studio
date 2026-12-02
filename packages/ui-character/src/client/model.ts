@@ -193,6 +193,7 @@ export function draftOf(item: CharacterItem): ProfileDraft {
     personality: item.personality,
     background: item.background,
     speech_style: item.speech_style,
+    voice_hint: item.voice_hint,
     restrictions: item.restrictions,
     notes: item.notes,
     prompt_tags: [...item.prompt_tags],

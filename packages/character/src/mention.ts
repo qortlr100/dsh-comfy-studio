@@ -39,6 +39,7 @@ export function describeCharacter(state: ProjectState, id: string): string | nul
   if (item.restrictions !== "")
     lines.push(`Restrictions: ${ellipsize(item.restrictions, PROSE_CHARS)}`);
   if (item.appearance !== "") lines.push(`Appearance: ${ellipsize(item.appearance, PROSE_CHARS)}`);
+  if (item.voice_hint !== "") lines.push(`Voice hint: ${ellipsize(item.voice_hint, PROSE_CHARS)}`);
   const counts = new Map<string, number>();
   for (const reference of item.references)
     counts.set(reference.role, (counts.get(reference.role) ?? 0) + 1);

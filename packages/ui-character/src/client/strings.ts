@@ -49,6 +49,7 @@ export const strings = {
     personality: "성격",
     background: "배경",
     speech_style: "말투",
+    voice_hint: "음성 힌트",
     restrictions: "금지 사항",
     notes: "메모",
     prompt_tags: "프롬프트 태그",

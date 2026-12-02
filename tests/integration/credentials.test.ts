@@ -3,7 +3,7 @@
 // the store's calls as test-only routes; the secret never comes back, only its digest.
 
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "playwright-core";
@@ -40,7 +40,8 @@ function filesHolding(dir: string, needle: string): string[] {
   const walk = (current: string): void => {
     for (const entry of readdirSync(current)) {
       const path = join(current, entry);
-      const stat = statSync(path);
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink()) continue;
       if (stat.isDirectory()) walk(path);
       else if (stat.size < 20_000_000 && readFileSync(path).includes(needle)) found.push(path);
     }

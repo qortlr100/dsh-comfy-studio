@@ -29,6 +29,7 @@ function item(id: string, over: Partial<CharacterItem> = {}): CharacterItem {
     personality: "",
     background: "",
     speech_style: "",
+    voice_hint: "",
     restrictions: "",
     prompt_tags: [],
     negative_tags: [],

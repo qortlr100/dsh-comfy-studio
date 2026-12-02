@@ -170,6 +170,9 @@ export const SCHED_TOOLS = [
 export const MEDIA_TOOLS = ["cs_media_inspect", "cs_media_view"];
 export const MEDIA_TRANSCRIBE_TOOL = "cs_media_transcribe";
 
+/** The speech synthesis tools; they exist only with a configured TTS provider. */
+export const SPEECH_TOOLS = ["cs_speech_voices", "cs_speech_synthesize"];
+
 /** The Blender tools; they exist only with a configured render worker. */
 export const BLENDER_TOOLS = ["cs_blender_render", "cs_blender_status"];
 

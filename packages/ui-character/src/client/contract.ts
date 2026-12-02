@@ -52,6 +52,7 @@ export interface ProfileDraft {
   personality: string;
   background: string;
   speech_style: string;
+  voice_hint: string;
   restrictions: string;
   notes: string;
   prompt_tags: string[];

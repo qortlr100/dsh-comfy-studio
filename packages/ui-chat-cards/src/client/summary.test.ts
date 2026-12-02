@@ -97,6 +97,25 @@ describe("summarize: per operation", () => {
       { label: "프레임", value: "5" },
     ]);
   });
+  it("speech.synthesize shows label, voice, text, speed, format, and target", () => {
+    expect(
+      summarize("speech.synthesize", {
+        label: "Hana line 1",
+        voice: "nova",
+        text: "Hold the lantern steady.",
+        speed: 1.1,
+        format: "wav",
+        target: { provider: "tts", target: "default" },
+      }),
+    ).toEqual([
+      { label: "이름표", value: "Hana line 1" },
+      { label: "보이스", value: "nova" },
+      { label: "대사", value: "Hold the lantern steady." },
+      { label: "배속", value: "1.1" },
+      { label: "형식", value: "wav" },
+      { label: "실행 위치", value: "tts / default" },
+    ]);
+  });
   it("char.create gives one line per profile field, values cut", () => {
     const lines = summarize("char.create", {
       name: "Mina",

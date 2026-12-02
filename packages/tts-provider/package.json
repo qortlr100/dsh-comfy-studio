@@ -1,0 +1,28 @@
+{
+  "name": "@cs/tts-provider",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "OpenAI-compatible TTS generation provider: registers a speech entry on csCatalog when CS_TTS_BASE_URL and CS_TTS_MODEL are configured.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@cs/catalog": "workspace:*",
+    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "@types/node": "24.19.2"
+  }
+}

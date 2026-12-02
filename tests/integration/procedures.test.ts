@@ -9,6 +9,7 @@ import {
   GEN_RUN_TOOL,
   BLENDER_TOOLS,
   MEDIA_TRANSCRIBE_TOOL,
+  SPEECH_TOOLS,
   WORKFLOW_IMPORT_RUN_TOOL,
   WORKFLOW_IMPORT_SAVED_TOOL,
   WORKFLOW_LOOKUP_TOOLS,
@@ -71,8 +72,9 @@ test("the procedures are in the model's skill list, load with the skill tool, an
     expect(loaded).toContain(generate?.text.trim().split("\n").at(-1));
 
     // Every tool a procedure names exists. The run tool and the workflow's server reads are there only
-    // with a generation provider, the transcription tool only with a configured transcription server, and
-    // the Blender tools only with a configured render worker.
+    // with a generation provider, the transcription tool only with a configured transcription server,
+    // the speech tools only with a configured TTS provider, and the Blender tools only with a configured
+    // render worker.
     const tools = new Set([
       ...(first?.tools ?? []),
       GEN_RUN_TOOL,
@@ -80,6 +82,7 @@ test("the procedures are in the model's skill list, load with the skill tool, an
       WORKFLOW_IMPORT_RUN_TOOL,
       WORKFLOW_IMPORT_SAVED_TOOL,
       MEDIA_TRANSCRIBE_TOOL,
+      ...SPEECH_TOOLS,
       ...BLENDER_TOOLS,
     ]);
     for (const procedure of PROCEDURES) {

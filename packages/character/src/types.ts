@@ -69,6 +69,7 @@ export const CHAR_TEXT_FIELDS = [
   "personality",
   "background",
   "speech_style",
+  "voice_hint",
   "restrictions",
   "notes",
 ] as const;
@@ -91,6 +92,8 @@ export interface CharacterProfile {
   personality: string;
   background: string;
   speech_style: string;
+  /** Preferred TTS voice ID, vocal tone, speaking pace, or reference audio asset notes. */
+  voice_hint: string;
   /** What must never be violated when writing or generating this character. */
   restrictions: string;
   /** Positive generation tags, in order; trimmed, without duplicates, case kept. */
