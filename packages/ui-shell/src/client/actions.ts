@@ -11,6 +11,7 @@ import type { ShellActions, ShellClient, ShellState, ShellStore } from "./contra
 import { hostOf } from "./host.ts";
 import type { HostSource, ShellHost } from "./host.ts";
 import { CHAT_TAB_KIND } from "./ids.ts";
+import { formatCitation } from "./citation.ts";
 import type { WorkspaceRow } from "./navigation.ts";
 import { pickSession, projectOfSession, projectSessions, sessionOfProject } from "./navigation.ts";
 import type { ViewApi } from "./service.ts";
@@ -35,6 +36,8 @@ export type DisposableShellActions = ShellActions & {
    * `Error` shows its message. Does nothing once disposed.
    */
   reportFailure(this: void, failure: unknown): void;
+  /** Show a non-error confirmation message in the shell's toast. */
+  reportNotice(this: void, message: string): void;
   /** Apply a parsed URL hash target (from initial load or Back/Forward) without pushing a new entry. */
   applyHashTarget(this: void, target: ParsedUrlHash | null): void;
 };
@@ -192,6 +195,12 @@ export function createShellActions(
     console.warn("cs-shell: action failed", error);
     failures += 1;
     store.set({ failure: { seq: failures, message: strings.actionFailed(messageOf(error)) } });
+  };
+
+  const reportNotice = (message: string): void => {
+    if (disposed) return;
+    failures += 1;
+    store.set({ failure: { seq: failures, message, tone: "success" } });
   };
 
   /** Run an action; a rejection becomes the shown failure, also from a superseded navigation. */
@@ -476,6 +485,7 @@ export function createShellActions(
     openView(viewId, target) {
       if (disposed || store.getSnapshot().projectId === null) return;
       host.leavePage();
+      if (host.isNarrowViewport()) host.collapseRightPanel();
       const seq = target === undefined ? 0 : ++viewReqSeq;
       store.set({
         view: viewId,
@@ -532,6 +542,34 @@ export function createShellActions(
     },
     showRightTab(kind) {
       openRightTabNow(kind);
+    },
+    cite(citation) {
+      const openProject = store.getSnapshot().projectId;
+      if (disposed || openProject === null) return;
+      const formatted = formatCitation(citation.label, citation.kind, citation.id);
+      openRightTabNow(CHAT_TAB_KIND);
+      const deliver = async (): Promise<void> => {
+        const seated = await waitFor(
+          [host.mounted, host.workspaces],
+          () => {
+            const mounted = host.mounted.getSnapshot();
+            return mounted !== undefined && inProject(openProject, mounted) ? mounted : undefined;
+          },
+          SEAT_WAIT_MS,
+        );
+        if (disposed || store.getSnapshot().projectId !== openProject) return;
+        const outcome: "inserted" | "blocked" =
+          seated !== undefined && host.insertChatDraft !== undefined
+            ? await host.insertChatDraft(seated, formatted).catch((): "blocked" => "blocked")
+            : "blocked";
+        if (outcome === "inserted") return;
+        const copied =
+          host.copyToClipboard !== undefined &&
+          (await host.copyToClipboard(`${formatted} `).catch(() => false));
+        if (copied) reportNotice(strings.citationCopied);
+        else reportFailure(new Error(strings.citationCopyFailed(formatted)));
+      };
+      void deliver();
     },
     applyHashTarget(target) {
       run(async () => {
@@ -603,6 +641,7 @@ export function createShellActions(
       }
     },
     reportFailure,
+    reportNotice,
     dispose() {
       disposed = true;
       navigation += 1;
@@ -626,7 +665,8 @@ export function createActions(
   client: ShellClient,
   readProjects: ProjectReader,
   history: HistoryMoves,
-): ShellActions & Pick<DisposableShellActions, "reportFailure" | "applyHashTarget"> {
+): ShellActions &
+  Pick<DisposableShellActions, "reportFailure" | "reportNotice" | "applyHashTarget"> {
   const actions = createShellActions(hostOf(ctx), store, client, readProjects, history);
   // A navigation still waiting when the plugin goes down must not call into dead services.
   ctx.effect(() => actions.dispose);

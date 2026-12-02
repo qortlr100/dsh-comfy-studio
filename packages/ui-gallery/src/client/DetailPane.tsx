@@ -9,6 +9,7 @@ import { IconCloseOutlineRegular } from "@deepseek-ai/dsh-client-ui-primitives";
 import { ASSET_LIMITS } from "@cs/asset/types";
 import type { AssetReview } from "@cs/asset/types";
 import {
+  CiteButton,
   ConfirmDialog,
   DataList,
   IconButton,
@@ -22,10 +23,12 @@ import {
 } from "@cs/ui-kit";
 import type { DataListItem } from "@cs/ui-kit";
 import { useCallback, useState } from "react";
+import { AddToReferenceDialog } from "./AddToReferenceDialog.tsx";
 import styles from "./DetailPane.module.css";
 import { folderOptions } from "./model.ts";
 import type { DetailPaneProps } from "./parts.ts";
 import { strings } from "./strings.ts";
+import { UseInWorkflowDialog } from "./UseInWorkflowDialog.tsx";
 
 const REVIEW_TONE: Record<AssetReview, TagTone> = {
   adopted: "success",
@@ -119,10 +122,13 @@ function DetailBody({
   folders,
   tagSuggestions,
   madeByLabel,
+  workflowChoices,
+  referenceTargets,
   actions,
   onClose,
 }: DetailPaneProps) {
   const [confirming, setConfirming] = useState(false);
+  const [sendDialog, setSendDialog] = useState<"workflow" | "reference" | null>(null);
   // What the user just typed or picked, kept while the request is out. The asset's own value
   // takes over again when the project is read again or the request fails.
   // Each is tied to the value it was made against (`base`), so it lapses by itself when the
@@ -215,6 +221,38 @@ function DetailBody({
             )}
           </div>
         </div>
+        <div className={styles.sendActions}>
+          <CiteButton
+            data-cs-gallery-detail-cite=""
+            onCite={() => {
+              actions.cite(item.id, item.name);
+            }}
+          />
+          {item.kind !== "file" && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-cs-gallery-detail-use-workflow=""
+              onClick={() => {
+                setSendDialog("workflow");
+              }}
+            >
+              {strings.detail.useInWorkflow}
+            </Button>
+          )}
+          {item.kind === "image" && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-cs-gallery-detail-add-ref=""
+              onClick={() => {
+                setSendDialog("reference");
+              }}
+            >
+              {strings.detail.addToReference}
+            </Button>
+          )}
+        </div>
         <DataList items={facts} data-cs-gallery-detail-facts="" />
         <div className={styles.group}>
           <span className={styles.groupLabel}>{strings.detail.tags}</span>
@@ -270,6 +308,27 @@ function DetailBody({
           setConfirming(false);
         }}
       />
+      {sendDialog === "workflow" && (
+        <UseInWorkflowDialog
+          choices={workflowChoices}
+          onSubmit={(workflowId, fieldId) => {
+            actions.useInWorkflow(workflowId, fieldId, item.id);
+          }}
+          onClose={() => {
+            setSendDialog(null);
+          }}
+        />
+      )}
+      {sendDialog === "reference" && (
+        <AddToReferenceDialog
+          assetId={item.id}
+          targets={referenceTargets}
+          onSubmit={actions.addToReference}
+          onClose={() => {
+            setSendDialog(null);
+          }}
+        />
+      )}
     </>
   );
 }

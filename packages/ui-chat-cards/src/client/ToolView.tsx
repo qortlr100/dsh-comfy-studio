@@ -113,7 +113,7 @@ export function ToolView(props: ToolViewProps) {
       />
     );
   } else if (card.kind === "result") {
-    body = <ResultCardView card={card} />;
+    body = <ResultCardView card={card} actions={actions} />;
   } else {
     body = <ProposalCardView card={card} actions={actions} />;
   }

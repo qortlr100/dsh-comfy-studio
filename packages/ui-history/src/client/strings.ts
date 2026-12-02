@@ -44,6 +44,8 @@ export const strings = {
     acceptStale: "그대로 쓰기",
     acceptStaleHint: "낡았다는 표시를 지우고 이 결과를 그대로 쓴다.",
     cancel: "멈추기",
+    openInView: "화면에서 열기",
+    openThumb: (name: string): string => `${name} 갤러리에서 열기`,
   },
   detail: {
     params: "설정값",

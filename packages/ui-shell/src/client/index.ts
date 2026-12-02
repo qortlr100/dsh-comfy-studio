@@ -112,8 +112,10 @@ export function apply(ctx: Context): void {
     setViewFields: actions.setViewFields,
     openView: actions.openView,
     showRightTab: actions.showRightTab,
+    cite: actions.cite,
     refresh: feed.refresh,
     reportFailure: actions.reportFailure,
+    reportNotice: actions.reportNotice,
     showChat: actions.showChat,
   };
   ctx.provide("csShell", service);

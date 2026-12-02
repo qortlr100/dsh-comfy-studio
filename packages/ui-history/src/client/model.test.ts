@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WireState } from "@cs/api/wire";
 import type { ProjectRecord } from "@cs/project/types";
 import type { HistoryListState } from "./contract.ts";
-import { entries, record, recordId, stateAt, wireAsset } from "./fixtures.ts";
+import { assetId, entries, record, recordId, stateAt, wireAsset } from "./fixtures.ts";
 import {
   DEFAULT_FILTER,
   acceptDiscardsSteps,
@@ -190,6 +190,45 @@ describe("rowsOf", () => {
     expect(row?.thumbs[1]?.src).toBeNull();
     expect(row?.thumbs[0]?.src).toBe("/api/cs/asset?id=a1");
     expect(row?.moreOutputs).toBe(3);
+  });
+
+  it("populates jump and inLibrary for live rows only and suppresses ahead rows", () => {
+    const rCurrent = record({ id: "r1", operation: "gen.run", outputs: ["a1"] });
+    const rAhead = record({ id: "r2", operation: "gen.run", outputs: ["a1"] });
+    const list = listOf({
+      entries: [
+        { record: rAhead, place: "after" },
+        { record: rCurrent, place: "current" },
+      ],
+      assets: { a1: wireAsset("a1") },
+    });
+    const base = stateAt(["r1"]);
+    const items: NonNullable<WireState["components"]["asset"]>["items"] = {};
+    items[assetId("a1")] = {
+      id: assetId("a1"),
+      folder: null,
+      tags: [],
+      review: "pending",
+      origin: "output",
+      added_at: "",
+      record: recordId("r1"),
+    };
+    const state: WireState = {
+      ...base,
+      components: {
+        ...base.components,
+        proj: { ...base.components.proj, records: [rCurrent] },
+        asset: { folders: {}, items, marks: {} },
+      },
+      assets: [{ ...wireAsset("a1"), made_by: "gen.run" }],
+    };
+    const [aheadRow, currentRow] = rowsOf(list, state, {});
+    expect(aheadRow?.place).toBe("after");
+    expect(aheadRow?.jump).toBeNull();
+    expect(aheadRow?.thumbs[0]?.inLibrary).toBe(false);
+    expect(currentRow?.place).toBe("current");
+    expect(currentRow?.jump).toEqual({ viewId: "cs-generation", target: { recordId: "r1" } });
+    expect(currentRow?.thumbs[0]?.inLibrary).toBe(true);
   });
 });
 

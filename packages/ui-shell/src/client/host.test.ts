@@ -27,10 +27,40 @@ function fakeContext(
     openTabs?: Record<string, Array<{ id: string; kind: string }>>;
     /** Registered right tab kinds. */
     registeredTabs?: readonly string[];
+    /** Draft state for `insertChatDraft` tests. */
+    draftState?: {
+      draft: string;
+      draftRev: number;
+      phase: string;
+      occurrences: unknown[];
+      claim?: unknown;
+    };
+    bailResult?: true | undefined;
+    initResult?: "applied" | "preserved" | "blocked";
+    omitConversation?: boolean;
+    omitScope?: boolean;
   } = {},
 ) {
   const calls: unknown[][] = [];
+  const conversationService = {
+    input: {
+      for: () => ({
+        state: store(
+          options.draftState ?? { draft: "", draftRev: 1, phase: "plain", occurrences: [] },
+        ),
+        focus: () => {
+          calls.push(["focus"]);
+        },
+      }),
+      requestDraftInitialization: (binding: unknown, opts: unknown) => {
+        calls.push(["requestDraftInitialization", binding, opts]);
+        return options.initResult ?? "applied";
+      },
+    },
+  };
   const value: unknown = {
+    get: (name: string) =>
+      name === "conversation" && !options.omitConversation ? conversationService : undefined,
     workspaces: {
       list: store({
         phase: "ready",
@@ -62,8 +92,11 @@ function fakeContext(
       },
       using: (id: unknown, retain: unknown, operation: (reference: unknown) => unknown) => {
         calls.push(["using", id, retain]);
+        const binding = { sessionId: id };
         const reference = {
+          ready: Promise.resolve(binding),
           binding: {
+            ...binding,
             session: {
               rename: (title: unknown) => {
                 calls.push(["rename", title]);
@@ -74,6 +107,15 @@ function fakeContext(
         };
         return Promise.resolve(operation(reference));
       },
+      scope: (id: unknown) =>
+        options.omitScope
+          ? undefined
+          : {
+              bail: (subject: unknown, event: string, payload: unknown) => {
+                calls.push(["bail", id, subject !== undefined, event, payload]);
+                return options.bailResult ?? true;
+              },
+            },
       search: (query: unknown, signal: unknown) => {
         calls.push(["search", query, signal instanceof AbortSignal]);
         return options.searched instanceof Error
@@ -274,5 +316,54 @@ describe("hostOf session verbs", () => {
         signal,
       ),
     ).rejects.toThrow("unknown method");
+  });
+
+  it("inserts citations via slash/input-insert-text on plain drafts and focuses composer", async () => {
+    const { ctx, calls } = fakeContext({
+      draftState: { draft: "Look at", draftRev: 4, phase: "plain", occurrences: [] },
+    });
+    const outcome = await hostOf(ctx).insertChatDraft?.("s1", "@[hero](cs:asset/a1)");
+    expect(outcome).toBe("inserted");
+    expect(calls).toContainEqual([
+      "bail",
+      "s1",
+      true,
+      "slash/input-insert-text",
+      { text: " @[hero](cs:asset/a1) ", span: { start: 7, end: 7, draftRev: 4 } },
+    ]);
+    expect(calls).toContainEqual(["focus"]);
+  });
+
+  it("falls back to requestDraftInitialization when the draft has chips or sending blocks it", async () => {
+    const withChip = fakeContext({
+      draftState: {
+        draft: "/goal run",
+        draftRev: 2,
+        phase: "claimed",
+        occurrences: [{ ref: "a" }],
+        claim: { token: "/goal " },
+      },
+      initResult: "applied",
+    });
+    await expect(
+      hostOf(withChip.ctx).insertChatDraft?.("s1", "@[doc](cs:document/d1)"),
+    ).resolves.toBe("inserted");
+    expect(withChip.calls).toContainEqual([
+      "requestDraftInitialization",
+      expect.objectContaining({ sessionId: "s1" }),
+      { prompt: "@[doc](cs:document/d1) ", whenDraftExists: "append" },
+    ]);
+
+    const sending = fakeContext({
+      draftState: { draft: "", draftRev: 1, phase: "sending", occurrences: [] },
+    });
+    await expect(
+      hostOf(sending.ctx).insertChatDraft?.("s1", "@[doc](cs:document/d1)"),
+    ).resolves.toBe("blocked");
+
+    const noConv = fakeContext({ omitConversation: true });
+    await expect(
+      hostOf(noConv.ctx).insertChatDraft?.("s1", "@[doc](cs:document/d1)"),
+    ).resolves.toBe("blocked");
   });
 });

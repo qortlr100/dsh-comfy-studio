@@ -89,6 +89,12 @@
   gap: 8px;
 }
 
+.sendActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .group {
   display: flex;
   min-width: 0;

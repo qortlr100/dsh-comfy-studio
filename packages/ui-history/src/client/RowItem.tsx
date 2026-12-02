@@ -18,7 +18,7 @@ export interface RowItemProps {
   onMove: (id: string) => void;
   /** Asks to keep the stale result; the view confirms first when steps lie ahead. */
   onAcceptStale: (id: string) => void;
-  actions: Pick<HistoryActions, "cancel">;
+  actions: Pick<HistoryActions, "cancel" | "openTarget" | "openAsset">;
 }
 
 type TagTone = "success" | "info" | "warning" | "danger" | "neutral";
@@ -156,8 +156,15 @@ export function RowItem({ row, open, onToggle, onMove, onAcceptStale, actions }:
                 <MediaThumb
                   kind={thumb.kind}
                   src={thumb.src}
-                  alt={thumb.name}
+                  alt={thumb.inLibrary ? strings.row.openThumb(thumb.name) : thumb.name}
                   durationSec={thumb.durationSec}
+                  onClick={
+                    thumb.inLibrary
+                      ? () => {
+                          actions.openAsset(thumb.id);
+                        }
+                      : undefined
+                  }
                 />
               </div>
             ))}
@@ -167,6 +174,18 @@ export function RowItem({ row, open, onToggle, onMove, onAcceptStale, actions }:
           </div>
         )}
         <div className={styles.actions}>
+          {row.jump !== null && (
+            <Button
+              size="sm"
+              variant="outline"
+              data-cs-history-open={row.jump.viewId}
+              onClick={() => {
+                if (row.jump !== null) actions.openTarget(row.jump);
+              }}
+            >
+              {strings.row.openInView}
+            </Button>
+          )}
           {!isCurrent && (
             <Button
               size="sm"

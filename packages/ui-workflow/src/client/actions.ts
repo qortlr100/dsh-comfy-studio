@@ -8,6 +8,7 @@ import type { RunCall, ShellService } from "@cs/ui-shell/service";
 import { LOOKUP_OPERATIONS, LOOKUP_ROUTES } from "@cs/workflow/lookup-wire";
 import { WORKFLOW_OPERATIONS } from "@cs/workflow/types";
 import type { LookupResult, RunRequest, WorkflowActions } from "./contract.ts";
+import { GENERATION_VIEW_ID } from "./ids.ts";
 import {
   notesOf,
   parseCandidates,
@@ -20,7 +21,10 @@ import { foreignWorkflows, projectChoices } from "./model.ts";
 import { strings } from "./strings.ts";
 
 /** The part of the shell's service the view's actions use. */
-export type WorkflowShell = Pick<ShellService, "api" | "project" | "reportFailure">;
+export type WorkflowShell = Pick<
+  ShellService,
+  "api" | "project" | "reportFailure" | "cite" | "openView"
+>;
 
 /** The input role of `workflow.create`: the uploaded graph file. */
 const FILE_ROLE = "file";
@@ -289,5 +293,11 @@ export function createWorkflowActions(shell: WorkflowShell): WorkflowActions {
     importRun,
     serverSaved,
     importSaved,
+    cite: (id, name) => {
+      shell.cite({ kind: "workflow", id, label: name });
+    },
+    openBatch: (recordId) => {
+      shell.openView(GENERATION_VIEW_ID, { recordId });
+    },
   };
 }

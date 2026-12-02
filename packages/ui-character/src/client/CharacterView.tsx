@@ -5,7 +5,7 @@
 import type { InjectFace, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import { EmptyState, Spinner, cx } from "@cs/ui-kit";
 import type {} from "@cs/ui-shell/center-view";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import styles from "./CharacterView.module.css";
 import { CopyDialog } from "./CopyDialog.tsx";
@@ -34,7 +34,7 @@ export function CharacterView(props: CharacterViewProps) {
   return <CharacterBody key={props.projectId} {...props} />;
 }
 
-function CharacterBody({ projectId, actions, useProject }: CharacterViewProps) {
+function CharacterBody({ projectId, request, actions, useProject }: CharacterViewProps) {
   const feed = useProject((value) => value);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -54,6 +54,33 @@ function CharacterBody({ projectId, actions, useProject }: CharacterViewProps) {
     () => (slice === null ? [] : characterRows(slice, views, proposed, query)),
     [slice, views, proposed, query],
   );
+  const [handledReqSeq, setHandledReqSeq] = useState<number | null>(null);
+  const targetCharacterId =
+    request !== null &&
+    request !== undefined &&
+    typeof request.target["characterId"] === "string" &&
+    request.target["characterId"] !== ""
+      ? request.target["characterId"]
+      : null;
+
+  if (
+    request !== null &&
+    request !== undefined &&
+    state !== null &&
+    slice !== null &&
+    handledReqSeq !== request.seq
+  ) {
+    setHandledReqSeq(request.seq);
+    if (targetCharacterId !== null && Object.hasOwn(slice.items, targetCharacterId)) {
+      if (!rows.some((row) => row.id === targetCharacterId)) setQuery("");
+      setSelectedId(targetCharacterId);
+    }
+  }
+
+  useEffect(() => {
+    if (request === null || request === undefined || state === null || slice === null) return;
+    if (handledReqSeq === request.seq) request.take();
+  }, [request, state, slice, handledReqSeq]);
 
   const root = (content: ReactNode) => (
     <div className={styles.root} data-cs-char={projectId}>

@@ -40,6 +40,7 @@ export function TurnTail({ turn, sessionId, actions, useProject, useOperations }
         <AssetStrip
           assets={tail.outputs}
           label={strings.cards.turnOutputs}
+          onOpenAsset={actions.openAsset}
           data-cs-turn-outputs=""
         />
       )}

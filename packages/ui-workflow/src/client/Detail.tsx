@@ -3,6 +3,7 @@
 // controlled, so switching tab or workflow loses nothing.
 
 import { SegmentedControl } from "@deepseek-ai/dsh-client-ui-primitives";
+import { CiteButton } from "@cs/ui-kit";
 import type { MediaPickerItem } from "@cs/ui-kit";
 import type {
   AssetView,
@@ -54,7 +55,7 @@ export interface DetailProps {
   onLoad: () => void;
   /** Keep the draft over what changed. */
   onKeep: () => void;
-  actions: Pick<WorkflowActions, "remove" | "candidates" | "readiness">;
+  actions: Pick<WorkflowActions, "remove" | "candidates" | "readiness" | "cite" | "openBatch">;
   onDeleted: () => void;
 }
 
@@ -90,9 +91,17 @@ export function Detail({
 }: DetailProps) {
   return (
     <div className={styles.root} data-cs-wf-detail={entry.id}>
-      <h2 className={styles.title} data-cs-wf-title="">
-        {entry.name}
-      </h2>
+      <div className={styles.header}>
+        <h2 className={styles.title} data-cs-wf-title="">
+          {entry.name}
+        </h2>
+        <CiteButton
+          data-cs-wf-cite=""
+          onCite={() => {
+            actions.cite(entry.id, entry.name);
+          }}
+        />
+      </div>
       <SegmentedControl
         id="cs-wf-tab"
         label={strings.detail.tabsLabel}

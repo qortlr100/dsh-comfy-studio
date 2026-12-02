@@ -12,6 +12,8 @@ export interface AssetStripProps {
   assets: readonly CardAsset[];
   /** The accessible name of the row. */
   label: string;
+  /** Open a library asset in the gallery view; absent falls back to inline preview/link. */
+  onOpenAsset?: (assetId: string) => void;
   /** Test handles and the like, put on the root element. */
   [data: `data-${string}`]: string | undefined;
 }
@@ -21,13 +23,25 @@ export interface AssetStripProps {
  * @param props - the assets and the row's name.
  * @returns the row, or null when there is no asset.
  */
-export function AssetStrip({ assets, label, ...rest }: AssetStripProps) {
+export function AssetStrip({ assets, label, onOpenAsset, ...rest }: AssetStripProps) {
   const [large, setLarge] = useState<CardAsset | null>(null);
   if (assets.length === 0) return null;
   return (
     <div {...rest} className={styles.root} role="group" aria-label={label}>
       {assets.map((asset) =>
-        asset.kind === "image" ? (
+        asset.inLibrary && onOpenAsset !== undefined ? (
+          <MediaThumb
+            key={asset.id}
+            className={styles.tile}
+            kind={asset.kind}
+            src={asset.thumbUrl ?? (asset.kind === "image" ? asset.url : null)}
+            alt={strings.cards.openInGallery(asset.name)}
+            onClick={() => {
+              onOpenAsset(asset.id);
+            }}
+            data-cs-card-asset={asset.id}
+          />
+        ) : asset.kind === "image" ? (
           <MediaThumb
             key={asset.id}
             className={styles.tile}

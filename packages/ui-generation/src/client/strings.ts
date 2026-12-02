@@ -97,6 +97,7 @@ export const strings = {
     gone: "라이브러리에 없음",
     adopt: "채택",
     hold: "보류",
+    openGallery: "갤러리",
     open: "크게 보기",
     lightboxDialog: "출력 크게 보기",
     lightboxClose: "닫기",

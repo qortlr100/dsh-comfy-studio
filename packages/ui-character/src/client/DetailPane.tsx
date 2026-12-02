@@ -7,7 +7,7 @@ import {
   IconTrashOutlineRegular,
   Tag,
 } from "@deepseek-ai/dsh-client-ui-primitives";
-import { ConfirmDialog } from "@cs/ui-kit";
+import { CiteButton, ConfirmDialog } from "@cs/ui-kit";
 import type { MediaPickerItem } from "@cs/ui-kit";
 import type { CharSlice, CharacterItem } from "@cs/character/types";
 import { useState } from "react";
@@ -74,6 +74,12 @@ export function DetailPane({
               <Tag tone="info">{strings.list.proposal}</Tag>
             </span>
           )}
+          <CiteButton
+            data-cs-char-cite=""
+            onCite={() => {
+              actions.cite(item.id, item.name);
+            }}
+          />
           <Button
             size="sm"
             variant="outline"

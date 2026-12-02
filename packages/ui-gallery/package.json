@@ -25,9 +25,13 @@
   "devDependencies": {
     "@cs/api": "workspace:*",
     "@cs/asset": "workspace:*",
+    "@cs/character": "workspace:*",
+    "@cs/location": "workspace:*",
     "@cs/project": "workspace:*",
+    "@cs/style": "workspace:*",
     "@cs/ui-kit": "workspace:*",
     "@cs/ui-shell": "workspace:*",
+    "@cs/workflow": "workspace:*",
     "@deepseek-ai/cordis": "4.1.0",
     "@deepseek-ai/dsh-client-store": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",

@@ -41,6 +41,14 @@ export interface CardAsset {
   readonly url: string;
   /** The URL of the small preview; null when there is none. */
   readonly thumbUrl: string | null;
+  /** Whether the asset is currently in the project's asset library (`components.asset.items`). */
+  readonly inLibrary: boolean;
+}
+
+/** One-shot focus destination for `ShellService.openView`. */
+export interface ViewJump {
+  readonly viewId: string;
+  readonly target: Readonly<Record<string, unknown>>;
 }
 
 /** One line of a call's summary: what a param is and its value, both ready to show. */
@@ -67,6 +75,8 @@ export interface ResultCard {
   readonly outputs: readonly CardAsset[];
   /** The failure's message; null unless the record failed. */
   readonly error: string | null;
+  /** Where clicking "열기" jumps, or null when no target view applies. */
+  readonly jump: ViewJump | null;
 }
 
 /** A call the agent proposed and the user decides. */
@@ -92,6 +102,8 @@ export interface ProposalCard {
   readonly result: ResultCard | null;
   /** Whether the buttons show: the proposal is pending and belongs to the session the card is drawn in. */
   readonly decidable: boolean;
+  /** Where clicking "열기" jumps, or null when no target view applies. */
+  readonly jump: ViewJump | null;
 }
 
 export type ToolCard = ResultCard | ProposalCard;
@@ -112,6 +124,10 @@ export interface TurnTail {
 export interface ChatCardActions {
   /** Accept or reject a proposal as the user (`POST /api/cs/proposal/decide`). */
   decide(this: void, proposal: string, decision: "accept" | "reject"): Promise<boolean>;
+  /** Open one library asset's detail in the gallery view. */
+  openAsset(this: void, assetId: string): void;
+  /** Focus a center view target from a card's action button. */
+  openTarget(this: void, jump: ViewJump): void;
 }
 
 /** What the registrations hand the React components. Built once in `apply`. */

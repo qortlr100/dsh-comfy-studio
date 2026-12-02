@@ -1,0 +1,275 @@
+import type { ProjectAsset, WireState } from "@cs/api/wire";
+import type {
+  AssetId,
+  ProjectId,
+  ProjectRecord,
+  Proposal,
+  RecordId,
+  RecordInput,
+  SessionId,
+  TurnId,
+} from "@cs/project/types";
+import { describe, expect, it } from "vitest";
+import { isAssetInLibrary, proposalJumpOf, recordJumpOf, resolveNamedItem } from "./jump.ts";
+
+function isAssetId(value: string): value is AssetId {
+  return value !== "";
+}
+function isRecordId(value: string): value is RecordId {
+  return value !== "";
+}
+function isProjectId(value: string): value is ProjectId {
+  return value !== "";
+}
+function isSessionId(value: string): value is SessionId {
+  return value !== "";
+}
+function isTurnId(value: string): value is TurnId {
+  return value !== "";
+}
+function assetId(value: string): AssetId {
+  if (!isAssetId(value)) throw new Error("empty");
+  return value;
+}
+function recordId(value: string): RecordId {
+  if (!isRecordId(value)) throw new Error("empty");
+  return value;
+}
+function projectId(value: string): ProjectId {
+  if (!isProjectId(value)) throw new Error("empty");
+  return value;
+}
+function sessionId(value: string): SessionId {
+  if (!isSessionId(value)) throw new Error("empty");
+  return value;
+}
+function turnId(value: string): TurnId {
+  if (!isTurnId(value)) throw new Error("empty");
+  return value;
+}
+
+function makeRecord(
+  id: string,
+  operation: string | null,
+  params: Record<string, unknown> = {},
+  outputs: string[] = [],
+  inputs: RecordInput[] = [],
+): ProjectRecord {
+  return {
+    id: recordId(id),
+    parents: [],
+    kind: "operation",
+    component: "proj",
+    operation,
+    operation_version: "1",
+    actor: "agent",
+    surface: "chat",
+    turn: null,
+    session: null,
+    tool_call: null,
+    intent: "",
+    params,
+    inputs,
+    outputs: outputs.map(assetId),
+    based_on: null,
+    supersedes: [],
+    deterministic: false,
+    status: "done",
+    created_at: "2026-01-01T00:00:00.000Z",
+  };
+}
+
+function makeProposal(
+  id: string,
+  operation: string,
+  params: Record<string, unknown>,
+  inputs: Proposal["inputs"] = [],
+): Proposal {
+  return {
+    id: recordId(id),
+    operation,
+    operation_version: "1",
+    params,
+    inputs,
+    based_on: null,
+    supersedes: [],
+    intent: "try",
+    session: sessionId("s1"),
+    turn: turnId("1"),
+    tool_call: null,
+    created_at: "2026-01-01T00:00:00.000Z",
+    status: "pending",
+  };
+}
+
+function makeState(records: ProjectRecord[], extra: Record<string, unknown> = {}): WireState {
+  const assets: ProjectAsset[] = [];
+  return {
+    project: {
+      id: projectId("p"),
+      title: "P",
+      created_at: "2026-01-01T00:00:00.000Z",
+      path: "/p",
+    },
+    head: recordId("r0"),
+    tip: recordId("r0"),
+    components: {
+      proj: {
+        records,
+        stale: {},
+        superseded: {},
+        created_by: {},
+        proposals: {},
+      },
+      ...extra,
+    },
+    progress: {},
+    assets,
+  };
+}
+
+describe("ui-chat-cards jump resolution", () => {
+  it("resolves named items by id or display name", () => {
+    const state = makeState([], {
+      doc: { items: { d1: { id: "d1", name: "시놉시스" } } },
+    });
+    expect(resolveNamedItem(state, "doc", "d1")).toBe("d1");
+    expect(resolveNamedItem(state, "doc", "시놉시스")).toBe("d1");
+    expect(resolveNamedItem(state, "doc", "missing")).toBeNull();
+  });
+
+  it("checks live asset membership", () => {
+    const state = makeState([], {
+      asset: { items: { a1: { id: "a1" } } },
+    });
+    expect(isAssetInLibrary(null, "a1")).toBe(false);
+    expect(isAssetInLibrary(state, "a1")).toBe(true);
+    expect(isAssetInLibrary(state, "gone")).toBe(false);
+  });
+
+  it("resolves record jumps across workflows, generations, characters, docs, assets, and settings", () => {
+    const rGen = makeRecord("r-gen", "gen.run", { workflow: "w1" });
+    const rWfCreate = makeRecord("w1", "workflow.create");
+    const rWfEdit = makeRecord("r-wf-edit", "workflow.update", { workflow: "기본 워크플로" });
+    const rCharCreate = makeRecord("c1", "char.create");
+    const rCharEdit = makeRecord("r-char-edit", "char.update", { character: "서연" });
+    const rDocCreate = makeRecord("d1", "doc.create");
+    const rDocEdit = makeRecord("r-doc-edit", "doc.update", { doc: "시놉시스" });
+    const rDocMissing = makeRecord("r-doc-gone", "doc.update", { doc: "deleted-doc" });
+    const rAssetOut = makeRecord("r-asset", "speech.synthesize", {}, ["a1"]);
+    const rAssetTag = makeRecord(
+      "r-asset-tag",
+      "asset.tag",
+      {},
+      [],
+      [{ role: "asset", ref: { asset: assetId("a1") }, resolved_asset: assetId("a1") }],
+    );
+    const rAssetGone = makeRecord("r-asset-gone", "asset.delete", { asset: "gone" });
+    const rFolder = makeRecord("r-folder", "asset.folder_create", { name: "f" });
+    const rManage = makeRecord("r-sched", "sched.create", {});
+    const rGenSettings = makeRecord("r-gen-set", "gen.settings", {});
+
+    const state = makeState(
+      [
+        rGen,
+        rWfCreate,
+        rWfEdit,
+        rCharCreate,
+        rCharEdit,
+        rDocCreate,
+        rDocEdit,
+        rDocMissing,
+        rAssetOut,
+        rAssetTag,
+        rAssetGone,
+        rFolder,
+        rManage,
+        rGenSettings,
+      ],
+      {
+        workflow: { items: { w1: { id: "w1", name: "기본 워크플로" } } },
+        char: { items: { c1: { id: "c1", name: "서연" } } },
+        doc: { items: { d1: { id: "d1", name: "시놉시스" } } },
+        asset: { items: { a1: { id: "a1" } } },
+      },
+    );
+
+    expect(recordJumpOf(rGen, state)).toEqual({
+      viewId: "cs-generation",
+      target: { recordId: "r-gen" },
+    });
+    expect(recordJumpOf(rWfCreate, state)).toEqual({
+      viewId: "cs-workflow",
+      target: { workflowId: "w1" },
+    });
+    expect(recordJumpOf(rWfEdit, state)).toEqual({
+      viewId: "cs-workflow",
+      target: { workflowId: "w1" },
+    });
+    expect(recordJumpOf(rCharCreate, state)).toEqual({
+      viewId: "cs-character",
+      target: { characterId: "c1" },
+    });
+    expect(recordJumpOf(rCharEdit, state)).toEqual({
+      viewId: "cs-character",
+      target: { characterId: "c1" },
+    });
+    expect(recordJumpOf(rDocCreate, state)).toEqual({
+      viewId: "cs-document",
+      target: { documentId: "d1" },
+    });
+    expect(recordJumpOf(rDocEdit, state)).toEqual({
+      viewId: "cs-document",
+      target: { documentId: "d1" },
+    });
+    expect(recordJumpOf(rDocMissing, state)).toBeNull();
+    expect(recordJumpOf(rAssetOut, state)).toEqual({
+      viewId: "cs-gallery",
+      target: { assetId: "a1" },
+    });
+    expect(recordJumpOf(rAssetTag, state)).toEqual({
+      viewId: "cs-gallery",
+      target: { assetId: "a1" },
+    });
+    expect(recordJumpOf(rAssetGone, state)).toBeNull();
+    expect(recordJumpOf(rFolder, state)).toEqual({ viewId: "cs-gallery", target: {} });
+    expect(recordJumpOf(rManage, state)).toEqual({ viewId: "cs-manage", target: {} });
+    expect(recordJumpOf(rGenSettings, state)).toEqual({ viewId: "cs-manage", target: {} });
+    // Records absent from the current position (e.g. undone) return null.
+    const rNotInState = makeRecord("undone", "gen.run", { workflow: "w1" });
+    expect(recordJumpOf(rNotInState, state)).toBeNull();
+  });
+
+  it("resolves pending proposal jumps when targets exist", () => {
+    const state = makeState([], {
+      workflow: { items: { w1: { id: "w1", name: "기본" } } },
+      char: { items: { c1: { id: "c1", name: "서연" } } },
+      doc: { items: { d1: { id: "d1", name: "대본" } } },
+      asset: { items: { a1: { id: "a1" } } },
+    });
+    expect(proposalJumpOf(makeProposal("p1", "gen.run", { workflow: "w1" }), state)).toEqual({
+      viewId: "cs-workflow",
+      target: { workflowId: "w1" },
+    });
+    expect(proposalJumpOf(makeProposal("p2", "char.update", { character: "c1" }), state)).toEqual({
+      viewId: "cs-character",
+      target: { characterId: "c1" },
+    });
+    expect(proposalJumpOf(makeProposal("p3", "doc.update", { doc: "대본" }), state)).toEqual({
+      viewId: "cs-document",
+      target: { documentId: "d1" },
+    });
+    expect(
+      proposalJumpOf(
+        makeProposal("p4", "asset.delete", {}, [{ role: "asset", ref: { asset: assetId("a1") } }]),
+        state,
+      ),
+    ).toEqual({
+      viewId: "cs-gallery",
+      target: { assetId: "a1" },
+    });
+    expect(
+      proposalJumpOf(makeProposal("p5", "asset.delete", { asset: "missing" }), state),
+    ).toBeNull();
+  });
+});

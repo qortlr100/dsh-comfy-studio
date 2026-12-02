@@ -45,6 +45,8 @@ interface Fake {
   uploads: { path: string; query: Readonly<Record<string, string | undefined>> }[];
   gets: { path: string; query: Readonly<Record<string, string | undefined>> | undefined }[];
   failures: unknown[];
+  cites: Array<{ kind: string; id: string; label: string }>;
+  opened: Array<{ viewId: string; target?: Readonly<Record<string, unknown>> }>;
   open(projectId: string | null): void;
 }
 
@@ -69,6 +71,8 @@ function fakeShell(
   const uploads: Fake["uploads"] = [];
   const gets: Fake["gets"] = [];
   const failures: unknown[] = [];
+  const cites: Fake["cites"] = [];
+  const opened: Fake["opened"] = [];
   let feed: ProjectFeed = {
     projectId: "p",
     sessionId: "s",
@@ -122,6 +126,12 @@ function fakeShell(
     reportFailure: (failure) => {
       failures.push(failure);
     },
+    cite: (citation) => {
+      cites.push(citation);
+    },
+    openView: (viewId, target) => {
+      opened.push({ viewId, target });
+    },
   };
   return {
     shell,
@@ -130,6 +140,8 @@ function fakeShell(
     uploads,
     gets,
     failures,
+    cites,
+    opened,
     open: (projectId) => {
       feed = { ...feed, projectId };
     },
@@ -411,5 +423,14 @@ describe("createWorkflowActions", () => {
     const fake = fakeShell({ fail: true });
     expect(await createWorkflowActions(fake.shell).startRun(request)).toBeNull();
     expect(fake.failures).toHaveLength(1);
+  });
+
+  it("cites a workflow and jumps to its started batch", () => {
+    const fake = fakeShell();
+    const actions = createWorkflowActions(fake.shell);
+    actions.cite("w1", "Fox");
+    actions.openBatch("rec-1");
+    expect(fake.cites).toEqual([{ kind: "workflow", id: "w1", label: "Fox" }]);
+    expect(fake.opened).toEqual([{ viewId: "cs-generation", target: { recordId: "rec-1" } }]);
   });
 });

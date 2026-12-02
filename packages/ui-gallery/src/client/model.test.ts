@@ -15,9 +15,11 @@ import {
   itemsOf,
   pendingGroups,
   progressLineOf,
+  referenceTargetsOf,
   reviewCounts,
   runningRecords,
   toggleSelection,
+  workflowChoicesForKind,
   type Folders,
 } from "./model.ts";
 
@@ -627,5 +629,67 @@ describe("toggleSelection", () => {
     const selected = ["a"];
     toggleSelection(selected, "b", "toggle", ordered);
     expect(selected).toEqual(["a"]);
+  });
+});
+
+const isWireState = (value: unknown): value is WireState =>
+  typeof value === "object" && value !== null && "components" in value;
+
+describe("workflowChoicesForKind and referenceTargetsOf", () => {
+  it("extracts compatible workflows for a media kind and reference targets across components", () => {
+    const wire: unknown = {
+      ...stateOf(),
+      components: {
+        ...stateOf().components,
+        workflow: {
+          items: {
+            w1: {
+              id: recordId("w1"),
+              name: "Portrait",
+              fields: [
+                { id: "1.image", label: "Face image", type: "image" },
+                { id: "2.prompt", label: "Prompt", type: "text" },
+              ],
+            },
+            w2: {
+              id: recordId("w2"),
+              name: "Audio only",
+              fields: [{ id: "1.audio", label: "Voice", type: "audio" }],
+            },
+          },
+        },
+        char: {
+          items: { c1: { id: recordId("c1"), name: "Mina" } },
+          roles: [{ key: "closeup", label: "클로즈업" }],
+        },
+        loc: {
+          items: { l1: { id: recordId("l1"), name: "Alley" } },
+          roles: [{ key: "wide", label: "광각" }],
+        },
+        style: {
+          items: {},
+          roles: [{ key: "look", label: "색감" }],
+        },
+      },
+    };
+    if (!isWireState(wire)) throw new Error("unreachable");
+    expect(workflowChoicesForKind(wire, "image")).toEqual([
+      { id: "w1", name: "Portrait", fields: [{ id: "1.image", label: "Face image" }] },
+    ]);
+    expect(workflowChoicesForKind(wire, "file")).toEqual([]);
+    expect(referenceTargetsOf(wire)).toEqual({
+      character: {
+        items: [{ id: "c1", name: "Mina" }],
+        roles: [{ key: "closeup", label: "클로즈업" }],
+      },
+      location: {
+        items: [{ id: "l1", name: "Alley" }],
+        roles: [{ key: "wide", label: "광각" }],
+      },
+      style: {
+        items: [],
+        roles: [{ key: "look", label: "색감" }],
+      },
+    });
   });
 });

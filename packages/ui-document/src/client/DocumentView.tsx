@@ -7,7 +7,7 @@ import { IconChevronLeftOutlineRegular } from "@deepseek-ai/dsh-client-ui-primit
 import type { InjectFace, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import { EmptyState, IconButton, Spinner, cx } from "@cs/ui-kit";
 import type {} from "@cs/ui-shell/center-view";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import type { AheadSave, DocumentInjected, Draft } from "./contract.ts";
 import type { DraftUpdate } from "./DraftNotice.tsx";
@@ -40,7 +40,7 @@ export function DocumentView(props: DocumentViewProps) {
   return <DocumentBody key={props.projectId} {...props} />;
 }
 
-function DocumentBody({ projectId, actions, useProject }: DocumentViewProps) {
+function DocumentBody({ projectId, request, actions, useProject }: DocumentViewProps) {
   const feed = useProject((value) => value);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -57,6 +57,32 @@ function DocumentBody({ projectId, actions, useProject }: DocumentViewProps) {
   const slice = useMemo(() => docSliceOf(state), [state]);
   const docs = useMemo(() => docsOf(slice), [slice]);
   const visible = useMemo(() => filterDocs(docs, query), [docs, query]);
+  const [handledReqSeq, setHandledReqSeq] = useState<number | null>(null);
+  const targetDocumentId =
+    request !== null &&
+    request !== undefined &&
+    typeof request.target["documentId"] === "string" &&
+    request.target["documentId"] !== ""
+      ? request.target["documentId"]
+      : null;
+
+  if (
+    request !== null &&
+    request !== undefined &&
+    state !== null &&
+    handledReqSeq !== request.seq
+  ) {
+    setHandledReqSeq(request.seq);
+    if (targetDocumentId !== null && docs.some((doc) => doc.id === targetDocumentId)) {
+      if (!visible.some((doc) => doc.id === targetDocumentId)) setQuery("");
+      setSelectedId(targetDocumentId);
+    }
+  }
+
+  useEffect(() => {
+    if (request === null || request === undefined || state === null) return;
+    if (handledReqSeq === request.seq) request.take();
+  }, [request, state, handledReqSeq]);
   // A save of ours counts only until the state knows its record. After that the state is the
   // truth again: an undo brings the older document back, and it must be drawn as it is.
   const saves = pendingSaves(edits.saves, state);

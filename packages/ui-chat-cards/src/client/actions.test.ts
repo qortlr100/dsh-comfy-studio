@@ -17,6 +17,7 @@ const unused = (): Promise<never> => Promise.reject(new Error("not used by the c
 /** A hand-made shell face whose decisions settle when the test says so. */
 function fakeShell() {
   const calls: { proposal: string; decision: string; settle: PromiseWithResolvers<void> }[] = [];
+  const opened: { viewId: string; target: Readonly<Record<string, unknown>> }[] = [];
   const failures: unknown[] = [];
   const api: ViewApi = {
     run: unused,
@@ -42,8 +43,11 @@ function fakeShell() {
     reportFailure: (failure) => {
       failures.push(failure);
     },
+    openView: (viewId, target = {}) => {
+      opened.push({ viewId, target });
+    },
   };
-  return { shell, calls, failures };
+  return { shell, calls, opened, failures };
 }
 
 async function settle(): Promise<void> {
@@ -103,5 +107,16 @@ describe("createChatCardActions", () => {
     expect(calls).toHaveLength(2);
     calls[1]?.settle.resolve();
     await expect(second).resolves.toBe(true);
+  });
+
+  it("opens gallery assets and target views through ShellService.openView", () => {
+    const { shell, opened } = fakeShell();
+    const actions = createChatCardActions(shell);
+    actions.openAsset("a1");
+    actions.openTarget({ viewId: "cs-generation", target: { recordId: "r1" } });
+    expect(opened).toEqual([
+      { viewId: "cs-gallery", target: { assetId: "a1" } },
+      { viewId: "cs-generation", target: { recordId: "r1" } },
+    ]);
   });
 });

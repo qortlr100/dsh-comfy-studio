@@ -48,6 +48,14 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.headerActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+
 .footer {
   display: flex;
   justify-content: flex-end;

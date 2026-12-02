@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ProjectRecord, ProjectState, RecordId, SessionId } from "@cs/project/types";
 import { standIn } from "@cs/project/testing/support";
 import { initialSlice, styleReducer, styleReferenceKind } from "./reducer.ts";
-import { STYLE_OPERATIONS, type StyleSlice } from "./types.ts";
+import { STYLE_LIMITS, STYLE_OPERATIONS, type StyleSlice } from "./types.ts";
 
 const rid = (text: string): RecordId => brandString<RecordId>(text);
 
@@ -98,7 +98,7 @@ describe("styleReducer", () => {
     expect(styleReferenceKind.createdBy(slice, "s1", 3)).toBe("s4");
   });
 
-  it("summarizes live styles and defaults safely", () => {
+  it("summarizes live styles with style_roles and defaults safely", () => {
     const empty = initialSlice();
     expect(
       styleReducer.agentSummary?.(
@@ -108,5 +108,48 @@ describe("styleReducer", () => {
         brandString<SessionId>("s"),
       ),
     ).toEqual({});
+
+    const populated = run(
+      record("s1", STYLE_OPERATIONS.create, 1, {
+        style: {
+          id: "ignored",
+          name: "Neo-Noir 35mm",
+          summary: "s".repeat(STYLE_LIMITS.summaryChars),
+          visual_style: "",
+          color_palette: "",
+          camera_lens: "",
+          texture_grain: "",
+          lighting_mood: "",
+          restrictions: "",
+          prompt_tags: [],
+          negative_tags: [],
+          notes: "",
+          portrait: null,
+          references: [],
+          created_at: "ignored",
+          updated_at: "ignored",
+        },
+        new_roles: [],
+      }),
+    );
+    const summary = styleReducer.agentSummary?.(
+      populated,
+      { url: () => "" },
+      standIn<ProjectState>({}),
+      brandString<SessionId>("s"),
+    );
+    expect(summary).toMatchObject({
+      styles: [{ id: "s1", name: "Neo-Noir 35mm" }],
+      style_roles: ["look", "palette", "lighting", "texture"],
+    });
+    expect(summary).not.toHaveProperty("roles");
+    const styles = summary?.["styles"];
+    const first = Array.isArray(styles) ? styles[0] : undefined;
+    const line =
+      typeof first === "object" && first !== null && !Array.isArray(first)
+        ? first["summary"]
+        : undefined;
+    expect(typeof line === "string" && Array.from(line).length).toBe(STYLE_LIMITS.summaryLineChars);
+    expect(typeof line === "string" && line.endsWith("…")).toBe(true);
   });
 });

@@ -33,6 +33,9 @@ function fakeShell(options: { failRun?: (call: RunCall) => unknown } = {}) {
   const uploads: UploadCall[] = [];
   const cancelled: string[] = [];
   const failures: unknown[] = [];
+  const notices: string[] = [];
+  const cites: Array<{ kind: string; id: string; label: string }> = [];
+  const opened: Array<{ viewId: string; target?: Readonly<Record<string, unknown>> }> = [];
   let feed: ProjectFeed = {
     projectId: "p",
     sessionId: null,
@@ -75,13 +78,22 @@ function fakeShell(options: { failRun?: (call: RunCall) => unknown } = {}) {
     reportFailure: (failure) => {
       failures.push(failure);
     },
+    reportNotice: (message) => {
+      notices.push(message);
+    },
+    cite: (citation) => {
+      cites.push(citation);
+    },
+    openView: (viewId, target) => {
+      opened.push({ viewId, target });
+    },
     showChat,
   };
   /** Make the shell's feed report another open project (or none). */
   const open = (projectId: string | null, sessionId: string | null = null): void => {
     feed = { ...feed, projectId, sessionId };
   };
-  return { shell, runs, uploads, cancelled, failures, showChat, open };
+  return { shell, runs, uploads, cancelled, failures, notices, cites, opened, showChat, open };
 }
 
 const emptyRecord: ProjectRecord = {
@@ -418,5 +430,39 @@ describe("upload", () => {
     await settle();
     const failure = failures[0];
     expect(failure instanceof Error ? failure.message : "").toContain("‘a.png’");
+  });
+
+  it("cites assets, opens workflow inputs, and adds image references to char/loc/style", async () => {
+    const { shell, runs, cites, opened, notices } = fakeShell();
+    const { actions } = createGalleryActions(shell);
+
+    actions.cite("a1", "hero.png");
+    expect(cites).toEqual([{ kind: "asset", id: "a1", label: "hero.png" }]);
+
+    actions.useInWorkflow("w1", "4.image", "a1");
+    expect(opened).toEqual([
+      {
+        viewId: "cs-workflow",
+        target: { workflowId: "w1", fieldId: "4.image", assetId: "a1", tab: "run" },
+      },
+    ]);
+
+    expect(
+      await actions.addToReference({
+        kind: "location",
+        targetId: "l1",
+        targetName: "Alley",
+        assetId: "a1",
+        role: "wide",
+        note: "night rain",
+      }),
+    ).toBe(true);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      operation: "loc.add_references",
+      params: { location: "l1", role: "wide", note: "night rain" },
+      inputs: [{ role: "image", ref: "a1" }],
+    });
+    expect(notices).toEqual(["‘Alley’에 레퍼런스를 추가했습니다."]);
   });
 });

@@ -18,7 +18,9 @@ export { TagInput } from "./TagInput.tsx";
 export type { TagInputProps } from "./TagInput.tsx";
 export { addTag, normalizeTag, removeTag } from "./tags.ts";
 
-// Choice and action: Select, IconButton, ConfirmDialog
+// Choice and action: Select, IconButton, ConfirmDialog, CiteButton
+export { CiteButton } from "./CiteButton.tsx";
+export type { CiteButtonProps } from "./CiteButton.tsx";
 export { Select } from "./Select.tsx";
 export type { SelectProps, SelectOption } from "./Select.tsx";
 export { filterOptions } from "./select.ts";

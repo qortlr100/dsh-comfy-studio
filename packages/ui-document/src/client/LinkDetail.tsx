@@ -21,7 +21,7 @@ export interface LinkDetailProps {
   onClearDraft: () => void;
   /** Tell the view what a save of ours left, so the link is drawn as saved at once. */
   onSaved: (save: AheadSave) => void;
-  actions: Pick<DocActions, "save" | "remove">;
+  actions: Pick<DocActions, "save" | "remove" | "cite">;
   onDeleted: () => void;
 }
 

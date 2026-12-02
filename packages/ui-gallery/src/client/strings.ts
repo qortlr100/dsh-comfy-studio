@@ -92,6 +92,7 @@ export const strings = {
     createFolder: (name: string): string => `폴더 ‘${name}’ 만들기`,
     renameFolder: (name: string): string => `폴더 이름을 ‘${name}’(으)로 바꾸기`,
     deleteFolder: "폴더 삭제",
+    addReference: (targetName: string): string => `‘${targetName}’ 레퍼런스 추가`,
   },
   /** The folder column. */
   folders: {
@@ -143,9 +144,50 @@ export const strings = {
     folderRoot: "폴더 없음",
     download: "내려받기",
     delete: "삭제",
+    useInWorkflow: "워크플로 입력으로 사용",
+    addToReference: "레퍼런스로 추가",
     deleteTitle: (name: string): string => `‘${name}’을(를) 삭제할까요?`,
     deleteDescription: "라이브러리에서 빠집니다. 실행 취소로 되돌릴 수 있습니다.",
     deleteConfirm: "삭제",
+  },
+  /** Send to workflow input dialog. */
+  workflowDialog: {
+    title: "워크플로 입력으로 사용",
+    close: "닫기",
+    empty: "이 종류의 미디어를 받는 워크플로가 없습니다.",
+    workflow: "워크플로",
+    field: "입력 필드",
+    cancel: "취소",
+    submit: "열기",
+  },
+  /** Add as reference dialog. */
+  referenceDialog: {
+    title: "레퍼런스로 추가",
+    close: "닫기",
+    kindLabel: "대상 구분",
+    kinds: {
+      character: "캐릭터",
+      location: "장소",
+      style: "화풍",
+    },
+    target: "대상",
+    emptyTarget: (kindLabel: string): string => `등록된 ${kindLabel}이(가) 없습니다.`,
+    role: "역할",
+    roleNew: "새 역할",
+    newRoleLabel: "새 역할 이름",
+    newRolePlaceholder: "예: 클로즈업, 정면",
+    note: "메모 (선택)",
+    notePlaceholder: "한 줄 메모",
+    errorTarget: "대상을 선택하세요.",
+    errorRole: "역할 이름을 입력하세요.",
+    errorRoleLong: (max: number): string => `역할 이름은 ${String(max)}자까지입니다.`,
+    errorNoteLong: (max: number): string => `메모는 ${String(max)}자까지입니다.`,
+    cancel: "취소",
+    submit: "추가",
+  },
+  /** Confirmation notices shown after cross-view actions. */
+  notices: {
+    referenceAdded: (name: string): string => `‘${name}’에 레퍼런스를 추가했습니다.`,
   },
   /** The compare dialog. */
   compare: {

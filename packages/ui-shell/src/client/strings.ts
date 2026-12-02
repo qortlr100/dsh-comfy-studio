@@ -71,6 +71,9 @@ export const strings = {
   newChat: "새 채팅",
   openChat: "채팅 열기",
   chatHint: "무엇을 만들지 에이전트에게 말해 보세요.",
+  citationCopied: "입력창에 넣지 못해 참조를 클립보드에 복사했습니다.",
+  citationCopyFailed: (citation: string): string =>
+    `참조를 입력창이나 클립보드에 넣지 못했습니다: ${citation}`,
 
   // Project frame
   views: "화면",

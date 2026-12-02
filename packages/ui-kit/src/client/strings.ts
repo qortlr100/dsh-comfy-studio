@@ -13,7 +13,8 @@ export const strings = {
     removeTag: (tag: string): string => `‘${tag}’ 태그 지우기`,
   },
 
-  // Choice and action: Select, ConfirmDialog
+  // Choice and action: Select, ConfirmDialog, CiteButton
+  citeInChat: "채팅에 인용",
   select: {
     placeholder: "선택",
     searchPlaceholder: "검색",

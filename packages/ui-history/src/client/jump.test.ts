@@ -1,0 +1,112 @@
+import type { WireState } from "@cs/api/wire";
+import { describe, expect, it } from "vitest";
+import { assetId, record, stateAt } from "./fixtures.ts";
+import { isAssetInLibrary, resolveNamedItem, rowJumpOf } from "./jump.ts";
+
+function stateWithSlices(base: WireState, extra: Record<string, unknown>): WireState {
+  const components: Record<string, unknown> = { ...base.components, ...extra };
+  const rebuilt: WireState = {
+    ...base,
+    components: { ...base.components },
+  };
+  for (const [key, value] of Object.entries(components)) {
+    Reflect.set(rebuilt.components, key, value);
+  }
+  return rebuilt;
+}
+
+describe("ui-history jump resolution", () => {
+  it("checks live asset membership and resolves named items", () => {
+    const base = stateAt(["r1"]);
+    const assetItems: NonNullable<WireState["components"]["asset"]>["items"] = {};
+    assetItems[assetId("a1")] = {
+      id: assetId("a1"),
+      folder: null,
+      tags: [],
+      review: "pending",
+      origin: "output",
+      added_at: "",
+      record: base.head,
+    };
+    const withSlices = stateWithSlices(base, {
+      asset: { folders: {}, items: assetItems, marks: {} },
+      doc: { items: { d1: { id: "d1", name: "대본" } } },
+    });
+    expect(isAssetInLibrary(null, "a1")).toBe(false);
+    expect(isAssetInLibrary(withSlices, "a1")).toBe(true);
+    expect(isAssetInLibrary(withSlices, "missing")).toBe(false);
+    expect(resolveNamedItem(withSlices, "doc", "대본")).toBe("d1");
+  });
+
+  it("resolves live rows to their views and hides undone or deleted targets", () => {
+    const rGen = record({ id: "rGen", operation: "gen.run", params: { workflow: "w1" } });
+    const rWfUpdate = record({
+      id: "rWfUpdate",
+      operation: "workflow.update",
+      params: { workflow: "w1" },
+    });
+    const rDoc = record({ id: "d1", operation: "doc.create" });
+    const rChar = record({ id: "rChar", operation: "char.update", params: { character: "서연" } });
+    const rTag = {
+      ...record({ id: "rTag", operation: "asset.tag" }),
+      inputs: [{ role: "asset", ref: { asset: assetId("a1") }, resolved_asset: assetId("a1") }],
+    };
+    const rSched = record({ id: "rSched", operation: "sched.create" });
+    const rGenSet = record({ id: "rGenSet", operation: "gen.settings" });
+    const rGoneDoc = record({ id: "rGone", operation: "doc.update", params: { doc: "gone" } });
+    const base = stateAt([
+      "rGen",
+      "rWfUpdate",
+      "d1",
+      "rChar",
+      "rTag",
+      "rSched",
+      "rGenSet",
+      "rGone",
+    ]);
+    const assetItems: NonNullable<WireState["components"]["asset"]>["items"] = {};
+    assetItems[assetId("a1")] = {
+      id: assetId("a1"),
+      folder: null,
+      tags: [],
+      review: "pending",
+      origin: "output",
+      added_at: "",
+      record: base.head,
+    };
+    const state = stateWithSlices(base, {
+      proj: {
+        ...base.components.proj,
+        records: [rGen, rWfUpdate, rDoc, rChar, rTag, rSched, rGenSet, rGoneDoc],
+      },
+      asset: { folders: {}, items: assetItems, marks: {} },
+      workflow: { items: { w1: { id: "w1", name: "기본" } } },
+      doc: { items: { d1: { id: "d1", name: "대본" } } },
+      char: { items: { c1: { id: "c1", name: "서연" } } },
+    });
+    expect(rowJumpOf(rGen, state)).toEqual({
+      viewId: "cs-generation",
+      target: { recordId: "rGen" },
+    });
+    expect(rowJumpOf(rWfUpdate, state)).toEqual({
+      viewId: "cs-workflow",
+      target: { workflowId: "w1" },
+    });
+    expect(rowJumpOf(rDoc, state)).toEqual({
+      viewId: "cs-document",
+      target: { documentId: "d1" },
+    });
+    expect(rowJumpOf(rChar, state)).toEqual({
+      viewId: "cs-character",
+      target: { characterId: "c1" },
+    });
+    expect(rowJumpOf(rTag, state)).toEqual({
+      viewId: "cs-gallery",
+      target: { assetId: "a1" },
+    });
+    expect(rowJumpOf(rSched, state)).toEqual({ viewId: "cs-manage", target: {} });
+    expect(rowJumpOf(rGenSet, state)).toEqual({ viewId: "cs-manage", target: {} });
+    expect(rowJumpOf(rGoneDoc, state)).toBeNull();
+    expect(rowJumpOf(record({ id: "ahead", operation: "gen.run" }), state)).toBeNull();
+  });
+});

@@ -205,6 +205,10 @@ export interface WorkflowActions {
    * an outcome, not a toast: the dialog shows its sentence.
    */
   importSaved(this: void, params: ImportSavedParams): Promise<ImportSavedOutcome>;
+  /** Cite this workflow in the chat composer (`@[name](cs:workflow/<id>)`). */
+  cite(this: void, id: string, name: string): void;
+  /** Jump to `cs-generation` focusing a started batch record. */
+  openBatch(this: void, recordId: string): void;
 }
 
 /** What an import of a saved workflow came to. */

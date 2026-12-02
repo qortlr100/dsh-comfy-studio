@@ -160,8 +160,20 @@ export function RightHistoryTab({
                 {row.stale && <Tag tone="warning">{strings.marks.stale}</Tag>}
                 {row.superseded && <Tag tone="neutral">{strings.marks.superseded}</Tag>}
               </div>
-              {(row.place !== "current" || row.stale || row.unfinished) && (
+              {(row.jump !== null || row.place !== "current" || row.stale || row.unfinished) && (
                 <div className={styles.actions}>
+                  {row.jump !== null && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-cs-right-history-open={row.jump.viewId}
+                      onClick={() => {
+                        if (row.jump !== null) actions.openTarget(row.jump);
+                      }}
+                    >
+                      {strings.row.openInView}
+                    </Button>
+                  )}
                   {row.place !== "current" && (
                     <Button
                       size="sm"

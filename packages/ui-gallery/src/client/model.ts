@@ -3,16 +3,24 @@
 
 import type { WireState } from "@cs/api/wire";
 import { folderPath, kindOfMime } from "@cs/asset/types";
-import type { AssetFolder, AssetSlice } from "@cs/asset/types";
+import type { AssetFolder, AssetKind, AssetSlice } from "@cs/asset/types";
+import type { CharSlice } from "@cs/character/types";
+import type { LocSlice } from "@cs/location/types";
 import type { ProjectRecord, RecordProgress } from "@cs/project/types";
+import type { StyleSlice } from "@cs/style/types";
 import type { TreeNode } from "@cs/ui-kit";
+import type { WorkflowSlice } from "@cs/workflow/types";
 import type {
   GalleryFilter,
   GalleryItem,
   PendingGroup,
   ProgressLine,
+  ReferenceEntityOption,
+  ReferenceRoleOption,
+  ReferenceTargets,
   ReviewCounts,
   RunningRecord,
+  WorkflowMediaChoice,
 } from "./contract.ts";
 import { FOLDER_ALL, FOLDER_ROOT } from "./ids.ts";
 
@@ -373,4 +381,65 @@ export function toggleSelection(
   if (from < 0 || to < 0) return selected.includes(id) ? [...selected] : [...selected, id];
   const span = ordered.slice(Math.min(from, to), Math.max(from, to) + 1);
   return [...selected, ...span.filter((held) => !selected.includes(held))];
+}
+
+/**
+ * Workflows of the open project that expose at least one input field matching `kind`.
+ */
+export function workflowChoicesForKind(
+  state: WireState | null,
+  kind: AssetKind,
+): WorkflowMediaChoice[] {
+  if (kind === "file") return [];
+  const slice: WorkflowSlice | undefined = state?.components.workflow;
+  if (slice === undefined) return [];
+  const out: WorkflowMediaChoice[] = [];
+  for (const item of Object.values(slice.items)) {
+    const fields = item.fields
+      .filter((field) => field.type === kind)
+      .map((field) => ({ id: field.id, label: field.label || field.id }));
+    if (fields.length > 0) {
+      out.push({ id: String(item.id), name: item.name, fields });
+    }
+  }
+  return out.toSorted((a, b) => NAME_ORDER.compare(a.name, b.name));
+}
+
+function namedOptions<T extends { readonly id: string; readonly name: string }>(
+  items: Readonly<Record<string, T>> | undefined,
+): ReferenceEntityOption[] {
+  if (items === undefined) return [];
+  return Object.values(items)
+    .map((item) => ({ id: item.id, name: item.name }))
+    .toSorted((a, b) => NAME_ORDER.compare(a.name, b.name));
+}
+
+function roleOptions(
+  roles: readonly { readonly key: string; readonly label: string }[] | undefined,
+): ReferenceRoleOption[] {
+  if (roles === undefined) return [];
+  return roles.map((role) => ({ key: role.key, label: role.label }));
+}
+
+/**
+ * Available character, location, and style reference targets and roles in the project state.
+ */
+export function referenceTargetsOf(state: WireState | null): ReferenceTargets {
+  const charSlice: CharSlice | undefined = state?.components.char;
+  const locSlice: LocSlice | undefined = state?.components.loc;
+  const styleSlice: StyleSlice | undefined = state?.components.style;
+  return {
+    character: {
+      items: namedOptions(charSlice?.items),
+      roles: roleOptions(charSlice?.roles),
+    },
+    location: {
+      items: namedOptions(locSlice?.items),
+      roles: roleOptions(locSlice?.roles),
+    },
+    style: {
+      items: namedOptions(styleSlice?.items),
+      roles: roleOptions(styleSlice?.roles),
+    },
+  };
 }

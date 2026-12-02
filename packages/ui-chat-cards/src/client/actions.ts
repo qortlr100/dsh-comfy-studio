@@ -4,9 +4,10 @@
 
 import type { ShellService } from "@cs/ui-shell/service";
 import type { ChatCardActions } from "./contract.ts";
+import { GALLERY_VIEW_ID } from "./ids.ts";
 
 /** The part of the shell's service the chat cards' actions use. */
-export type ChatCardsShell = Pick<ShellService, "api" | "reportFailure">;
+export type ChatCardsShell = Pick<ShellService, "api" | "reportFailure" | "openView">;
 
 /**
  * Make the chat cards' actions.
@@ -33,5 +34,13 @@ export function createChatCardActions(shell: ChatCardsShell): ChatCardActions {
     }
   };
 
-  return { decide };
+  const openAsset: ChatCardActions["openAsset"] = (assetId) => {
+    shell.openView(GALLERY_VIEW_ID, { assetId });
+  };
+
+  const openTarget: ChatCardActions["openTarget"] = (jump) => {
+    shell.openView(jump.viewId, jump.target);
+  };
+
+  return { decide, openAsset, openTarget };
 }

@@ -9,7 +9,7 @@ import { foreignCharacters, projectChoices } from "./model.ts";
 import { strings } from "./strings.ts";
 
 /** The part of the shell's service the view's actions use. */
-export type CharacterShell = Pick<ShellService, "api" | "project" | "reportFailure">;
+export type CharacterShell = Pick<ShellService, "api" | "project" | "reportFailure" | "cite">;
 
 /** The route that lists the projects. */
 const PROJECTS_ROUTE = "/api/cs/projects";
@@ -185,6 +185,10 @@ export function createCharacterActions(shell: CharacterShell): CharacterActions 
         shell.reportFailure(error);
         return null;
       }
+    },
+
+    cite: (id, name) => {
+      shell.cite({ kind: "character", id, label: name });
     },
   };
 }

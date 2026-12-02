@@ -888,4 +888,59 @@ describe("shell view navigation, viewFields, right tabs, and openExistingProject
     actions.showChat();
     expect(openRightTab).toHaveBeenLastCalledWith(CHAT_TAB_KIND);
   });
+
+  it("cites references into chat draft, falls back to clipboard notice, and collapses mobile on openView", async () => {
+    const fake = fakeHost({
+      workspaces: [{ workspaceId: "A", sessionIds: ["s1"] }],
+      sessions: [written("s1", 1)],
+      narrow: true,
+    });
+    const projects = [project("A")];
+    const store = createShellStore({ projects });
+    const client = fakeClient(projects);
+    const insertChatDraft = vi
+      .fn<NonNullable<ShellHost["insertChatDraft"]>>()
+      .mockResolvedValue("inserted");
+    const copyToClipboard = vi
+      .fn<NonNullable<ShellHost["copyToClipboard"]>>()
+      .mockResolvedValue(true);
+    const hostWithCite: ShellHost = { ...fake.host, insertChatDraft, copyToClipboard };
+    const actions = createShellActions(hostWithCite, store, client);
+
+    actions.openProject("A");
+    await settle();
+    fake.calls.length = 0;
+
+    // Mobile narrow jump via openView collapses right panel while updating viewRequest.
+    actions.openView("cs-workflow", { workflowId: "w1" });
+    expect(fake.calls).toContain("collapseRightPanel");
+    expect(store.getSnapshot().viewRequest).toMatchObject({
+      viewId: "cs-workflow",
+      target: { workflowId: "w1" },
+    });
+
+    // Cite inserts formatted cs: mention into seated session draft.
+    actions.cite({ kind: "asset", id: "a(1)", label: "shot [red]" });
+    await settle();
+    expect(insertChatDraft).toHaveBeenCalledWith("s1", "@[shot [red](cs:asset/a%281%29)");
+    expect(copyToClipboard).not.toHaveBeenCalled();
+
+    // Blocked insert falls back to clipboard + success notice toast.
+    insertChatDraft.mockResolvedValueOnce("blocked");
+    actions.cite({ kind: "document", id: "d1", label: "brief" });
+    await settle();
+    expect(copyToClipboard).toHaveBeenCalledWith("@[brief](cs:document/d1) ");
+    expect(store.getSnapshot().failure).toMatchObject({
+      tone: "success",
+      message: strings.citationCopied,
+    });
+
+    // Both blocked and clipboard refused reports failure toast without crashing.
+    insertChatDraft.mockResolvedValueOnce("blocked");
+    copyToClipboard.mockResolvedValueOnce(false);
+    actions.cite({ kind: "character", id: "c1", label: "Mina" });
+    await settle();
+    expect(store.getSnapshot().failure?.tone).toBeUndefined();
+    expect(store.getSnapshot().failure?.message).toContain("@[Mina](cs:character/c1)");
+  });
 });

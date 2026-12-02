@@ -341,14 +341,14 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 
 드라마 씬의 배경 공간·세트를 맡는 기능 컴포넌트다(5-3. 컴포넌트 열쇠 `loc`, 서비스 `ctx.csLocation`, 번들 행 `cs-location`). 아래는 단위 시험과 조합 시험 `tests/integration/location-style.test.ts`로 확인했다(**띄워 확인**, 2026-12-02). 상세는 `docs/archive/PLAN_5-3.md`.
 
-- **프로필과 역할**: 이름(대소문자 무시 유일), 한 줄 소개, `space`·`era_time`·`lighting`·`props`·`atmosphere`·`restrictions`, `prompt_tags`·`negative_tags`, `notes`, `portrait`를 가진다. 기본 역할 넷(`wide`·`interior`·`detail`·`time-variant`)으로 시작하며, `cs:location/<id>` 멘션과 `locations/<장소>/profile.md`·`<역할>/<에셋>` 내보내기를 등록한다.
+- **프로필과 역할**: 이름(대소문자 무시 유일), 한 줄 소개, `space`·`era_time`·`lighting`·`props`·`atmosphere`·`restrictions`, `prompt_tags`·`negative_tags`, `notes`, `portrait`를 가진다. 기본 역할 넷(`wide`·`interior`·`detail`·`time-variant`)으로 시작하며, `cs:location/<id>` 멘션과 `locations/<장소>/profile.md`·`<역할>/<에셋>` 내보내기를 등록한다. `agentSummary`는 `locations`·`locations_more`·`location_roles` 키를 사용한다(7-1에서 `char`의 `roles`와 키 충돌 해소, **띄워 확인**, 2026-12-03).
 - **제안·채택 가드·계보**: `loc.create`·`loc.update`(부분 충돌 건너뛰기)·`loc.remove_reference`에 더해 `loc.delete`도 `agent: "propose"`다. `loc.add_references`는 에이전트 호출 시 `state.components.asset`에 있는 미채택(`pending`/`held`) 에셋을 거절한다. 참조 종류 `location`과 개정 이력을 유지해 직전 상태 기록을 `supersedes`하며, `ctx.csLocation.resolve(state, idOrName)`를 제공한다.
 
 ### 화풍 — `@cs/style`
 
 드라마의 시각 룩·색감·카메라 문법을 맡는 기능 컴포넌트다(5-3. 컴포넌트 열쇠 `style`, 서비스 `ctx.csStyle`, 번들 행 `cs-style`). 단위 시험과 조합 시험 `tests/integration/location-style.test.ts`로 확인했다(**띄워 확인**, 2026-12-02). 상세는 `docs/archive/PLAN_5-3.md`.
 
-- **프로필과 역할**: 이름(대소문자 무시 유일), 한 줄 소개, `visual_style`·`color_palette`·`camera_lens`·`texture_grain`·`lighting_mood`·`restrictions`, `prompt_tags`·`negative_tags`, `notes`, `portrait`를 가진다. 기본 역할 넷(`look`·`palette`·`lighting`·`texture`)으로 시작하며, `cs:style/<id>` 멘션과 `styles/<화풍>/profile.md`·`<역할>/<에셋>` 내보내기를 등록한다.
+- **프로필과 역할**: 이름(대소문자 무시 유일), 한 줄 소개, `visual_style`·`color_palette`·`camera_lens`·`texture_grain`·`lighting_mood`·`restrictions`, `prompt_tags`·`negative_tags`, `notes`, `portrait`를 가진다. 기본 역할 넷(`look`·`palette`·`lighting`·`texture`)으로 시작하며, `cs:style/<id>` 멘션과 `styles/<화풍>/profile.md`·`<역할>/<에셋>` 내보내기를 등록한다. `agentSummary`는 `styles`·`styles_more`·`style_roles` 키를 사용한다(7-1에서 `char`의 `roles`와 키 충돌 해소, **띄워 확인**, 2026-12-03).
 - **제안·채택 가드·계보**: `@cs/location`과 같이 `style.create`·`style.update`·`style.remove_reference`·`style.delete`가 `agent: "propose"`, `style.add_references`는 에이전트 호출 시 채택된 에셋만 받는다. 참조 종류 `style`과 `ctx.csStyle.resolve(state, idOrName)`를 제공한다.
 
 ### 프로젝트 문서 — `@cs/document`
@@ -734,7 +734,7 @@ DreamVerse처럼 기본 dsh 화면을 교체한다. 3-0에서 셸을 만들었�
 | `project` | 열린 프로젝트의 상태. 구독 가능한 값 `{ projectId, sessionId, phase, state, error, revision }`이고 `state`가 화면용 API의 `WireState`다. `phase`는 `none`(홈)·`loading`·`ready`·`failed` |
 | `catalog`, `operations`, `operationLabels` | 카탈로그 항목, 연산의 목록(`{ name, label, agent }`), 연산 이름 → 한국어 이름표. 첫 프로젝트가 열릴 때 읽고 스트림의 `catalog` 이벤트에 다시 읽는다 |
 | `api` | 화면용 API를 열린 프로젝트에 대해 사용자로 부른다: `run`, `check`, `undo`, `redo`, `cancelRecord`, `decideProposal`, `history`, 기능 컴포넌트의 라우트용 `get`·`post`·`upload` |
-| `refresh()`, `reportFailure(failure)`, `showChat()`, `showRightTab(kind)`, `openView(viewId, target?)`, `viewFields`, `setViewFields(patch)` | 지금 다시 읽기, 셸의 알림으로 실패 보이기, 우측 패널의 채팅/에셋/기록 탭 펴기, 가운데 화면 탭 이동과 일회성 포커스 요청(`request`/`take()`) 전달, URL 해시와 동기화되는 뷰 필드 읽고 고치기(7-0) |
+| `refresh()`, `reportFailure(failure)`, `reportNotice(message)`, `cite(citation)`, `showChat()`, `showRightTab(kind)`, `openView(viewId, target?)`, `viewFields`, `setViewFields(patch)` | 지금 다시 읽기, 셸의 알림으로 실패·성공 안내 보이기, 채팅 입력창에 `@[이름](cs:<종류>/<id>)` 인용 넣기(Cordis `slash/input-insert-text` → `requestDraftInitialization` → 클립보드 복사+토스트 폴백, 7-1), 우측 패널의 채팅/에셋/기록 탭 펴기, 가운데 화면 탭 이동과 일회성 포커스 요청(`request`/`take()`) 전달(좁은 화면 `< 768px`에서는 우측 패널 자동 접기, 7-1), URL 해시와 동기화되는 뷰 필드 읽고 고치기(7-0) |
 
 - **상태는 한 벌이고 스트림도 하나다.** 화면마다 따로 읽으면 화면 수만큼 `EventSource`가 열린다(HTTP/1.1은 출처 하나에 연결 여섯까지다). 화면 패키지는 `fetch`와 `EventSource`를 직접 쓰지 않는다.
 - **피드는 셸의 열린 프로젝트를 따른다.** 프로젝트가 바뀌면 스트림을 닫고 상태를 비운 뒤(`loading`) 새 프로젝트의 상태를 읽고 스트림을 연다. 홈이면 `none`이고 스트림이 없다. 늦게 온 응답은 버린다(프로젝트가 바뀔 때마다 커지는 번호와 읽기의 순번).
@@ -767,6 +767,7 @@ packages/ui-gallery/src/client/
 - 끝나지 않은 기록은 상태(대기·실행 중)와 멈추기 버튼, 그리고 진행을 알린 기록이면 노드 이름·단계·몇째 실행인지를 보인다(4-2. `csShell.progress`).
 - 가운데가 좁으면(채팅 패널이 펴진 보통의 경우) 갤러리가 자기 폭에 따라 칸을 접는다: 상세가 열리면 폴더 칸을(880px 이하), 더 좁으면 타일 칸을 접는다(460px 이하). 420px 이하(모바일 포함)에서는 도구 모음의 "폴더" 버튼(`[data-cs-gallery-folders-toggle]`)으로 폴더 칸을 전체 폭으로 열고 닫기 버튼이나 폴더 선택으로 목록으로 돌아온다(3-8, 2026-12-01). 비교 창은 `768 px` 아래에서 전체 너비에 가까운 대화상자와 2열 격자로 접힌다.
 - 7-0(2026-12-03, **띄워 확인**): 우측 사이드바 `cs-right-assets`(`에셋` 탭)를 같은 패키지에 등록해 다른 화면이 가운데에 있을 때도 검색·2열 그리드·타일 드래그(`application/x-cs-asset-id`, `application/x-cs-asset-kind`)·클릭 시 `openView("cs-gallery", { assetId })` 상세 이동을 제공한다. 가운데 그리드 타일에도 같은 드래그 MIME을 붙이고, 내부 에셋 드래그 중에는 파일 올리기 드롭 오버레이를 띄우지 않는다.
+- 7-1(2026-12-03, **띄워 확인**, `tests/integration/cross-view-flow.test.ts`): 상세 머리의 `CiteButton`("채팅에 인용")이 `cs:asset/<id>`를 채팅에 넣고, 이미지·영상·오디오 상세는 `UseInWorkflowDialog`("워크플로 입력으로 사용" → `cs-workflow` `{ workflowId, fieldId, assetId, tab: "run" }`)로 워크플로 실행 입력을 바로 채운다. 이미지 상세는 `AddToReferenceDialog`("레퍼런스로 추가")로 캐릭터·장소·화풍의 역할에 레퍼런스를 추가한다(채택 전 에셋 선택 시 경고 표시 및 수동 채택 유도).
 
 ### 채팅 안의 카드 — `@cs/ui-chat-cards`
 
@@ -784,6 +785,7 @@ packages/ui-gallery/src/client/
 - **도구 줄의 등록은 연산 목록(`csShell.operations`)을 따른다.** 목록이 바뀌면 등록을 더하고 뺀다. 등록한 도구 줄은 dsh의 기본 줄로 물러날 수 없어서, 메타가 없는 결과는 줄을 직접 그린다.
 - 파라미터의 요약은 순수 함수다(`summary.ts`): 제안이 되는 연산(삭제, 생성, 렌더, 캐릭터 프로필 등)에는 연산별 요약이 있고 나머지는 값의 종류별 일반 요약이다.
 - 프리셋(`@cs/preset`)의 제안은 프로젝트의 기록이 아니라서 이 카드가 그리지 않는다. 프리셋 화면 패키지가 같은 두 슬롯에 자기 카드를 그린다(아래 "그 밖의 화면").
+- 7-1(2026-12-03, **띄워 확인**, `tests/integration/cross-view-flow.test.ts`): `jump.ts`의 순수 함수가 연산과 기록 상태를 읽어 대상 화면 점프(`ViewJump`)를 계산한다. 결과·제안 카드 머리에 `"열기"` 버튼을 두어 생성 배치(`cs-generation`)·문서(`cs-document`)·캐릭터(`cs-character`)·워크플로(`cs-workflow`)·에셋(`cs-gallery`)·관리(`cs-manage`)로 바로 이동하고(제안 카드 내부의 중첩 결과 카드에는 중복 버튼을 숨긴다), `AssetStrip`의 라이브러리 에셋 타일 클릭은 해당 에셋 상세(`cs-gallery`)로 이동한다(라이브러리를 떠난 에셋은 기존 라이트박스/링크 폴백 유지).
 
 ### 그 밖의 화면 — 캐릭터, 문서, 프리셋, 기록, 관리
 
@@ -800,11 +802,11 @@ packages/ui-gallery/src/client/
 - **목록과 상세의 두 칸은 자기 폭으로 접는다.** 가운데가 640px 아래면 목록이나 상세 하나만 보이고 상세에 돌아가기 버튼이 생긴다(컨테이너 쿼리).
 - **고치는 폼은 초안을 들고, 초안은 자기가 시작한 자리를 기억한다.** 캐릭터의 프로필 폼은 초안을 시작한 때의 캐릭터를, 문서는 본문 파일의 id와 고친 때를 기억하고, 저장은 그 자리에서 달라진 칸만 보낸다. 초안이 있는 동안 밖에서(에이전트, 다른 창) 같은 것이 바뀌면 초안을 지우지 않고 알림을 띄워 사용자가 고른다(불러오기, 내 것으로 덮어쓰기). 자기 저장이 스트림으로 돌아온 것은 남의 변경으로 치지 않는다.
 - **화면의 쓰기는 사용자의 실행이다.** 캐릭터 프로필 쓰기와 삭제처럼 에이전트에게는 제안인 연산도 화면에서는 바로 실행되고(삭제는 확인 창 뒤), 실행 취소로 되돌린다.
-- **캐릭터**: 프로필(이름, 요약, 긴 글 여섯, 태그 둘), 대표 이미지, 역할별 레퍼런스(더하기·빼기·역할과 메모 고치기), 역할 목록 고치기, 다른 프로젝트에서 복사. 이미지는 프로젝트의 에셋에서 고른다(`@cs/ui-kit`의 `MediaPickerDialog`). 한 번에 12장 넘게 더하면 호출을 나누고, 그 사이에 열린 프로젝트가 바뀌면 멈춘다. 에이전트의 프로필 제안이 대기 중인 캐릭터에는 표시만 있다(결정은 채팅의 카드에서).
-- **문서**: 글 문서는 원문 그대로 고친다(Markdown 미리 보기는 없다). 저장은 본문 전체를 보낸다(`doc.update`의 `content`). 버전을 골라 읽고 되돌린다(`doc.restore`). 링크는 `http`·`https`일 때만 링크로 그리고 새 탭에서 연다(`rel="noreferrer noopener"`).
+- **캐릭터**: 프로필(이름, 요약, 긴 글 여섯, 태그 둘), 대표 이미지, 역할별 레퍼런스(더하기·빼기·역할과 메모 고치기), 역할 목록 고치기, 다른 프로젝트에서 복사. 이미지는 프로젝트의 에셋에서 고른다(`@cs/ui-kit`의 `MediaPickerDialog`). 한 번에 12장 넘게 더하면 호출을 나누고, 그 사이에 열린 프로젝트가 바뀌면 멈춘다. 에이전트의 프로필 제안이 대기 중인 캐릭터에는 표시만 있다(결정은 채팅의 카드에서). 7-1에서 `request.target.characterId` 포커스(`handledReqSeq` 동기화)와 헤더 `CiteButton`("채팅에 인용", `cs:character/<id>`)을 더했다(**띄워 확인**, 2026-12-03).
+- **문서**: 글 문서는 원문 그대로 고친다(Markdown 미리 보기는 없다). 저장은 본문 전체를 보낸다(`doc.update`의 `content`). 버전을 골라 읽고 되돌린다(`doc.restore`). 링크는 `http`·`https`일 때만 링크로 그리고 새 탭에서 연다(`rel="noreferrer noopener"`). 7-1에서 `request.target.documentId` 포커스와 헤더 `CiteButton`(`cs:document/<id>`)을 더했다(**띄워 확인**, 2026-12-03).
 - **프리셋은 전역이라 프로젝트 상태에 없다.** 화면이 라우트를 직접 읽어 작은 저장소에 두고, 화면이 뜰 때·자기 쓰기 뒤·피드의 `revision`이 바뀔 때(듣는 화면이 있을 때만) 다시 읽는다. 탭 머리에 "모든 프로젝트에 적용된다"고 적는다. 자동 개선 스위치에는 그것이 무엇을 허락하는지를 한 줄로 적는다.
 - **프리셋 제안의 카드**: 채팅 안(`tool.call.toolview`의 `cs_preset_create`·`cs_preset_update`, `conversation.chat.turnTail`의 `cs-preset-cards`)과 프리셋 탭의 "에이전트의 제안"에 같은 카드를 그린다. 카드는 무엇이 바뀌는지(부분 수정이면 바뀌기 전과 뒤, 통째면 새 글)를 보이고 대기 중이면 승인·거절을 받는다. 도구 줄의 카드는 도구가 결과에 싣는 메타(`{ proposal, status, preset }`)의 제안 id로 제안을 찾고, 턴 꼬리는 세션과 턴으로 찾는다. 자동 개선으로 바로 적용된 것은 "자동 적용됨"이고 버튼이 없다.
-- **기록**: 히스토리 줄의 기록을 최신부터 50개씩 읽는다. 설정과 제안의 기록은 줄 밖이라 목록에 없다. 행이 지금 위치의 앞인지 뒤인지는 라우트의 답이 아니라 지금 상태(`head`, `proj.records`)로 다시 셈한다(위치를 옮긴 뒤 먼저 읽어 둔 쪽의 값이 낡는다). "여기로 이동"은 줄 위의 어느 기록으로든 간다(앞으로도 뒤로도). 오래된 결과의 "그대로 쓰기"는 지금 위치 뒤에 새 기록을 쓰므로, 뒤에 단계가 있으면 그것이 버려진다고 묻는다. 7-0에서 우측 사이드바의 `cs-right-history`(`기록` 탭)도 별도 `rightStore`와 `data-cs-right-history*` 마커로 격리 등록해 다른 화면을 보는 중에도 실행 취소·다시 실행·시점 이동·`stale` 수락·실행 중단을 다룬다(**띄워 확인**, 2026-12-03).
+- **기록**: 히스토리 줄의 기록을 최신부터 50개씩 읽는다. 설정과 제안의 기록은 줄 밖이라 목록에 없다. 행이 지금 위치의 앞인지 뒤인지는 라우트의 답이 아니라 지금 상태(`head`, `proj.records`)로 다시 셈한다(위치를 옮긴 뒤 먼저 읽어 둔 쪽의 값이 낡는다). "여기로 이동"은 줄 위의 어느 기록으로든 간다(앞으로도 뒤로도). 오래된 결과의 "그대로 쓰기"는 지금 위치 뒤에 새 기록을 쓰므로, 뒤에 단계가 있으면 그것이 버려진다고 묻는다. 7-0에서 우측 사이드바의 `cs-right-history`(`기록` 탭)도 별도 `rightStore`와 `data-cs-right-history*` 마커로 격리 등록해 다른 화면을 보는 중에도 실행 취소·다시 실행·시점 이동·`stale` 수락·실행 중단을 다룬다(**띄워 확인**, 2026-12-03). 7-1에서 두 기록 화면 행(`place === "after"` 제외)에 `"화면에서 열기"` 버튼과 라이브러리 출력 썸네일 클릭(`cs-gallery` 포커스)을 더했다(**띄워 확인**, 2026-12-03).
 - **관리**: 에이전트의 생성·렌더를 묻지 않고 돌릴지의 스위치(Blender 것은 조각과 연산이 둘 다 있을 때만 보인다: 작업 서버를 주지 않으면 조각만 있고 연산은 없다), 내보내기 ZIP과 백업 ZIP의 내려받기 링크, 스토리지의 대상·연결 확인·지금 복제와 마지막 작업의 수. 복제가 도는 동안 2초마다 상태를 읽고, 읽기가 실패하면 간격을 늘려(30초까지) 계속 읽는다. 대상 줄에는 끝점의 호스트와 버킷만 보이고 열쇠는 오지 않는다.
 - **예약의 화면은 없다.** dsh의 "Automation tasks" 화면이 예약을 보이고 고친다.
 
@@ -821,6 +823,7 @@ packages/ui-gallery/src/client/
 - **검토는 에셋의 연산이다**(`asset.review`). 출력 하나씩, 또는 대기 중인 것 전부를 한 호출로 채택·보류한다. 라이브러리를 떠난 출력은 그렇게 적고 버튼이 없다.
 - **"같은 값으로 다시 실행"은 배치가 실제로 돈 자리와 값으로 `gen.run`을 다시 부른다.** 실행 자리는 요청에 적힌 것이 없으면 결과(`report.target`)의 것을 쓴다(요청이 비워 두면 서버가 워크플로의 지금 기본 자리를 골라 다른 서버에서 돌 수 있다). 다음 경우에는 막고 이유를 적는다: 워크플로가 없어졌다, 요청이 값을 적지 않은 필드가 있는데 그 뒤에 워크플로가 바뀌었다(그때 쓴 기본값을 상태에서 알 수 없다. 에이전트의 호출처럼 값을 다 적지 않은 배치가 여기에 든다), 그 자리가 카탈로그에 없다, 상태의 답이 긴 글을 잘랐다(`WIRE_PARAM_CHARS`), 미디어 입력의 에셋을 알 수 없다.
 - **진행은 기록의 상태와, 실행 중인 배치가 알린 세부다**(대기·실행 중·끝남·실패·멈춤. 세부는 노드 이름·단계·몇째 실행인지이고 4-2에서 더했다. 목록의 줄에는 글로, 상세에는 막대로 보인다). 끝나지 않은 배치에는 멈추기가 있다(`record/cancel`).
+- **7-1 화면 간 연결과 인용**(**띄워 확인**, 2026-12-03, `tests/integration/cross-view-flow.test.ts`): 워크플로 화면은 `request`(`{ workflowId, tab?, fieldId?, assetId? }`)를 받아 실행 탭 전환과 미디어 입력 프리필을 수행하며, 상세 헤더 `CiteButton`(`cs:workflow/<id>`)과 시작한 배치 옆 `"배치 보기"` → `cs-generation` 이동을 제공한다. 생성 화면은 `request.target.recordId`로 SSE 반영 전 새 배치까지 바로 선택·포커스하며, `CiteButton`(`cs:record/<id>`), 워크플로 이름 클릭 → `cs-workflow` 이동, 출력 타일 `"갤러리"` 버튼 → `cs-gallery` 상세 이동을 제공한다.
 
 **서버 조회의 화면 (4-4, 2026-11-30).** 읽기 연산은 화면에서 부를 수 없으므로, 워크플로 기능 컴포넌트가 내는 읽기 전용 GET 라우트 셋(`@cs/workflow/lookup-wire`의 `LOOKUP_ROUTES`: `candidates`, `server-runs`, `readiness`)을 셸의 `api.get`으로 읽는다. 세 라우트가 없는 호스트(404)나 모르는 모양의 답은 읽기 실패로 조용히 떨어진다(토스트 없음). 아래는 단위 시험과 조합 시험 `tests/integration/workflow-lookups-view.test.ts`로 확인했다(**띄워 확인**, 시험이 띄운 가짜 ComfyUI 서버, 밝은·어두운 테마에서 콘솔 문제 0건, 2026-11-30): 필드를 더해 저장하는 것, 서버의 실행에서 가져오고 다시 열면 그 실행이 가져온 것으로 표시되는 것, 서버에 없는 노드가 있는 워크플로의 준비 점검 줄. 배치 상세의 경고 줄은 단위 시험으로만 봤다(**소스 확인**).
 

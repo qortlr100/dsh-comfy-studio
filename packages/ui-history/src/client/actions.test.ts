@@ -4,6 +4,7 @@ import { record } from "./fixtures.ts";
 
 function fakeShell(failOn: string | null = null) {
   const calls: string[] = [];
+  const opened: { viewId: string; target: Readonly<Record<string, unknown>> }[] = [];
   const failures: unknown[] = [];
   const answer = (name: string, record_: string): Promise<void> => {
     calls.push(`${name}:${record_}`);
@@ -27,8 +28,11 @@ function fakeShell(failOn: string | null = null) {
     reportFailure: (failure) => {
       failures.push(failure);
     },
+    openView: (viewId, target = {}) => {
+      opened.push({ viewId, target });
+    },
   };
-  return { shell, calls, failures };
+  return { shell, calls, opened, failures };
 }
 
 describe("createHistoryActions", () => {
@@ -47,5 +51,16 @@ describe("createHistoryActions", () => {
     const actions = createHistoryActions(shell);
     expect(await actions.moveTo("r1")).toBe(false);
     expect(failures).toHaveLength(1);
+  });
+
+  it("opens target views and gallery assets via openView", () => {
+    const { shell, opened } = fakeShell();
+    const actions = createHistoryActions(shell);
+    actions.openTarget({ viewId: "cs-document", target: { documentId: "d1" } });
+    actions.openAsset("a1");
+    expect(opened).toEqual([
+      { viewId: "cs-document", target: { documentId: "d1" } },
+      { viewId: "cs-gallery", target: { assetId: "a1" } },
+    ]);
   });
 });

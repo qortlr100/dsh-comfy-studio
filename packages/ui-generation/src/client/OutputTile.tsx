@@ -15,6 +15,8 @@ export interface OutputTileProps {
   output: BatchOutput;
   /** Adopt or hold this one asset. */
   onReview: (review: "adopted" | "held") => Promise<unknown>;
+  /** Jump to `cs-gallery` focusing this output asset. */
+  onOpenGallery?: () => void;
 }
 
 const REVIEW_TONE: Record<"pending" | "adopted" | "held", TagTone> = {
@@ -37,7 +39,7 @@ function reviewTag(output: BatchOutput) {
  * @param props - the output and the review callback.
  * @returns the tile.
  */
-export function OutputTile({ output, onReview }: OutputTileProps) {
+export function OutputTile({ output, onReview, onOpenGallery }: OutputTileProps) {
   const [open, setOpen] = useState(false);
   const [busy, start] = useBusy();
   const close = useCallback(() => {
@@ -86,6 +88,11 @@ export function OutputTile({ output, onReview }: OutputTileProps) {
             }}
           >
             {strings.output.hold}
+          </Button>
+        )}
+        {output.review !== null && onOpenGallery !== undefined && (
+          <Button variant="outline" size="sm" data-cs-gen-output-gallery="" onClick={onOpenGallery}>
+            {strings.output.openGallery}
           </Button>
         )}
       </div>
