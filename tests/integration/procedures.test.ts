@@ -8,6 +8,7 @@ import type { FakeReply, FakeScript } from "../harness/llm.ts";
 import {
   GEN_RUN_TOOL,
   BLENDER_TOOLS,
+  IMAGE_TOOLS,
   MEDIA_TRANSCRIBE_TOOL,
   SPEECH_TOOLS,
   WORKFLOW_IMPORT_RUN_TOOL,
@@ -82,6 +83,7 @@ test("the procedures are in the model's skill list, load with the skill tool, an
       WORKFLOW_IMPORT_RUN_TOOL,
       WORKFLOW_IMPORT_SAVED_TOOL,
       MEDIA_TRANSCRIBE_TOOL,
+      ...IMAGE_TOOLS,
       ...SPEECH_TOOLS,
       ...BLENDER_TOOLS,
     ]);

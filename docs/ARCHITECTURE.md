@@ -470,6 +470,14 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 - **기능 컴포넌트 (`@cs/speech`, 서비스 `ctx.csSpeech`, 번들 행 `cs-speech`)**: `speechReducer`와 `speech.settings`(`agent: "none"`, `outsideHistory: true`)는 항상 등록해 과거 기록 재생과 설정 유지를 보장하고, `speech.voices`(`cs_speech_voices`)·`speech.synthesize`(`cs_speech_synthesize`)는 `ctx.csCatalog.whileServing(["speech"], ...)` 안에서만 등록한다(미설정 시 도구 비노출, ComfyUI 오디오 워크플로로 전환).
 - **제안·실행·계보 (`speech.synthesize`)**: 기본 `agent_run: false`에서는 채팅 제안 카드(`@cs/ui-chat-cards`)로 승인을 받고 `speech.settings`로 켠 뒤 바로 실행한다. `resource: "gpu"` 및 동적 `resourceKey: "gpu:<provider>/<target>"`로 실행 자리마다 직렬화하고, `deriveInputs`로 `characters`·`source_docs` 최신 버전 계보와 선택 `reference_audio`·`retake_of`/`replace`를 연결하며 출력 오디오를 `@cs/asset` 검토 대기(`pending`) 에셋으로 들인다.
 
+### 외부 이미지 생성 API — `@cs/image`, `@cs/image-provider`
+
+6-1b에서 외부 OpenAI 호환 이미지 생성·편집 API(`/v1/images/generations`, `/v1/images/edits`)를 연결하는 계층을 더했다(**띄워 확인**, 2026-12-02. 단위 시험·조합 시험 `tests/integration/image.test.ts`. 상세는 `docs/archive/PLAN_6-1b.md`).
+
+- **프로바이더 (`@cs/image-provider`, 번들 행 `cs-image-provider`)**: `CS_IMAGE_BASE_URL`과 `CS_IMAGE_MODEL`이 모두 설정됐을 때만 카탈로그에 `{ primitive: "image", provider: "image-api", target: "default" }`를 등록한다(부분·오류·사용자정보/쿼리 포함 URL 설정은 경고 후 미등록). 선택 `CS_IMAGE_KEY_REF`(매 호출 해석해 `Authorization: Bearer` 전달)·`CS_IMAGE_MODELS`·`CS_IMAGE_SUPPORTS_EDIT`를 받는다. `/v1/images/*` 요청은 `redirect: "error"`로 리다이렉트를 막고, 응답 `url`과 리다이렉트 홉마다 DNS를 해석해 루프백·링크-로컬·미지정·사설 IP(및 IPv4 매핑 IPv6)를 연결 전에 거부한 뒤 검증된 IP에 소켓을 고정(`fetchPinnedGet`)하며, 다른 출처(`origin`)에서는 `Authorization` 헤더를 떼고 PNG/JPEG/WebP 매직 바이트·64 MiB 상한·`401`/`403` 본문 억제·원문/이스케이프/URL 인코딩 비밀값 및 서명 쿼리(`?…`) 스크러빙을 수행한다.
+- **기능 컴포넌트 (`@cs/image`, 서비스 `ctx.csImage`, 번들 행 `cs-image`)**: `imageReducer`와 `image.settings`(`agent: "none"`, `outsideHistory: true`)는 항상 등록해 과거 기록 재생과 설정 유지를 보장하고, `image.targets`(`cs_image_targets`)·`image.generate`(`cs_image_generate`)는 `ctx.csCatalog.whileServing(["image"], ...)` 안에서만 등록한다(미설정 시 도구 비노출, ComfyUI 워크플로 사용).
+- **제안·실행·계보 (`image.generate`)**: 기본 `agent_run: false`에서는 `@cs/ui-chat-cards` 한국어 요약 카드(`프롬프트`·`모델`·`크기` 등)로 승인을 받고 `image.settings`로 켠 뒤 바로 실행한다. `resource: "gpu"`·`resourceKey: "gpu:<provider>/<target>"`로 실행 자리마다 직렬화하고, `deriveInputs`로 `characters`·`locations`·`styles`·`source_docs` 4종 최신 버전 계보와 편집용 `inputs.images`·PNG `inputs.mask`·`retake_of`/`replace`를 연결하며 `b64_json` 또는 다운로드 이미지를 `@cs/asset` 검토 대기(`pending`) 에셋으로 들인다.
+
 ### 내보내기와 백업 — `@cs/export`
 
 프로젝트를 파일로 꺼내는 두 길이다(2-8). 둘 다 로그인한 사용자의 화면용 라우트이고 에이전트 도구가 아니다. 읽기만 한다. 아래는 조합 시험 `tests/integration/export.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-8.md`.
@@ -564,7 +572,7 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 
 생성 프로바이더가 꽂히는 자리다. 2-1에서 정하고 만들었다(`packages/catalog`, 호스트 절반만 있다). 서비스는 `ctx.csCatalog`이고 번들의 행은 `cs-catalog`다. 사용자가 고른 모양이다(2026-11-28, `docs/DECISIONS.md` "확정"): 항목은 등록된 서버 하나, 요청은 완성된 그래프이고 결과는 이벤트 스트림, 검증은 기록 전에 하고 서버의 거절은 실행으로 세지 않는다. 틀(프리미티브마다의 타입 표와 선언 병합, 등록·조회·변경 알림)은 DreamVerse `@dv/models`를 따랐고, 요청과 항목의 모양은 ComfyUI에 맞게 새로 정했다. 아래의 동작은 단위 시험과 조합 시험으로 확인했다(**띄워 확인**, 2026-11-28: 가짜 생성 프로바이더로 실제 dsh 안에서 돌렸다. 실제 ComfyUI 서버로는 돌리지 않았다. 4-2의 일이다).
 
-**항목.** 카탈로그는 "어디서 돌릴 수 있는가"의 목록이다. 열쇠는 `{ primitive, provider, target }`이고, `graph` 프리미티브(ComfyUI 서버, `@cs/comfy-provider`)와 `speech` 프리미티브(대사 음성 TTS 서버, `@cs/tts-provider`, 6-1)가 있다. `graph` 항목 하나는 프로바이더가 등록한 ComfyUI 서버 하나이고 `target`이 그 서버의 id다. 워크플로(템플릿)는 카탈로그에 없다. 워크플로 기능 컴포넌트의 데이터다. 새 생성 유형이 생기면 `@cs/catalog/speech`처럼 전용 타입 모듈과 선언 병합으로 프리미티브를 더한다.
+**항목.** 카탈로그는 "어디서 돌릴 수 있는가"의 목록이다. 열쇠는 `{ primitive, provider, target }`이고, `graph` 프리미티브(ComfyUI 서버, `@cs/comfy-provider`), `speech` 프리미티브(대사 음성 TTS 서버, `@cs/tts-provider`, 6-1), `image` 프리미티브(외부 이미지 생성·편집 API 서버, `@cs/image-provider`, 6-1b)가 있다. `graph` 항목 하나는 프로바이더가 등록한 ComfyUI 서버 하나이고 `target`이 그 서버의 id다. 워크플로(템플릿)는 카탈로그에 없다. 워크플로 기능 컴포넌트의 데이터다. 새 생성 유형이 생기면 `@cs/catalog/speech`·`@cs/catalog/image`처럼 전용 타입 모듈과 선언 병합으로 프리미티브를 더한다.
 
 | 항목의 멤버 | 하는 일 |
 | --- | --- |
@@ -980,12 +988,14 @@ packages/
   comfy/             @cs/comfy         ComfyUI 연동 라이브러리(4-0): 서버 종류별 클라이언트, 그래프와 패치, 프로토콜, 모델 계열. dsh에 의존하지 않는다. 플러그인이 아니라 번들의 행이 없다
   comfy-provider/    @cs/comfy-provider 생성 프로바이더(4-2): 등록된 서버를 카탈로그의 graph 항목으로, 제출·따라가기·출력 수집·취소
   tts-provider/      @cs/tts-provider  외부 TTS 생성 프로바이더(6-1): CS_TTS_* 설정 시 OpenAI 호환 /v1/audio/speech를 카탈로그 speech 항목으로 등록, 키 스크러빙
+  image-provider/    @cs/image-provider 외부 이미지 API 프로바이더(6-1b): CS_IMAGE_* 설정 시 OpenAI 호환 /v1/images/generations·/v1/images/edits를 카탈로그 image 항목으로 등록, 다른 출처 Auth 차단·키/서명 쿼리 스크러빙
   asset/             @cs/asset         에셋 기능 컴포넌트(2-3b, 6-0): 저장소, 라이브러리의 리듀서와 연산(영상 스틸 추출·구간 자르기 포함), 파일 라우트
   audio-edit/        @cs/audio-edit    오디오 가공(6-0): 디코드 뒤 무음·시각 분할(`audioedit.split`)과 피치 유지 배속 조절(`audioedit.speed`)
   ffmpeg/            @cs/ffmpeg        ffmpeg·ffprobe를 실행하는 서비스 ctx.csFfmpeg(2-3b). 연산이 없다
   workflow/          @cs/workflow      워크플로 기능 컴포넌트(2-3c): 그래프 템플릿과 필드, 패치를 변형으로 저장, 읽기 도구
   generation/        @cs/generation    생성 기능 컴포넌트(2-3d): 워크플로를 카탈로그의 graph 항목으로 실행, 배치, 설정
   speech/            @cs/speech        대사 음성 기능 컴포넌트(6-1): whileServing("speech")로 speech.voices·speech.synthesize 노출, 계보·pending 오디오 출력, speech.settings
+  image/             @cs/image         외부 이미지 생성 기능 컴포넌트(6-1b): whileServing("image")로 image.targets·image.generate 노출, 4종 계보·편집 입력·pending 이미지 출력, image.settings
   character/         @cs/character     캐릭터 기능 컴포넌트(2-3e): 프로필(제안 후 승인), 역할별 레퍼런스, 다른 프로젝트에서 복사
   document/          @cs/document      프로젝트 문서 기능 컴포넌트(2-3g): 글 문서와 링크, 부분 수정, 버전
   comfy-servers/     @cs/comfy-servers 서버 등록(4-1): dsh home의 저장소에 서버 목록, 자격 증명 저장소에 키, 연결 테스트와 모델 목록의 라우트. 에이전트 도구가 없다

@@ -19,6 +19,7 @@ import type {
   PrimitiveId,
 } from "./types.ts";
 
+export { IMAGE_BACKGROUNDS, IMAGE_FORMATS, IMAGE_QUALITIES } from "./image.ts";
 export { NOT_QUEUED, RequestRejected } from "./rejected.ts";
 export { SPEECH_FORMATS } from "./speech.ts";
 export type * from "./types.ts";

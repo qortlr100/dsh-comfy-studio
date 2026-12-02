@@ -104,6 +104,11 @@ export const strings = {
     speed: "배속",
     format: "형식",
     speechText: "대사",
+    prompt: "프롬프트",
+    model: "모델",
+    size: "크기",
+    quality: "품질",
+    imageBackground: "배경 투명도",
     /** The label of each character profile field, by its key. */
     profileFields,
   },

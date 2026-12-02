@@ -5,7 +5,13 @@ import { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { defined } from "@cs/project/testing/support";
 import CsCatalog from "./index.ts";
-import { fakeGraphEntry, fakeSpeechEntry, makeSpeechWav } from "./testing/fake-provider.ts";
+import {
+  fakeGraphEntry,
+  fakeImageEntry,
+  fakeSpeechEntry,
+  makeImagePng,
+  makeSpeechWav,
+} from "./testing/fake-provider.ts";
 
 /**
  * Mount the service on a fresh context, which is disposed when the test finishes.
@@ -301,5 +307,65 @@ describe("speech primitive", () => {
     expect(Buffer.from(wav.subarray(0, 4)).toString("ascii")).toBe("RIFF");
     expect(Buffer.from(wav.subarray(8, 12)).toString("ascii")).toBe("WAVE");
     expect(wav.byteLength).toBe(44 + 1600 * 2);
+  });
+});
+
+describe("image primitive", () => {
+  it("registers alongside graph/speech entries, notifies image whileServing, and summarizes facts", async () => {
+    const catalog = await mount();
+    const disposeImage = vi.fn();
+    const startImage = vi.fn(() => disposeImage);
+    catalog.whileServing(["image"], startImage);
+
+    const removeGraph = catalog.register(fakeGraphEntry({ target: "g1" }));
+    const removeSpeech = catalog.register(fakeSpeechEntry({ target: "s1" }));
+    expect(startImage).not.toHaveBeenCalled();
+
+    const image = fakeImageEntry({ target: "img-1", label: "Studio Image" });
+    const removeImage = catalog.register(image);
+    expect(startImage).toHaveBeenCalledTimes(1);
+    expect(catalog.list({ primitive: "image" })).toEqual([image]);
+    expect(catalog.get({ primitive: "image", provider: "fake-image", target: "img-1" })).toBe(
+      image,
+    );
+
+    const items = await catalog.summary();
+    expect(items.find((item) => item.primitive === "image")).toEqual({
+      primitive: "image",
+      provider: "fake-image",
+      target: "img-1",
+      description: "A fake external image generation provider for tests.",
+      abilities: [],
+      facts: {
+        label: "Studio Image",
+        defaultModel: "gpt-image-1",
+        models: [{ id: "gpt-image-1", label: "GPT Image 1" }],
+        sizes: ["auto", "1024x1024", "1536x1024", "1024x1536"],
+        qualities: ["auto", "low", "medium", "high"],
+        backgrounds: ["auto", "opaque", "transparent"],
+        formats: ["png", "jpeg", "webp"],
+        defaultFormat: "png",
+        maxCount: 4,
+        supportsEdit: true,
+        maxInputImages: 16,
+      },
+      problem: null,
+    });
+
+    removeGraph();
+    removeSpeech();
+    expect(disposeImage).not.toHaveBeenCalled();
+    removeImage();
+    expect(disposeImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("produces a valid PNG header and IEND footer in makeImagePng", () => {
+    const png = makeImagePng([255, 0, 128]);
+    expect(Array.from(png.subarray(0, 8))).toEqual([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    expect(
+      Buffer.from(png.subarray(png.byteLength - 8, png.byteLength - 4)).toString("ascii"),
+    ).toBe("IEND");
   });
 });
