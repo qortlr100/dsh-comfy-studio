@@ -24,14 +24,14 @@
 - **`src/ffmpeg-export.ts`**:
   - `@cs/ffmpeg` 샌드박스 규칙 준수(`-f concat`·`-f lavfi` 미사용, `-filter_complex` 내부 `color`/`anullsrc`/`concat`/`scale`/`pad`/`overlay`/`adelay`/`amix` 사용, 짝수 프레임 크기 반올림, 48 kHz 스테레오 AAC 믹스, 선택 자막 번인 `-vf subtitles=subs.srt`).
 - **`src/operations.ts`**:
-  - 25개 연산(`timeline.delete`는 `agent: "propose"`, `timeline.export`는 배경 `cpu` 연산·`outputs: [video, subtitles]`·`deriveInputs` 계보·플레이스홀더 `input_not_ready` 사전 검사).
+  - 25개 연산(제거 5종 `timeline.delete`/`clip_remove`/`sound_remove`/`video_track_remove`/`sound_track_remove`는 `agent: "propose"`, `timeline.export`는 배경 `cpu` 연산·`outputs: [video, subtitles]`·`deriveInputs` 계보·플레이스홀더 `input_not_ready` 사전 검사).
 - **`src/mention.ts`**·**`src/export.ts`**: `cs:timeline/<id>` 멘션 설명, `timelines/<이름>.mp4` 및 `<이름>.srt` 내보내기.
 - **`src/index.ts`**: Cordis 서비스 `CsTimeline` (`ctx.csTimeline`).
 
 ### 3. 주변 패키지·번들·시험 연동
 
 - **`@cs/api` (`summaries.ts`, `api.ts`)**: `summarizeProject`가 첫(또는 `?timeline=`) 타임라인의 첫 유효 클립(`video/*`·`image/*`)을 표지로 우선 선택하고 없으면 첫 이미지 출력 기록으로 폴백.
-- **`@cs/ui-chat-cards`**: `timeline.delete` 제안 카드 한국어 라벨(`타임라인`).
+- **`@cs/ui-chat-cards`**: `timeline.delete`·`clip_remove`·`sound_remove`·`video_track_remove`·`sound_track_remove` 제안 카드 한국어 라벨.
 - **`@cs/bundle`·`@cs/procedures`**: `cs-timeline` 번들 행 추가, `skills.test.ts`에 `timeline` 추가.
 - **`tests/integration/chat-rig.ts`·`export.test.ts`·`timeline.test.ts`**: `TIMELINE_TOOLS`를 `BUNDLE_TOOLS`에 포함, `export.test.ts`에 `timelines` 반영, 실제 `dsh` + `ffmpeg`으로 2종 해상도 영상·대사/BGM 믹싱·자막·멘션·표지 요약·ZIP 내보내기·삭제 제안 카드 조합 시험 검증.
 
@@ -45,7 +45,7 @@
 ## 결과 (2026-12-03)
 
 - `@cs/timeline`(`packages/timeline`) 구현 완료:
-  - 클라이언트 안전 타입·SRT 포맷터(`src/types.ts`, `src/srt.ts`), 24종 편집 전이·플레이스홀더·오버랩·길이 검사·`stale` 요약 리듀서(`src/reducer.ts`), `@cs/ffmpeg` 샌드박스 준수 멀티트랙·흑백/무음 그래프·혼합 해상도 정규화·오디오 48 kHz AAC 믹싱·자막 번인 렌더러(`src/ffmpeg-export.ts`), 25종 연산(`src/operations.ts`, `timeline.delete` 제안, `timeline.export` 배경 `cpu`·`deriveInputs`·`input_not_ready`), `cs:timeline/<id>` 멘션(`src/mention.ts`), `timelines/<이름>.mp4` + `<이름>.srt` 내보내기(`src/export.ts`), `CsTimeline` 서비스(`src/index.ts`).
+  - 클라이언트 안전 타입·SRT 포맷터(`src/types.ts`, `src/srt.ts`), 24종 편집 전이·플레이스홀더·오버랩·길이 검사·`stale` 요약 리듀서(`src/reducer.ts`), `@cs/ffmpeg` 샌드박스 준수 멀티트랙·흑백/무음 그래프·혼합 해상도 정규화·오디오 48 kHz AAC 믹싱·자막 번인 렌더러(`src/ffmpeg-export.ts`), 25종 연산(`src/operations.ts`, 제거 5종 `agent: "propose"`, `timeline.export` 배경 `cpu`·`deriveInputs`·`input_not_ready`), `cs:timeline/<id>` 멘션(`src/mention.ts`), `timelines/<이름>.mp4` + `<이름>.srt` 내보내기(`src/export.ts`), `CsTimeline` 서비스(`src/index.ts`).
 - 주변 패키지·문서 연동 완료: `@cs/api`(`summaries.ts` 타임라인 표지 우선 및 `?timeline=` 지원), `@cs/ui-chat-cards`(`timeline.delete` 한국어 제안 요약 카드), `@cs/procedures`(`skills.test.ts` `timeline`), `@cs/bundle`(`cs-timeline`), `THIRD_PARTY_NOTICES.md`, `AGENTS.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`.
 - 검증 결과:
   - 단위 시험(`packages/timeline/src`): 3개 파일 12개 시험 통과(실제 `ffmpeg` 혼합 해상도·트림·음소거·BGM 더킹·대사·SRT·다중 트랙 흑백 캔버스·자막 번인·에셋 길이 경계·삭제 후 재생성 내보내기 격리 포함).

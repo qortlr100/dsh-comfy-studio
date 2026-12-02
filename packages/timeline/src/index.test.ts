@@ -181,6 +181,18 @@ describe("CsTimeline service & operations", () => {
 
     const deleteSpec = ops.find((spec) => spec.name === TIMELINE_OPERATIONS.delete);
     expect(deleteSpec?.agent).toBe("propose");
+    expect(
+      ops
+        .filter((spec) => spec.agent === "propose")
+        .map((spec) => spec.name)
+        .toSorted(),
+    ).toEqual([
+      "timeline.clip_remove",
+      "timeline.delete",
+      "timeline.sound_remove",
+      "timeline.sound_track_remove",
+      "timeline.video_track_remove",
+    ]);
     const exportSpec = ops.find((spec) => spec.name === TIMELINE_OPERATIONS.export);
     expect(exportSpec?.background).toBe(true);
     expect(exportSpec?.resource).toBe("cpu");

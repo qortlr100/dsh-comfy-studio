@@ -580,8 +580,9 @@ export function timelineOperations(deps: TimelineOperationDeps): OperationSpec[]
     editSpec(deps, allocator, {
       name: OPERATIONS.clipRemove,
       label: OPERATION_LABELS.clipRemove,
+      agent: "propose",
       description:
-        "Remove a clip from its timeline while leaving other clips at their times (leaving a gap). The underlying asset stays in the project.",
+        "Remove a clip from its timeline while leaving other clips at their times (leaving a gap). The underlying asset stays in the project. Agent calls become proposals requiring user confirmation.",
       params: { ...CLIP_PARAM },
       summarize: (record) => `clip ${shown(record.params["clip"])} removed`,
     }),
@@ -657,8 +658,9 @@ export function timelineOperations(deps: TimelineOperationDeps): OperationSpec[]
       name: OPERATIONS.soundRemove,
       label: OPERATION_LABELS.soundRemove,
       version: "1",
+      agent: "propose",
       description:
-        "Remove a sound clip from its timeline. The underlying audio asset remains in the project.",
+        "Remove a sound clip from its timeline. The underlying audio asset remains in the project. Agent calls become proposals requiring user confirmation.",
       params: { ...SOUND_PARAM },
       summarize: (record) => `sound ${shown(record.params["sound"])} removed`,
     }),
@@ -721,8 +723,9 @@ export function timelineOperations(deps: TimelineOperationDeps): OperationSpec[]
       name: OPERATIONS.soundTrackRemove,
       label: OPERATION_LABELS.soundTrackRemove,
       version: "1",
+      agent: "propose",
       description:
-        "Delete an entire sound track with its sounds; subsequent sound tracks shift up by one index. Audio assets stay in the project.",
+        "Delete an entire sound track with its sounds; subsequent sound tracks shift up by one index. Audio assets stay in the project. Agent calls become proposals requiring user confirmation.",
       params: {
         timeline: { type: "string", required: true, description: "Timeline ID, e.g. t1." },
         track: { type: "integer", required: true, description: "Sound track index >= 0." },
@@ -812,8 +815,9 @@ export function timelineOperations(deps: TimelineOperationDeps): OperationSpec[]
       name: OPERATIONS.videoTrackRemove,
       label: OPERATION_LABELS.videoTrackRemove,
       version: "2",
+      agent: "propose",
       description:
-        "Delete one video track and all its clips; higher track numbers shift up by one index. Assets remain in the project.",
+        "Delete one video track and all its clips; higher track numbers shift up by one index. Assets remain in the project. Agent calls become proposals requiring user confirmation.",
       params: {
         timeline: { type: "string", required: true, description: "Timeline ID, e.g. t1." },
         track: { ...VIDEO_TRACK_PARAM, required: true },
