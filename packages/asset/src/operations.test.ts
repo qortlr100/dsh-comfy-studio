@@ -48,6 +48,7 @@ describe("the operation table", () => {
           readOnly: spec.readOnly === true,
           outsideHistory: spec.outsideHistory === true,
           resource: spec.resource,
+          background: spec.background === true,
           deterministic: spec.deterministic,
         },
       ]),
@@ -56,6 +57,7 @@ describe("the operation table", () => {
       readOnly: false,
       outsideHistory: false,
       resource: "none",
+      background: false,
       deterministic: false,
     };
     expect(table).toEqual({
@@ -64,6 +66,7 @@ describe("the operation table", () => {
         readOnly: false,
         outsideHistory: true,
         resource: "none",
+        background: false,
         deterministic: false,
       },
       "asset.review": { agent: "none", ...plain },
@@ -78,6 +81,7 @@ describe("the operation table", () => {
         readOnly: true,
         outsideHistory: false,
         resource: "none",
+        background: false,
         deterministic: false,
       },
       "asset.grab_still": {
@@ -85,6 +89,7 @@ describe("the operation table", () => {
         readOnly: false,
         outsideHistory: false,
         resource: "cpu",
+        background: true,
         deterministic: true,
       },
       "asset.cut_segment": {
@@ -92,6 +97,7 @@ describe("the operation table", () => {
         readOnly: false,
         outsideHistory: false,
         resource: "cpu",
+        background: true,
         deterministic: true,
       },
     });

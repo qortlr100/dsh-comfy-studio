@@ -158,7 +158,9 @@ function pcmWav(segments: ReadonlyArray<{ hz: number; sec: number }>, sampleRate
 async function expectResultCard(chat: Locator, toolName: string, label: string): Promise<void> {
   const card = chat.locator(`[data-cs-tool="${toolName}"] [data-cs-card="result"]`);
   await card.waitFor({ state: "attached", timeout: STEP_TIMEOUT_MS });
-  await expect.poll(() => card.getAttribute("data-cs-card-status")).toBe("done");
+  await expect
+    .poll(() => card.getAttribute("data-cs-card-status"), { timeout: STEP_TIMEOUT_MS })
+    .toBe("done");
   expect(await card.textContent()).toContain(label);
 }
 
@@ -286,6 +288,26 @@ test.skipIf(!HAS_FFMPEG)(
       await seeText(chat, "done (speed)");
       await waitIdle(page);
       await expectResultCard(chat, "cs_audioedit_speed", "오디오 배속 조절");
+
+      await expect
+        .poll(
+          async () => {
+            const wire = await page.evaluate<WireState>(
+              `fetch("/api/cs/state?project=${projectA.id}").then((response) => response.json())`,
+            );
+            const map = new Map(
+              wire.components.proj.records.map((rec) => [rec.operation, rec.status]),
+            );
+            return [
+              map.get("asset.grab_still"),
+              map.get("asset.cut_segment"),
+              map.get("audioedit.split"),
+              map.get("audioedit.speed"),
+            ];
+          },
+          { timeout: STEP_TIMEOUT_MS },
+        )
+        .toEqual(["done", "done", "done", "done"]);
 
       const state = await page.evaluate<WireState>(
         `fetch("/api/cs/state?project=${projectA.id}").then((response) => response.json())`,

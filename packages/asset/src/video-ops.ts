@@ -302,16 +302,7 @@ export async function cutSegment(
   };
 }
 
-function requireVideoInput(
-  request: RunRequest,
-  state: ProjectState,
-  deps: VideoOperationDeps,
-): void {
-  const videos = deps.inputsOf(request, state, "video");
-  const [video] = videos;
-  if (videos.length !== 1 || video === undefined) {
-    throw new ProjectError("invalid_inputs", "Give exactly one input with role video.");
-  }
+function checkVideoAsset(video: AssetId, state: ProjectState, deps: VideoOperationDeps): void {
   deps.requireInLibrary(deps.libraryOf(state), [video]);
   if (deps.pathIn !== undefined && deps.pathIn(state.project.id, video) === null) {
     throw new ProjectError("invalid_inputs", "That video asset is not stored in this project.");
@@ -325,14 +316,58 @@ function requireVideoInput(
   }
 }
 
+function requireVideoInput(
+  request: RunRequest,
+  state: ProjectState,
+  deps: VideoOperationDeps,
+): void {
+  const raw = request.inputs.filter((input) => input.role === "video");
+  const [only] = raw;
+  if (raw.length !== 1 || only === undefined) {
+    throw new ProjectError("invalid_inputs", "Give exactly one input with role video.");
+  }
+  const ref = only.ref;
+  if ("record" in ref) {
+    const producer = state.components.proj.records.find((record) => record.id === ref.record);
+    if (producer === undefined) {
+      throw new ProjectError(
+        "invalid_inputs",
+        "Input does not name a video asset of the current project history.",
+      );
+    }
+    if (producer.status === "pending" || producer.status === "running") return;
+  }
+  const videos = deps.inputsOf(request, state, "video");
+  const [video] = videos;
+  if (videos.length !== 1 || video === undefined) {
+    throw new ProjectError("invalid_inputs", "Give exactly one input with role video.");
+  }
+  checkVideoAsset(video, state, deps);
+}
+
 function resolveVideoForRun(context: OperationContext, deps: VideoOperationDeps): string {
   const video = context.inputs.find((input) => input.role === "video")?.resolved_asset;
   if (video === undefined || video === null) {
     throw new OperationFailure("invalid_inputs", "Input `video` is required.");
   }
+  try {
+    deps.requireInLibrary(deps.libraryOf(context.state), [video]);
+  } catch (error) {
+    throw new OperationFailure(
+      "invalid_inputs",
+      error instanceof Error ? error.message : "That video asset is not in this project's library.",
+    );
+  }
   const ownPath = deps.pathIn?.(context.project, video);
   if (ownPath === null) {
     throw new OperationFailure("invalid_inputs", "That video asset is not stored in this project.");
+  }
+  const entry = deps.entry(video);
+  if (entry === undefined || !entry.mime.toLowerCase().startsWith("video/")) {
+    throw new OperationFailure(
+      "invalid_inputs",
+      `Asset ${String(video).slice(0, 8)} is ${entry?.mime ?? "missing"}, not a video.`,
+    );
   }
   return ownPath ?? deps.path(video);
 }
@@ -379,6 +414,7 @@ export function assetVideoOperations(deps: VideoOperationDeps): OperationSpec[] 
     outputs: [{ role: "still", type: "image" }],
     deterministic: true,
     resource: "cpu",
+    background: true,
     agent: "run",
     summarize: (record) => `still at ${String(summaryStillAt(record.params["at"]))}`,
     precondition(request, state) {
@@ -449,6 +485,7 @@ export function assetVideoOperations(deps: VideoOperationDeps): OperationSpec[] 
     outputs: [{ role: "segment", type: "video" }],
     deterministic: true,
     resource: "cpu",
+    background: true,
     agent: "run",
     summarize: (record) =>
       `segment ${String(record.params["in_sec"])}–${String(record.params["out_sec"])} s`,

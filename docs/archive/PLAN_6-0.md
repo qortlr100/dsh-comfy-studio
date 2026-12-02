@@ -71,8 +71,8 @@
 ## 결과 (2026-12-02)
 
 - **구현**:
-  - `@cs/asset`: `packages/asset/src/video-ops.ts`·`types.ts`·`strings.ts`·`operations.ts`·`index.ts`에 `asset.grab_still`(`cs_asset_grab_still`)과 `asset.cut_segment`(`cs_asset_cut_segment`)을 더했다. 현재 프로젝트 라이브러리·폴더 내 사본·`video/` MIME을 `precondition`과 실행 시점에 검사하고, `grab_still` `at: "last"`는 3단계 폴백(`videoDurationSec - 0.1` → `-sseof -1` → 전체 디코드), `cut_segment`는 H.264/AAC 재인코딩 뒤 출력 프레임 부재 시 파일을 저장하지 않고 `operation_failed`로 끝낸다.
-  - `@cs/audio-edit`: `packages/audio-edit/`를 신설해 `CsAudioEdit`(`csAudioEdit`)과 `audioedit.split`·`audioedit.speed`를 등록했다. `@cs/asset`에 직접 의존하지 않고 `ctx.csProject.assets()`로 소유권·`audio/` MIME을 검사하며, `split`은 16-bit PCM WAV 디코드 뒤 `ametadata=mode=delete`·`silencedetect`·`ametadata=mode=print`(`silence-metadata.txt`, 1 ms 끝 여백 내부 무음·끝 열린 무음 닫기) 또는 `at` 타임스탬프로 자르고, `speed`는 `atempoChain`으로 2배 초과 배속을 `[0.5, 2.0]` 체인으로 나눠 피치를 유지한다.
+  - `@cs/asset`: `packages/asset/src/video-ops.ts`·`types.ts`·`strings.ts`·`operations.ts`·`index.ts`에 `asset.grab_still`(`cs_asset_grab_still`)과 `asset.cut_segment`(`cs_asset_cut_segment`)을 더했다(`background: true`, `cpu` 스케줄러 실행). 현재 프로젝트 라이브러리·폴더 내 사본·`video/` MIME을 `precondition`과 실행 시점에 검사하고, `grab_still` `at: "last"`는 3단계 폴백(`videoDurationSec - 0.1` → `-sseof -1` → 전체 디코드), `cut_segment`는 H.264/AAC 재인코딩 뒤 출력 프레임 부재 시 파일을 저장하지 않고 `operation_failed`로 끝낸다.
+  - `@cs/audio-edit`: `packages/audio-edit/`를 신설해 `CsAudioEdit`(`csAudioEdit`)과 `audioedit.split`·`audioedit.speed`(`background: true`, `cpu` 스케줄러 실행)를 등록했다. `@cs/asset`에 직접 의존하지 않고 `ctx.csProject.assets()`로 소유권·`audio/` MIME을 검사하며, `split`은 16-bit PCM WAV 디코드 뒤 `ametadata=mode=delete`·`silencedetect`·`ametadata=mode=print`(`silence-metadata.txt`, 1 ms 끝 여백 내부 무음·끝 열린 무음 닫기) 또는 `at` 타임스탬프로 자르고, `speed`는 `atempoChain`으로 2배 초과 배속을 `[0.5, 2.0]` 체인으로 나눠 피치를 유지한다.
   - `@cs/bundle`·`@cs/procedures`(`cs-generate.md`, `skills.test.ts`)·`THIRD_PARTY_NOTICES.md`·`tests/integration/chat-rig.ts`를 갱신했다.
 - **확인 (`띄워 확인`)**:
   - `@cs/asset` 단위 시험 11개 파일 236건 통과(실제 `ffmpeg` 스틸 추출·fragmented MP4 폴백·유음/무음 구간 컷·결정적 재사용·타 프로젝트 거절 포함).

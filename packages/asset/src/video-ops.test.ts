@@ -9,7 +9,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import CsFfmpeg, { FfmpegError } from "@cs/ffmpeg";
-import CsProject, { type AssetId, type ProjectId } from "@cs/project";
+import CsProject, {
+  type AssetId,
+  type ProjectId,
+  type ProjectRecord,
+  type RunRequest,
+} from "@cs/project";
 import { OTHER_SESSION, tempRoot, userOrigin } from "@cs/project/testing/support";
 import { chatProject, provideChatServices } from "@cs/project/testing/workspaces";
 import { Context } from "@deepseek-ai/cordis";
@@ -145,6 +150,16 @@ async function importVideoFile(
   return asset;
 }
 
+async function runAndWait(ctx: Context, request: RunRequest): Promise<ProjectRecord> {
+  const queued = await ctx.csProject.run(request);
+  expect(queued.record?.status).toBe("pending");
+  expect(queued.outputs).toEqual([]);
+  const id = queued.record?.id;
+  if (id === undefined) throw new Error("Expected pending record ID.");
+  await ctx.csProject.wait(request.project, [id]);
+  return ctx.csProject.getRecord(request.project, id);
+}
+
 describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () => {
   it("extracts first, timestamped, and last PNG frames and falls back on fragmented MP4", async () => {
     const { ctx, project, other } = await mountReal();
@@ -154,14 +169,14 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
     const twoColorPath = generateTwoColorVideo(scratch, "two-color.mp4", { withAudio: true });
     const videoId = await importVideoFile(ctx, project, twoColorPath, "two-color.mp4");
 
-    const first = await ctx.csProject.run({
+    const first = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: ASSET_OPERATIONS.grabStill,
       params: { at: "first" },
       inputs: [{ role: "video", ref: { asset: videoId } }],
     });
-    expect(first.record?.status).toBe("done");
+    expect(first.status).toBe("done");
     const firstId = first.outputs[0];
     if (firstId === undefined) throw new Error("Missing first still.");
     expect(ctx.csAsset.find(firstId)).toMatchObject({
@@ -175,7 +190,7 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
     expect(b1).toBeLessThan(40);
 
     // Numeric string timestamp at 1.5s lands inside the blue half.
-    const mid = await ctx.csProject.run({
+    const mid = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: ASSET_OPERATIONS.grabStill,
@@ -189,21 +204,21 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
     expect(r2).toBeLessThan(40);
 
     // Last frame also lands inside the blue half; identical canonical params reuse earlier outputs.
-    const last1 = await ctx.csProject.run({
+    const last1 = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: ASSET_OPERATIONS.grabStill,
       params: {},
       inputs: [{ role: "video", ref: { asset: videoId } }],
     });
-    const last2 = await ctx.csProject.run({
+    const last2 = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: ASSET_OPERATIONS.grabStill,
       params: { at: "last" },
       inputs: [{ role: "video", ref: { asset: videoId } }],
     });
-    const last3 = await ctx.csProject.run({
+    const last3 = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: ASSET_OPERATIONS.grabStill,
@@ -216,9 +231,9 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
     expect(bLast).toBeGreaterThan(200);
     expect(rLast).toBeLessThan(40);
     expect(last2.outputs[0]).toBe(last1Id);
-    expect(last2.record?.cost?.reused).toBe(false);
+    expect(last2.cost?.reused).toBe(false);
     expect(last3.outputs[0]).toBe(last2.outputs[0]);
-    expect(last3.record?.cost?.reused).toBe(true);
+    expect(last3.cost?.reused).toBe(true);
 
     // Fragmented MP4: force first two ffmpeg seek attempts to fail so full-decode fallback runs.
     const fragPath = generateTwoColorVideo(scratch, "fragmented.mp4", {
@@ -235,7 +250,7 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
       }
       return origRun(request);
     });
-    const fragStill = await ctx.csProject.run({
+    const fragStill = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: ASSET_OPERATIONS.grabStill,
@@ -243,7 +258,7 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
       inputs: [{ role: "video", ref: { asset: fragId } }],
     });
     spy.mockRestore();
-    expect(fragStill.record?.status).toBe("done");
+    expect(fragStill.status).toBe("done");
     const fragOut = fragStill.outputs[0];
     if (fragOut === undefined) throw new Error("Missing fragmented still.");
     const [, , bFrag] = sampleRgb(ctx.csAsset.path(fragOut));
@@ -261,7 +276,7 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
     ).rejects.toMatchObject({ code: "invalid_inputs" });
   });
 
-  it("cuts video segments with and without audio, reuses deterministic cuts, and fails out-of-range spans without storing files", async () => {
+  it("cuts video segments in the background without blocking immediate project edits", async () => {
     const { ctx, project } = await mountReal();
     const scratch = makeScratch();
     mkdirSync(scratch, { recursive: true });
@@ -271,14 +286,55 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
     const withAudioId = await importVideoFile(ctx, project, withAudioPath, "with-audio.mp4");
     const silentId = await importVideoFile(ctx, project, silentPath, "silent.mp4");
 
-    const cutAudio = await ctx.csProject.run({
+    // Hold a cut_segment ffmpeg run and confirm an immediate asset.tag completes without waiting for it.
+    const cutGate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const realFfmpegRun = ctx.csFfmpeg.run.bind(ctx.csFfmpeg);
+    const gateSpy = vi.spyOn(ctx.csFfmpeg, "run").mockImplementation(async (request) => {
+      entered.resolve();
+      await cutGate.promise;
+      return await realFfmpegRun(request);
+    });
+
+    const queuedCut = await ctx.csProject.run({
       ...userOrigin({ session: null }),
       project,
       operation: ASSET_OPERATIONS.cutSegment,
       params: { in_sec: 0.5, out_sec: 1.5 },
       inputs: [{ role: "video", ref: { asset: withAudioId } }],
     });
-    expect(cutAudio.record?.status).toBe("done");
+    expect(queuedCut.record?.status).toBe("pending");
+    await entered.promise;
+    const immediateTag = await ctx.csProject.run({
+      ...userOrigin({ session: null }),
+      project,
+      operation: ASSET_OPERATIONS.tag,
+      params: { add: ["hero"] },
+      inputs: [{ role: "asset", ref: { asset: withAudioId } }],
+    });
+    expect(immediateTag.record?.status).toBe("done");
+    const cutId = queuedCut.record?.id;
+    if (cutId === undefined) throw new Error("Missing queued cut ID.");
+    // Pipeline grab_still on the unfinished cut_segment record using `after: [cutId]`.
+    const queuedChainedStill = await ctx.csProject.run({
+      ...userOrigin({ session: null }),
+      project,
+      after: [cutId],
+      operation: ASSET_OPERATIONS.grabStill,
+      params: { at: "last" },
+      inputs: [{ role: "video", ref: { record: cutId, output: 0 } }],
+    });
+    expect(queuedChainedStill.record?.status).toBe("pending");
+    const chainedStillId = queuedChainedStill.record?.id;
+    if (chainedStillId === undefined) throw new Error("Missing chained still ID.");
+    cutGate.resolve();
+    gateSpy.mockRestore();
+    await ctx.csProject.wait(project, [cutId, chainedStillId]);
+    const chainedStill = ctx.csProject.getRecord(project, chainedStillId);
+    expect(chainedStill.status).toBe("done");
+    expect(chainedStill.outputs).toHaveLength(1);
+    const cutAudio = ctx.csProject.getRecord(project, cutId);
+    expect(cutAudio.status).toBe("done");
     const segId = cutAudio.outputs[0];
     if (segId === undefined) throw new Error("Missing cut segment.");
     expect(ctx.csAsset.find(segId)).toMatchObject({
@@ -293,7 +349,7 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
     expect(segProbe.durationSec ?? 0).toBeLessThan(1.3);
 
     // Deterministic reuse returns the same segment ID.
-    const cutAgain = await ctx.csProject.run({
+    const cutAgain = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: ASSET_OPERATIONS.cutSegment,
@@ -301,17 +357,17 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
       inputs: [{ role: "video", ref: { asset: withAudioId } }],
     });
     expect(cutAgain.outputs).toEqual([segId]);
-    expect(cutAgain.record?.cost?.reused).toBe(true);
+    expect(cutAgain.cost?.reused).toBe(true);
 
     // Silent video cut works without failing on missing audio stream.
-    const cutSilent = await ctx.csProject.run({
+    const cutSilent = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: ASSET_OPERATIONS.cutSegment,
       params: { in_sec: 0, out_sec: 0.8 },
       inputs: [{ role: "video", ref: { asset: silentId } }],
     });
-    expect(cutSilent.record?.status).toBe("done");
+    expect(cutSilent.status).toBe("done");
     const silentSeg = cutSilent.outputs[0];
     if (silentSeg === undefined) throw new Error("Missing silent segment.");
     expect((await ctx.csFfmpeg.probe(ctx.csAsset.path(silentSeg))).hasAudio).toBe(false);
@@ -324,7 +380,7 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
       "objects",
     );
     const beforeFiles = readdirSync(objectsDir).length;
-    const outOfRange = await ctx.csProject.run({
+    const outOfRange = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: ASSET_OPERATIONS.cutSegment,
@@ -332,8 +388,8 @@ describe.skipIf(!ffmpegAvailable)("asset video operations with real ffmpeg", () 
       inputs: [{ role: "video", ref: { asset: withAudioId } }],
     });
     expect(outOfRange.outputs).toEqual([]);
-    expect(outOfRange.record?.status).toBe("failed");
-    expect(outOfRange.record?.error).toMatchObject({
+    expect(outOfRange.status).toBe("failed");
+    expect(outOfRange.error).toMatchObject({
       code: "operation_failed",
       message: expect.stringContaining("between 5s and 6s"),
     });

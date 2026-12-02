@@ -231,7 +231,7 @@ function parseSpeedParams(
   return { durationSec };
 }
 
-function resolveInputAudio(request: RunRequest, state: ProjectState): AssetId {
+function resolveInputAudio(request: RunRequest, state: ProjectState): AssetId | null {
   const audioInputs = request.inputs.filter((input) => input.role === "audio");
   const [only] = audioInputs;
   if (audioInputs.length !== 1 || only === undefined) {
@@ -241,7 +241,14 @@ function resolveInputAudio(request: RunRequest, state: ProjectState): AssetId {
   if ("asset" in ref) return ref.asset;
   if ("record" in ref) {
     const producer = state.components.proj.records.find((record) => record.id === ref.record);
-    const output = producer?.outputs[ref.output];
+    if (producer === undefined) {
+      throw new ProjectError(
+        "invalid_inputs",
+        "Input does not name an audio asset of the current project history.",
+      );
+    }
+    if (producer.status === "pending" || producer.status === "running") return null;
+    const output = producer.outputs[ref.output];
     if (output !== undefined) return output;
   }
   throw new ProjectError(
@@ -258,8 +265,13 @@ function isInAssetSlice(state: ProjectState, asset: AssetId): boolean {
   return Object.hasOwn(items, asset);
 }
 
-function requireAudioAsset(request: RunRequest, state: ProjectState, deps: AudioEditDeps): AssetId {
+function requireAudioAsset(
+  request: RunRequest,
+  state: ProjectState,
+  deps: AudioEditDeps,
+): AssetId | null {
   const asset = resolveInputAudio(request, state);
+  if (asset === null) return null;
   if (!deps.hasAsset(asset)) {
     throw new ProjectError(
       "invalid_inputs",
@@ -292,6 +304,22 @@ function resolveRunInputPath(context: OperationContext, deps: AudioEditDeps): st
   }
   if (!deps.hasAsset(asset) || !isInAssetSlice(context.state, asset)) {
     throw new OperationFailure("invalid_inputs", "That audio asset is not in this project.");
+  }
+  const owned =
+    Object.hasOwn(context.state.components.proj.created_by, asset) ||
+    deps.path(asset, context.project) !== null;
+  if (!owned) {
+    throw new OperationFailure(
+      "invalid_inputs",
+      "That audio asset does not belong to this project.",
+    );
+  }
+  const facts = deps.facts(asset, context.project);
+  if (!facts.mime.toLowerCase().startsWith("audio/")) {
+    throw new OperationFailure(
+      "invalid_inputs",
+      `Asset ${String(asset).slice(0, 8)} is ${facts.mime}, not audio.`,
+    );
   }
   const ownOrSharedPath = deps.path(asset, context.project) ?? deps.path(asset);
   if (ownOrSharedPath !== null) return ownOrSharedPath;
@@ -567,8 +595,18 @@ export function audioEditOperations(deps: AudioEditDeps): OperationSpec[] {
     // Silence-based splitting also depends on plugin Config (pauseDb, minPauseSec), which reuse checks do not compare.
     deterministic: false,
     resource: "cpu",
+    background: true,
     agent: "run",
-    summarize: (record) => `split into ${String(record.outputs.length)} pieces`,
+    summarize: (record) => {
+      if (record.status === "done") {
+        return `split into ${String(record.outputs.length)} pieces`;
+      }
+      if (record.params["pieces"] !== undefined) {
+        return `split into ${shownParam(record.params["pieces"])} pieces`;
+      }
+      const cutCount = Array.isArray(record.params["at"]) ? record.params["at"].length : 0;
+      return `split at ${String(cutCount)} cut points`;
+    },
     precondition(request, state) {
       validateConfig(deps.config());
       parseSplitParams(request.params);
@@ -637,6 +675,7 @@ export function audioEditOperations(deps: AudioEditDeps): OperationSpec[] {
     outputs: [{ role: "audio", type: "audio" }],
     deterministic: true,
     resource: "cpu",
+    background: true,
     agent: "run",
     summarize: (record) =>
       record.params["speed"] === undefined

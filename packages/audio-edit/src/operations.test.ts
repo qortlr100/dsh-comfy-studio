@@ -13,8 +13,9 @@ import CsFfmpeg from "@cs/ffmpeg";
 import CsProject, {
   type AssetId,
   type ProjectId,
-  type RecordId,
+  type ProjectRecord,
   type RecordOrigin,
+  type RunRequest,
 } from "@cs/project";
 import { OTHER_SESSION, tempRoot, userOrigin } from "@cs/project/testing/support";
 import { chatProject, provideChatServices } from "@cs/project/testing/workspaces";
@@ -177,6 +178,16 @@ async function importFile(
   return brandString<AssetId>(res.outputs[0] ?? "");
 }
 
+async function runAndWait(ctx: Context, request: RunRequest): Promise<ProjectRecord> {
+  const queued = await ctx.csProject.run(request);
+  expect(queued.record?.status).toBe("pending");
+  expect(queued.outputs).toEqual([]);
+  const id = queued.record?.id;
+  if (id === undefined) throw new Error("Expected pending record ID.");
+  await ctx.csProject.wait(request.project, [id]);
+  return ctx.csProject.getRecord(request.project, id);
+}
+
 function pngBytes(): Buffer {
   // Minimal 1x1 RGB PNG.
   return Buffer.from(
@@ -240,6 +251,7 @@ describe("audio-edit pure helpers & specs", () => {
       const spec = ops.find((item) => item.name === opName);
       expect(spec).toBeDefined();
       expect(spec?.agent).toBe("run");
+      expect(spec?.background).toBe(true);
       expect(spec?.description.split(/\s+/).length).toBeLessThanOrEqual(110);
     }
 
@@ -405,16 +417,16 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
     const wavId = await importFile(ctx, project, speechLike, "audio/wav", "narration.wav");
 
     // Split into 2 pieces -> picks longest internal pause around 2.15s (between 1.70 and 2.60).
-    const split2 = await ctx.csProject.run({
+    const split2 = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.split,
       params: { pieces: 2 },
       inputs: [{ role: "audio", ref: { asset: wavId } }],
     });
-    expect(split2.record?.status).toBe("done");
+    expect(split2.status).toBe("done");
     expect(split2.outputs).toHaveLength(2);
-    const reportPieces = readPieces(split2.report);
+    const reportPieces = readPieces(split2.report ?? null);
     expect(reportPieces[0]?.start_sec).toBe(0);
     expect(reportPieces[0]?.end_sec).toBeGreaterThan(2.0);
     expect(reportPieces[0]?.end_sec).toBeLessThan(2.3);
@@ -431,7 +443,7 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
     }
 
     // Split into 3 pieces -> picks both internal pauses (~1.025s and ~2.15s), ignoring start & end silence.
-    const split3 = await ctx.csProject.run({
+    const split3 = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.split,
@@ -440,8 +452,8 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
     });
     expect(split3.outputs).toHaveLength(3);
 
-    // Split by explicit timestamps via `{ record, output }` style ref on a piece!
-    const cutByTime = await ctx.csProject.run({
+    // Split by explicit timestamps!
+    const cutByTime = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.split,
@@ -458,7 +470,7 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
     });
 
     // Too few pauses fails with operation_failed and imports zero outputs.
-    const tooFew = await ctx.csProject.run({
+    const tooFew = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.split,
@@ -466,22 +478,22 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
       inputs: [{ role: "audio", ref: { asset: wavId } }],
     });
     expect(tooFew.outputs).toEqual([]);
-    expect(tooFew.record?.status).toBe("failed");
-    expect(tooFew.record?.error).toMatchObject({
+    expect(tooFew.status).toBe("failed");
+    expect(tooFew.error).toMatchObject({
       code: "operation_failed",
       message: expect.stringContaining("too few"),
     });
 
     // Timestamp past end fails with operation_failed.
-    const pastEnd = await ctx.csProject.run({
+    const pastEnd = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.split,
       params: { at: [9.5] },
       inputs: [{ role: "audio", ref: { asset: wavId } }],
     });
-    expect(pastEnd.record?.status).toBe("failed");
-    expect(pastEnd.record?.error?.code).toBe("operation_failed");
+    expect(pastEnd.status).toBe("failed");
+    expect(pastEnd.error?.code).toBe("operation_failed");
 
     // Embedded file tags shaped like silencedetect output are cleared and ignored (no false pauses).
     const scratch = makeScratch();
@@ -508,15 +520,15 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
       "audio/mpeg",
       "tagged.mp3",
     );
-    const taggedSplit = await ctx.csProject.run({
+    const taggedSplit = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.split,
       params: { pieces: 2 },
       inputs: [{ role: "audio", ref: { asset: taggedId } }],
     });
-    expect(taggedSplit.record?.status).toBe("failed");
-    expect(taggedSplit.record?.error?.message).toContain("0 pauses between sounds");
+    expect(taggedSplit.status).toBe("failed");
+    expect(taggedSplit.error?.message).toContain("0 pauses between sounds");
   });
 
   it("decodes MP3 and unheadered live WebM streams to measure exact audio length before splitting", async () => {
@@ -562,28 +574,28 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
     const webmId = await importFile(ctx, project, webmBytes, "audio/webm", "live.webm");
 
     // Live WebM has null container duration yet splits cleanly via decoded WAV.
-    const webmSplit = await ctx.csProject.run({
+    const webmSplit = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.split,
       params: { pieces: 2 },
       inputs: [{ role: "audio", ref: { asset: webmId } }],
     });
-    expect(webmSplit.record?.status).toBe("done");
+    expect(webmSplit.status).toBe("done");
     expect(webmSplit.outputs).toHaveLength(2);
 
-    const mp3Split = await ctx.csProject.run({
+    const mp3Split = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.split,
       params: { pieces: 2 },
       inputs: [{ role: "audio", ref: { asset: mp3Id } }],
     });
-    expect(mp3Split.record?.status).toBe("done");
+    expect(mp3Split.status).toBe("done");
     expect(mp3Split.outputs).toHaveLength(2);
   });
 
-  it("changes speed with chained atempo preserving pitch, fits target duration_sec, and reuses deterministic calls", async () => {
+  it("changes speed in background with chained atempo preserving pitch, fits target duration_sec, and reuses deterministic calls", async () => {
     const { ctx, project } = await mountReal();
     const wavId = await importFile(
       ctx,
@@ -593,15 +605,63 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
       "tone.wav",
     );
 
-    // Speed 4x (> 2 requires chained atempo=2,atempo=2) keeps pitch around 440 Hz and cuts duration to ~0.5s.
-    const fast = await ctx.csProject.run({
+    // Hold a speed ffmpeg run and confirm an immediate asset.tag completes without waiting behind it.
+    const speedGate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const realFfmpegRun = ctx.csFfmpeg.run.bind(ctx.csFfmpeg);
+    const gateSpy = vi.spyOn(ctx.csFfmpeg, "run").mockImplementation(async (request) => {
+      entered.resolve();
+      await speedGate.promise;
+      return await realFfmpegRun(request);
+    });
+
+    const queuedFast = await ctx.csProject.run({
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.speed,
       params: { speed: 4 },
       inputs: [{ role: "audio", ref: { asset: wavId } }],
     });
-    expect(fast.record?.status).toBe("done");
+    expect(queuedFast.record?.status).toBe("pending");
+    await entered.promise;
+    const immediateTag = await ctx.csProject.run({
+      ...userOrigin({ session: null }),
+      project,
+      operation: ASSET_OPERATIONS.tag,
+      params: { add: ["sfx"] },
+      inputs: [{ role: "asset", ref: { asset: wavId } }],
+    });
+    expect(immediateTag.record?.status).toBe("done");
+    const fastIdRecord = queuedFast.record?.id;
+    if (fastIdRecord === undefined) throw new Error("Missing queued fast record ID.");
+    // Pipeline split on the unfinished speed record using `after: [fastIdRecord]`.
+    const queuedChainedSplit = await ctx.csProject.run({
+      ...userOrigin({ session: null }),
+      project,
+      after: [fastIdRecord],
+      operation: AUDIOEDIT_OPERATIONS.split,
+      params: { at: [0.25] },
+      inputs: [{ role: "audio", ref: { record: fastIdRecord, output: 0 } }],
+    });
+    expect(queuedChainedSplit.record?.status).toBe("pending");
+    const chainedSplitId = queuedChainedSplit.record?.id;
+    if (chainedSplitId === undefined) throw new Error("Missing queued split ID.");
+    const splitSpec = ctx.csProject
+      .listOperations()
+      .find((spec) => spec.name === AUDIOEDIT_OPERATIONS.split);
+    expect(queuedChainedSplit.record && splitSpec?.summarize(queuedChainedSplit.record)).toBe(
+      "split at 1 cut points",
+    );
+    speedGate.resolve();
+    gateSpy.mockRestore();
+
+    await ctx.csProject.wait(project, [fastIdRecord, chainedSplitId]);
+    const chainedSplit = ctx.csProject.getRecord(project, chainedSplitId);
+    expect(chainedSplit.status).toBe("done");
+    expect(chainedSplit.outputs).toHaveLength(2);
+    expect(splitSpec?.summarize(chainedSplit)).toBe("split into 2 pieces");
+    const fast = ctx.csProject.getRecord(project, fastIdRecord);
+    expect(fast.status).toBe("done");
     const fastId = fast.outputs[0];
     if (fastId === undefined) throw new Error("Missing fast output.");
     expect(ctx.csAsset.find(fastId)).toMatchObject({ mime: "audio/wav", name: "speed.wav" });
@@ -613,7 +673,7 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
     expect(fastHz).toBeLessThan(470);
 
     // Deterministic reuse returns the same output with cost.reused: true.
-    const fastReuse = await ctx.csProject.run({
+    const fastReuse = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.speed,
@@ -621,24 +681,24 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
       inputs: [{ role: "audio", ref: { asset: wavId } }],
     });
     expect(fastReuse.outputs).toEqual([fastId]);
-    expect(fastReuse.record?.cost?.reused).toBe(true);
+    expect(fastReuse.cost?.reused).toBe(true);
 
     // Target duration_sec fits 2.0s audio into 4.0s (speed 0.5) using `<record>#<n>` ref too.
-    const fitted = await ctx.csProject.run({
+    const fitted = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.speed,
       params: { duration_sec: 4.0 },
       inputs: [{ role: "audio", ref: { asset: wavId } }],
     });
-    expect(fitted.record?.status).toBe("done");
+    expect(fitted.status).toBe("done");
     expect(fitted.report).toMatchObject({ speed: 0.5 });
     const fittedProbe = await ctx.csFfmpeg.probe(ctx.csAsset.path(fitted.outputs[0] ?? wavId));
     expect(fittedProbe.durationSec ?? 0).toBeGreaterThan(3.9);
     expect(fittedProbe.durationSec ?? 0).toBeLessThan(4.1);
 
     // Target duration requiring speed > 100 fails with operation_failed.
-    const impossible = await ctx.csProject.run({
+    const impossible = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.speed,
@@ -646,8 +706,8 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
       inputs: [{ role: "audio", ref: { asset: wavId } }],
     });
     expect(impossible.outputs).toEqual([]);
-    expect(impossible.record?.status).toBe("failed");
-    expect(impossible.record?.error?.code).toBe("operation_failed");
+    expect(impossible.status).toBe("failed");
+    expect(impossible.error?.code).toBe("operation_failed");
 
     // Scratch copy fallback works when AssetStore has no local file path on disk (asset owned via created_by).
     const assets = ctx.csProject.assets();
@@ -657,7 +717,7 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
       return realPath(id, proj);
     });
     // Also chain a `{ record, output }` ref on fast.outputs[0].
-    const recRefSplit = await ctx.csProject.run({
+    const recRefSplit = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.split,
@@ -665,12 +725,12 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
       inputs: [
         {
           role: "audio",
-          ref: { record: fast.record?.id ?? brandString<RecordId>("x"), output: 0 },
+          ref: { record: fast.id, output: 0 },
         },
       ],
     });
     spy.mockRestore();
-    expect(recRefSplit.record?.status).toBe("done");
+    expect(recRefSplit.status).toBe("done");
     expect(recRefSplit.outputs).toHaveLength(2);
   });
 });

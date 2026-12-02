@@ -6,7 +6,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import CsAsset, { ASSET_OPERATIONS } from "@cs/asset";
-import CsProject, { type AssetId, type ProjectId } from "@cs/project";
+import CsProject, {
+  type AssetId,
+  type ProjectId,
+  type ProjectRecord,
+  type RunRequest,
+} from "@cs/project";
 import { tempRoot, userOrigin } from "@cs/project/testing/support";
 import { provideChatServices } from "@cs/project/testing/workspaces";
 import { Context } from "@deepseek-ai/cordis";
@@ -57,6 +62,16 @@ async function importAudio(
   return brandString<AssetId>(res.outputs[0] ?? "");
 }
 
+async function runAndWait(ctx: Context, request: RunRequest): Promise<ProjectRecord> {
+  const queued = await ctx.csProject.run(request);
+  expect(queued.record?.status).toBe("pending");
+  expect(queued.outputs).toEqual([]);
+  const id = queued.record?.id;
+  if (id === undefined) throw new Error("Expected pending record ID.");
+  await ctx.csProject.wait(request.project, [id]);
+  return ctx.csProject.getRecord(request.project, id);
+}
+
 describe("CsAudioEdit service", () => {
   it("validates Config defaults and registers/unregisters component and operations", async () => {
     expect(Config({})).toEqual({ pauseDb: -35, minPauseSec: 0.3 });
@@ -82,10 +97,12 @@ describe("CsAudioEdit service", () => {
     expect(ctx.csAudioEdit).toBeInstanceOf(CsAudioEdit);
     expect(() => ctx.csProject.registerComponent(AUDIOEDIT_COMPONENT)).toThrow();
     const ops = ctx.csProject.listOperations();
-    expect(ops.find((spec) => spec.name === AUDIOEDIT_OPERATIONS.split)?.label).toBe("오디오 분할");
-    expect(ops.find((spec) => spec.name === AUDIOEDIT_OPERATIONS.speed)?.label).toBe(
-      "오디오 배속 조절",
-    );
+    const splitSpec = ops.find((spec) => spec.name === AUDIOEDIT_OPERATIONS.split);
+    const speedSpec = ops.find((spec) => spec.name === AUDIOEDIT_OPERATIONS.speed);
+    expect(splitSpec?.label).toBe("오디오 분할");
+    expect(splitSpec?.background).toBe(true);
+    expect(speedSpec?.label).toBe("오디오 배속 조절");
+    expect(speedSpec?.background).toBe(true);
 
     await fork.dispose();
     const removeAgain = ctx.csProject.registerComponent(AUDIOEDIT_COMPONENT);
@@ -123,7 +140,7 @@ describe("CsAudioEdit service", () => {
     ).id;
     const asset = await importAudio(ctx, project, minimalWav(), "audio/wav", "clip.wav");
 
-    const split = await ctx.csProject.run({
+    const split = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.split,
@@ -131,10 +148,10 @@ describe("CsAudioEdit service", () => {
       inputs: [{ role: "audio", ref: { asset } }],
     });
     expect(split.outputs).toEqual([]);
-    expect(split.record?.status).toBe("failed");
-    expect(split.record?.error?.code).toBe("ffmpeg_unavailable");
+    expect(split.status).toBe("failed");
+    expect(split.error?.code).toBe("ffmpeg_unavailable");
 
-    const speed = await ctx.csProject.run({
+    const speed = await runAndWait(ctx, {
       ...userOrigin({ session: null }),
       project,
       operation: AUDIOEDIT_OPERATIONS.speed,
@@ -142,7 +159,7 @@ describe("CsAudioEdit service", () => {
       inputs: [{ role: "audio", ref: { asset } }],
     });
     expect(speed.outputs).toEqual([]);
-    expect(speed.record?.status).toBe("failed");
-    expect(speed.record?.error?.code).toBe("ffmpeg_unavailable");
+    expect(speed.status).toBe("failed");
+    expect(speed.error?.code).toBe("ffmpeg_unavailable");
   });
 });
