@@ -1,7 +1,12 @@
 import type { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it } from "vitest";
 import { SESSION_SOURCE, hostOf } from "./host.ts";
-import { AGENT_PRESET } from "./ids.ts";
+import {
+  AGENT_PRESET,
+  CHAT_TAB_KIND,
+  RIGHT_ASSETS_TAB_KIND,
+  RIGHT_HISTORY_TAB_KIND,
+} from "./ids.ts";
 import { strings } from "./strings.ts";
 
 const store = <T>(value: T) => ({ getSnapshot: () => value, subscribe: () => () => {} });
@@ -16,6 +21,12 @@ function fakeContext(
     archiveError?: unknown;
     /** dsh's answer to a search, or what it throws. */
     searched?: unknown;
+    /** Mounted right-panel session id. */
+    mountedSession?: string;
+    /** Currently open right tabs per session. */
+    openTabs?: Record<string, Array<{ id: string; kind: string }>>;
+    /** Registered right tab kinds. */
+    registeredTabs?: readonly string[];
   } = {},
 ) {
   const calls: unknown[][] = [];
@@ -71,7 +82,17 @@ function fakeContext(
       },
       searchResultLimit: 20,
     },
-    sidebarRight: { mounted: store(undefined) },
+    sidebarRight: {
+      mounted: store(options.mountedSession),
+      tabsIn: (sessionId: string) => options.openTabs?.[sessionId] ?? [],
+      openTab: (kind: string, tabOptions?: unknown) => {
+        calls.push(["openTab", kind, tabOptions]);
+      },
+    },
+    sidebarRightTabs: {
+      get: (kind: string) =>
+        (options.registeredTabs ?? [CHAT_TAB_KIND]).includes(kind) ? { kind } : undefined,
+    },
     uiWorkspace: {
       openWorkspace: (...args: unknown[]) => {
         calls.push(args);
@@ -113,6 +134,29 @@ describe("hostOf", () => {
     expect(host.sessionPreset("s1")).toBe("standard");
     expect(host.sessionPreset("s2")).toBeUndefined();
     expect(host.sessionPreset("nope")).toBeUndefined();
+  });
+
+  it("seeds registered right tabs on first open while replacing guide and focusing requested tab", () => {
+    const { ctx, calls } = fakeContext({
+      mountedSession: "s1",
+      openTabs: { s1: [{ id: "tab-guide", kind: "guide" }] },
+      registeredTabs: [CHAT_TAB_KIND, RIGHT_ASSETS_TAB_KIND, RIGHT_HISTORY_TAB_KIND],
+    });
+    hostOf(ctx).openRightTab?.(RIGHT_ASSETS_TAB_KIND);
+    expect(calls).toEqual([
+      ["openTab", CHAT_TAB_KIND, { replaceTab: "tab-guide" }],
+      ["openTab", RIGHT_ASSETS_TAB_KIND, undefined],
+      ["openTab", RIGHT_HISTORY_TAB_KIND, undefined],
+      ["openTab", RIGHT_ASSETS_TAB_KIND, undefined],
+    ]);
+
+    const alreadyOpen = fakeContext({
+      mountedSession: "s1",
+      openTabs: { s1: [{ id: "t1", kind: CHAT_TAB_KIND }] },
+      registeredTabs: [CHAT_TAB_KIND, RIGHT_ASSETS_TAB_KIND, RIGHT_HISTORY_TAB_KIND],
+    });
+    hostOf(alreadyOpen.ctx).openRightTab?.(RIGHT_HISTORY_TAB_KIND);
+    expect(alreadyOpen.calls).toEqual([["openTab", RIGHT_HISTORY_TAB_KIND, undefined]]);
   });
 
   it("selects a preset by naming the blank session for dsh to reuse", async () => {

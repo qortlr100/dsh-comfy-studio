@@ -478,6 +478,21 @@ export default class CsProject extends Service {
   }
 
   /**
+   * Register an existing ComfyStudio project folder (holding `.comfy-studio/records.jsonl`) as a DSH Workspace and
+   * attach any stored or live chat sessions whose working directory is the folder. If the folder was not registered
+   * yet, recover any unfinished records left on disk.
+   * @param folder - an existing ComfyStudio project folder.
+   * @param title - optional title when registering a new Workspace; defaults to the folder name with a numeric suffix
+   *   when another listed project already uses that title.
+   * @returns the project's metadata.
+   */
+  async adoptProject(folder: string, title?: string): Promise<ProjectInfo> {
+    const { info, adopted } = await this.folders.adopt(folder, title);
+    if (adopted) await this.runner.recoverProject(info.id);
+    return info;
+  }
+
+  /**
    * Open a project: check that it exists and return its metadata. Writes no record; the caller remembers which project
    * a session works on.
    * @param project - the project.

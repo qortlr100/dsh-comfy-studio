@@ -9,6 +9,15 @@
 import type {} from "@deepseek-ai/cordis";
 import type { WireCatalogEntry, WireHistory, WireProposalDecision, WireState } from "@cs/api/wire";
 import type { ProjectRecord, RecordProgress } from "@cs/project/types";
+import type { ViewFields } from "./center-view.ts";
+
+export {
+  CS_ASSET_DRAG_MIME,
+  CS_ASSET_KIND_DRAG_MIME,
+  RIGHT_ASSETS_TAB_KIND,
+  RIGHT_HISTORY_TAB_KIND,
+} from "./center-view.ts";
+export type { CenterViewRequest, ViewFields } from "./center-view.ts";
 
 /** A value with the two members the slot renderer turns into a `use<Name>(selector)` hook. */
 export interface Observable<T> {
@@ -157,15 +166,26 @@ export interface ShellService {
    * Empty before the first read; read and re-read together with `operationLabels`.
    */
   readonly operations: Observable<readonly OperationInfo[]>;
-  /**
-   * The progress of the open project's unfinished records (`WireState.progress`, then the stream's `progress` events).
+  /** The progress of the open project's unfinished records (`WireState.progress`, then the stream's `progress` events).
    * A change of it is not a change of `project`: a tick reaches only the views that read this one. Empty before the
    * first read and on the home page; a record that ended is dropped by the next state read.
    */
   readonly progress: Observable<ProgressMap>;
+  /** Custom URL-hash fields beyond `project`, `view`, and `session`. */
+  readonly viewFields: Observable<ViewFields>;
   readonly api: ViewApi;
   /** The routes of no project; they work with no project open. */
   readonly globalApi: GlobalApi;
+  /** Update the URL-hash custom fields for the active center view; null/undefined/empty removes a key. */
+  setViewFields(
+    this: void,
+    patch: Readonly<Record<string, string | null | undefined>>,
+    options?: { history?: "push" | "replace" },
+  ): void;
+  /** Switch the center view tab of the open project and pass an optional one-shot focus target. */
+  openView(this: void, viewId: string, target?: Readonly<Record<string, unknown>>): void;
+  /** Expand the right panel on the requested tab kind (`cs-chat`, `cs-right-assets`, `cs-right-history`). */
+  showRightTab(this: void, kind: string): void;
   /** Re-read the open project's state now, for a change no stream event reports. */
   refresh(this: void): void;
   /** Show a failure in the shell's toast. An `Error` shows its message. */

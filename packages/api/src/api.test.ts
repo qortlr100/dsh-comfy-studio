@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import CsCatalog from "@cs/catalog";
 import { ProjectError, type ProjectEvent, type ProjectId, type ProjectRecord } from "@cs/project";
@@ -1239,6 +1240,49 @@ describe("project management", () => {
     const restored = await f.api.createProject({ folder: path });
     expect(restored.path).toBe(path);
     expect(notesOf(f, restored.id)).toEqual(["kept"]);
+  });
+
+  it("opens an existing .comfy-studio folder via POST /api/cs/projects/open without adding records", async () => {
+    const f = await mountApi();
+    const project = await f.newProject("Existing");
+    await addNote(f, project, "episode-1");
+    const originalRecords = f.api.getState(project).components.proj.records.length;
+    const { path } = defined(f.api.listProjects()[0]);
+    await f.api.removeProject({ project });
+
+    const opened = await f.call(ROUTES.projectOpen, { json: { folder: path } });
+    expect(opened.status).toBe(200);
+    const body = asRecord(opened.json);
+    expect(body["path"]).toBe(path);
+    expect(body["title"]).toBe("Existing");
+    const restoredId = standIn<ProjectId>(body["id"]);
+    expect(notesOf(f, restoredId)).toEqual(["episode-1"]);
+    expect(f.api.getState(restoredId).components.proj.records).toHaveLength(originalRecords);
+
+    // Calling open on an already-listed project is idempotent.
+    const again = await f.call(ROUTES.projectOpen, { json: { folder: path } });
+    expect(again.status).toBe(200);
+    expect(asRecord(again.json)["id"]).toBe(restoredId);
+
+    const empty = join(path, "..", "not-a-project");
+    mkdirSync(empty, { recursive: true });
+    for (const payload of [
+      {},
+      { folder: "" },
+      { folder: "   " },
+      { folder: join(path, "..", "missing-dir") },
+      { folder: empty },
+    ]) {
+      const bad = await f.call(ROUTES.projectOpen, { json: payload });
+      expect(bad.status).toBe(400);
+      expect(asRecord(bad.json)["code"]).toBe("invalid_params");
+    }
+    const broken = join(path, "..", "broken-open");
+    mkdirSync(join(broken, ".comfy-studio"), { recursive: true });
+    writeFileSync(join(broken, ".comfy-studio", "records.jsonl"), "not-json\n");
+    const corrupt = await f.call(ROUTES.projectOpen, { json: { folder: broken } });
+    expect(corrupt.status).toBe(400);
+    expect(asRecord(corrupt.json)["code"]).toBe("invalid_params");
   });
 });
 

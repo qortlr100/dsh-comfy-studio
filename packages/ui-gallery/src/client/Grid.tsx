@@ -5,6 +5,7 @@ import { Tag } from "@deepseek-ai/dsh-client-ui-primitives";
 import { MediaThumb } from "@cs/ui-kit";
 import type { GalleryItem } from "./contract.ts";
 import styles from "./Grid.module.css";
+import { CS_ASSET_DRAG_MIME, CS_ASSET_KIND_DRAG_MIME } from "./ids.ts";
 import { strings } from "./strings.ts";
 
 /** How a click changes the selection: a plain click, ctrl/cmd, or shift. */
@@ -55,8 +56,15 @@ export function Grid({ items, selected, onSelect, marker = true }: GridProps) {
         <div
           key={item.id}
           className={styles.cell}
+          draggable
           data-cs-asset={item.id}
           data-cs-asset-review={item.review}
+          onDragStart={(event) => {
+            event.dataTransfer.setData(CS_ASSET_DRAG_MIME, item.id);
+            event.dataTransfer.setData(CS_ASSET_KIND_DRAG_MIME, item.kind);
+            event.dataTransfer.setData("text/plain", item.name);
+            event.dataTransfer.effectAllowed = "copyMove";
+          }}
         >
           <MediaThumb
             kind={item.kind}

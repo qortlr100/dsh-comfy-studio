@@ -34,6 +34,7 @@ import type {
  * facts; facts null and a problem when its server did not answer.
  */
 export type { CatalogSummaryItem as WireCatalogEntry } from "@cs/catalog/types";
+export type { WireProjectCover, WireProjectSummary } from "./summaries.ts";
 
 /** An asset as the asset store describes it. */
 export interface WireAsset {

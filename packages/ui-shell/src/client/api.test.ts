@@ -108,6 +108,22 @@ describe("createShellClient", () => {
     await expect(fake(new Response("")).client.removeProject("p")).rejects.toThrow();
   });
 
+  it("lists project summaries and opens existing folders", async () => {
+    const summary = {
+      project: "p1",
+      cover: { asset: "a1", mime: "image/png" },
+      edited_at: "2026-01-02T00:00:00.000Z",
+    };
+    const sumCall = fake(json([summary]));
+    await expect(sumCall.client.listProjectSummaries?.()).resolves.toEqual([summary]);
+    expect(sumCall.calls[0]?.url).toBe("/api/cs/projects/summary");
+
+    const openCall = fake(json(project));
+    await expect(openCall.client.openProjectFolder?.("/p", "Title")).resolves.toEqual(project);
+    expect(openCall.calls[0]?.url).toBe("/api/cs/projects/open");
+    expect(JSON.parse(bodyOf(openCall.calls[0]))).toEqual({ folder: "/p", title: "Title" });
+  });
+
   it("lets a network failure through", async () => {
     const client = createShellClient(() => Promise.reject(new TypeError("offline")));
     await expect(client.listProjects()).rejects.toThrow("offline");

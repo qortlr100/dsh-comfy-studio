@@ -400,3 +400,18 @@ describe("a torn last line of the index", () => {
     expect(readFileSync(index, "utf8").endsWith("\n")).toBe(true);
   });
 });
+
+describe("AssetFiles.forget", () => {
+  it("drops cached entries for a project so a later lookup re-reads from disk", () => {
+    const store = testStore();
+    const project = store.addProject("p1");
+    const first = store.files.importAsset(project, Buffer.from("one"), PNG, null);
+    expect(store.files.has(first)).toBe(true);
+    const index = join(store.root, "p1", PROJECT_DIR, "assets", "index.jsonl");
+    writeFileSync(index, "");
+    expect(store.files.has(first)).toBe(true);
+    store.files.forget(project);
+    expect(store.files.has(first)).toBe(false);
+    expect(() => store.files.forget(brandString<ProjectId>("missing"))).toThrow(ProjectError);
+  });
+});

@@ -129,31 +129,7 @@ export class RecordStore {
    */
   private open(project: ProjectId): LoadedProject {
     const dir = join(this.folders.get(project).path, PROJECT_DIR);
-    const loaded: LoadedProject = { dir, records: new Map(), order: [], line: null };
-    for (const line of readFileSync(join(dir, "records.jsonl"), "utf8").split("\n")) {
-      if (line === "") continue;
-      // Every line was written by this store, in its own record format.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      const parsed = JSON.parse(line) as ProjectRecord | RecordUpdate;
-      if ("update" in parsed) {
-        const record = loaded.records.get(parsed.update);
-        if (record === undefined)
-          throw new Error(
-            `${join(dir, "records.jsonl")}: update line for unknown record ${parsed.update}`,
-          );
-        applyUpdate(record, parsed);
-      } else {
-        loaded.records.set(parsed.id, parsed);
-        loaded.order.push(parsed.id);
-      }
-    }
-    const linePath = join(dir, "line.json");
-    const last = loaded.order.at(-1);
-    if (existsSync(linePath))
-      // line.json was written by this store, in its own format.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      loaded.line = JSON.parse(readFileSync(linePath, "utf8")) as ProjectLine;
-    else if (last !== undefined) loaded.line = { tip: last, at: last };
+    const loaded = readProjectDir(dir);
     this.projects.set(project, loaded);
     return loaded;
   }
@@ -503,4 +479,84 @@ export class RecordStore {
 function applyUpdate(record: ProjectRecord, update: RecordUpdate): void {
   const { update: _id, ...fields } = update;
   Object.assign(record, fields);
+}
+
+/**
+ * Replay `<folder>/.comfy-studio/` into memory without storing it in {@link RecordStore}.
+ * @param dir - the `.comfy-studio/` directory.
+ * @returns the loaded records and position.
+ */
+function readProjectDir(dir: string): LoadedProject {
+  const recordsFile = join(dir, "records.jsonl");
+  const loaded: LoadedProject = { dir, records: new Map(), order: [], line: null };
+  for (const line of readFileSync(recordsFile, "utf8").split("\n")) {
+    if (line === "") continue;
+    // Every line was written by this store, in its own record format.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const parsed = JSON.parse(line) as ProjectRecord | RecordUpdate;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error(`${recordsFile}: line must be a JSON object.`);
+    }
+    if ("update" in parsed) {
+      if (typeof parsed.update !== "string" || parsed.update === "") {
+        throw new Error(`${recordsFile}: update line lacks a record ID.`);
+      }
+      const record = loaded.records.get(parsed.update);
+      if (record === undefined)
+        throw new Error(`${recordsFile}: update line for unknown record ${parsed.update}`);
+      applyUpdate(record, parsed);
+    } else {
+      if (typeof parsed.id !== "string" || parsed.id === "") {
+        throw new Error(`${recordsFile}: record line lacks an ID.`);
+      }
+      loaded.records.set(parsed.id, parsed);
+      loaded.order.push(parsed.id);
+    }
+  }
+  const linePath = join(dir, "line.json");
+  const last = loaded.order.at(-1);
+  if (existsSync(linePath)) {
+    // line.json was written by this store, in its own format.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const parsedLine = JSON.parse(readFileSync(linePath, "utf8")) as ProjectLine;
+    if (
+      typeof parsedLine !== "object" ||
+      parsedLine === null ||
+      Array.isArray(parsedLine) ||
+      typeof parsedLine.tip !== "string" ||
+      typeof parsedLine.at !== "string" ||
+      (loaded.order.length > 0 &&
+        (!loaded.records.has(parsedLine.tip) || !loaded.records.has(parsedLine.at)))
+    ) {
+      throw new Error(`${linePath}: invalid line state.`);
+    }
+    loaded.line = parsedLine;
+  } else if (last !== undefined) {
+    loaded.line = { tip: last, at: last };
+  }
+  return loaded;
+}
+
+/**
+ * Verify that `<folder>/.comfy-studio/` holds a readable project before registering its Workspace.
+ * @param dir - the `.comfy-studio/` directory.
+ * @throws ProjectError `invalid_params` when `records.jsonl` is absent or unreadable.
+ */
+export function inspectProjectDir(dir: string): void {
+  const recordsFile = join(dir, "records.jsonl");
+  if (!existsSync(recordsFile)) {
+    throw new ProjectError(
+      "invalid_params",
+      `Folder '${dir}' is not a ComfyStudio project (missing records.jsonl).`,
+    );
+  }
+  try {
+    readProjectDir(dir);
+  } catch (error) {
+    if (error instanceof ProjectError) throw error;
+    throw new ProjectError(
+      "invalid_params",
+      `Folder '${dir}' has unreadable project data: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }

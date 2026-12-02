@@ -33,9 +33,10 @@ import { NewProjectButton } from "./NewProjectButton.tsx";
 import { openEventSource } from "./event-stream.ts";
 import { createProjectFeed } from "./project-feed.ts";
 import { createConversationSearch } from "./search.ts";
-import type { ShellService } from "./service.ts";
+import type { Observable, ShellService, ViewFields } from "./service.ts";
 import { createShellStore } from "./store.ts";
 import { strings } from "./strings.ts";
+import { installUndoKeys } from "./undo-keys.ts";
 import { createFeedReads, createGlobalApi, createViewApi } from "./view-api.ts";
 import { followCenterViews } from "./views.ts";
 
@@ -85,6 +86,19 @@ export function apply(ctx: Context): void {
   const api = createViewApi(fetchImpl, feed.project.getSnapshot);
   const actions = createActions(ctx, store, client, readProjects, api);
 
+  const viewFields: Observable<ViewFields> = {
+    getSnapshot: () => store.getSnapshot().viewFields,
+    subscribe(listener) {
+      let current = store.getSnapshot().viewFields;
+      return store.subscribe(() => {
+        const next = store.getSnapshot().viewFields;
+        if (next === current) return;
+        current = next;
+        listener();
+      });
+    },
+  };
+
   // The service the screen packages inject (docs/archive/PLAN_3-2.md "계약 ①").
   const service: ShellService = {
     project: feed.project,
@@ -92,8 +106,12 @@ export function apply(ctx: Context): void {
     operationLabels: feed.operationLabels,
     operations: feed.operations,
     progress: feed.progress,
+    viewFields,
     api,
     globalApi: createGlobalApi(fetchImpl),
+    setViewFields: actions.setViewFields,
+    openView: actions.openView,
+    showRightTab: actions.showRightTab,
     refresh: feed.refresh,
     reportFailure: actions.reportFailure,
     showChat: actions.showChat,
@@ -156,5 +174,17 @@ export function apply(ctx: Context): void {
     ctx.slots.register({ name: "sidebar.right.pane.tab", key: CHAT_TAB_ID }, ChatTab),
   );
 
-  followShell(ctx, store, readProjects);
+  followShell(ctx, store, readProjects, actions.applyHashTarget);
+  if (typeof document !== "undefined") {
+    ctx.effect(
+      () =>
+        installUndoKeys(document, {
+          hasOpenProject: () => store.getSnapshot().projectId !== null,
+          isDshPageActive: () => ctx.layout.panelInfo.getSnapshot().activePanelId !== null,
+          undo: actions.undo,
+          redo: actions.redo,
+        }),
+      "cs-shell global undo keys",
+    );
+  }
 }

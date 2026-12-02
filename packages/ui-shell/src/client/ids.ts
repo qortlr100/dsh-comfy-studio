@@ -9,8 +9,14 @@ export const CHAT_TAB_ID = "@cs/ui-shell/chat";
 /** The right-panel kind of the chat tab: what `sidebarRight.openTab` takes. */
 export const CHAT_TAB_KIND = "cs-chat";
 
-// The slot of the project views is named in center-view.ts, the module other packages import.
-export { CENTER_VIEW_SLOT } from "./center-view.ts";
+// The slot of the project views and shared right-tab / drag constants live in center-view.ts.
+export {
+  CENTER_VIEW_SLOT,
+  CS_ASSET_DRAG_MIME,
+  CS_ASSET_KIND_DRAG_MIME,
+  RIGHT_ASSETS_TAB_KIND,
+  RIGHT_HISTORY_TAB_KIND,
+} from "./center-view.ts";
 
 /** The `localStorage` key of the shell's own "this browser has been here" marker. */
 export const VISITED_KEY = "cs.shell.visited";

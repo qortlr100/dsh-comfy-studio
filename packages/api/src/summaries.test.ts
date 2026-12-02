@@ -175,6 +175,56 @@ describe("summarizeProject", () => {
       mime: "image/png",
     });
   });
+
+  it("falls back to the asset library for cover and picks the latest edit timestamp", () => {
+    const state = standIn<Parameters<typeof summarizeProject>[1]>({
+      components: {
+        proj: {
+          records: [
+            {
+              status: "done",
+              outputs: [],
+              created_at: "2026-01-01T00:00:00.000Z",
+              finished_at: "2026-01-01T00:00:01.000Z",
+            },
+          ],
+        },
+        asset: {
+          items: {
+            v1: {
+              id: "v1",
+              origin: "import",
+              record: "r1",
+              added_at: "2026-01-02T00:00:00.000Z",
+              review: "adopted",
+              folder: null,
+              tags: [],
+            },
+            i1: {
+              id: "i1",
+              origin: "import",
+              record: "r2",
+              added_at: "2026-01-01T00:00:05.000Z",
+              review: "adopted",
+              folder: null,
+              tags: [],
+            },
+          },
+        },
+      },
+    });
+    expect(
+      summarizeProject(PROJECT, state, mimeFrom({ v1: "video/mp4", i1: "image/png" })),
+    ).toEqual({
+      project: "p",
+      cover: { asset: "i1", mime: "image/png" },
+      edited_at: "2026-01-02T00:00:00.000Z",
+    });
+    expect(summarizeProject(PROJECT, state, mimeFrom({ v1: "video/mp4" })).cover).toEqual({
+      asset: "v1",
+      mime: "video/mp4",
+    });
+  });
 });
 
 describe("GET /api/cs/projects/summary", () => {

@@ -14,6 +14,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@cs/asset": "workspace:*",
     "@cs/catalog": "workspace:*",
     "@cs/project": "workspace:*",
     "@cs/timeline": "workspace:*",

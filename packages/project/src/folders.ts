@@ -6,12 +6,13 @@
  * @module @cs/project/folders
  */
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, realpath } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, realpath, stat } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { brandString } from "@deepseek-ai/dsh-brand";
 import type { SessionId as ChatId } from "@deepseek-ai/dsh-session/types";
 import { WorkspaceId, type Workspace, type WorkspaceRegistry } from "@deepseek-ai/dsh-workspace";
 import { PROJECT_DIR, workspaceOfSession } from "./folder.ts";
+import { inspectProjectDir } from "./record-store.ts";
 import { ProjectError } from "./shared.ts";
 import type { ProjectId, ProjectInfo } from "./types.ts";
 
@@ -120,15 +121,59 @@ export class ProjectFolders {
         // Browsers read the project list again at each Workspace change; this one comes after the folder is a project.
         await workspace.setTitle(title);
       }
-      for (const chat of await this.chats()) {
-        if (chat.cwd === undefined || canonicalPath(chat.cwd) !== path) continue;
-        await workspace.attachSession(chat.id).catch((error: unknown) => {
-          this.warn(
-            `could not attach chat ${chat.id} to project ${workspace.id}: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        });
-      }
+      await this.attachChats(workspace, path);
       return infoOf(workspace);
+    });
+  }
+
+  /**
+   * Register an existing ComfyStudio project folder as a Workspace without creating new records; a folder that is
+   * already a listed project keeps its title and returns `{ info, adopted: false }`.
+   */
+  adopt(folder: string, title?: string): Promise<{ info: ProjectInfo; adopted: boolean }> {
+    return this.serial(async () => {
+      let folderStats: Awaited<ReturnType<typeof stat>>;
+      try {
+        folderStats = await stat(folder);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          (error.code === "ENOENT" || error.code === "ENOTDIR")
+        ) {
+          throw new ProjectError("invalid_params", "'folder' must be an existing folder.");
+        }
+        throw error;
+      }
+      if (!folderStats.isDirectory()) {
+        throw new ProjectError("invalid_params", "'folder' must be an existing folder.");
+      }
+      const wanted = title?.trim();
+      if (title !== undefined && (wanted === undefined || wanted.length === 0)) {
+        throw new ProjectError("invalid_params", "A project title must not be empty.");
+      }
+      const path = await realpath(folder);
+      inspectProjectDir(join(path, PROJECT_DIR));
+      const known = await this.registry.resolveByPath(path);
+      if (known !== undefined && isProject(known)) {
+        await this.attachChats(known, path);
+        return { info: infoOf(known), adopted: false };
+      }
+      const workspace = known ?? (await this.registry.create(path));
+      const resolvedTitle = this.freeTitle(
+        wanted ?? (basename(path) || path),
+        brandString<ProjectId>(workspace.id),
+      );
+      try {
+        await workspace.setTitle(resolvedTitle);
+      } catch (error) {
+        if (known === undefined) {
+          await this.registry.delete(workspace.id).catch(() => undefined);
+        }
+        throw error;
+      }
+      await this.attachChats(workspace, path);
+      return { info: infoOf(workspace), adopted: true };
     });
   }
 
@@ -138,16 +183,32 @@ export class ProjectFolders {
       const wanted = title.trim();
       if (wanted.length === 0)
         throw new ProjectError("invalid_params", "A project title must not be empty.");
-      const taken = new Set(
-        this.list()
-          .filter((info) => info.id !== project)
-          .map((info) => info.title),
-      );
-      let unique = wanted;
-      for (let suffix = 2; taken.has(unique); suffix += 1) unique = `${wanted} ${String(suffix)}`;
+      const unique = this.freeTitle(wanted, project);
       await workspace.setTitle(unique);
       return infoOf(workspace);
     });
+  }
+
+  private freeTitle(wanted: string, exclude?: ProjectId): string {
+    const taken = new Set(
+      this.list()
+        .filter((info) => info.id !== exclude)
+        .map((info) => info.title),
+    );
+    let unique = wanted;
+    for (let suffix = 2; taken.has(unique); suffix += 1) unique = `${wanted} ${String(suffix)}`;
+    return unique;
+  }
+
+  private async attachChats(workspace: Workspace, path: string): Promise<void> {
+    for (const chat of await this.chats()) {
+      if (chat.cwd === undefined || canonicalPath(chat.cwd) !== path) continue;
+      await workspace.attachSession(chat.id).catch((error: unknown) => {
+        this.warn(
+          `could not attach chat ${chat.id} to project ${workspace.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    }
   }
 
   remove(project: ProjectId): Promise<void> {

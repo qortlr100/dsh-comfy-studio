@@ -6,7 +6,7 @@ import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { InjectFace, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import { EmptyState, Spinner, cx } from "@cs/ui-kit";
 import type {} from "@cs/ui-shell/center-view";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent, ReactNode } from "react";
 import { CompareDialog } from "./CompareDialog.tsx";
 import type { GalleryFilter, GalleryInjected } from "./contract.ts";
@@ -15,7 +15,7 @@ import { FolderPane } from "./FolderPane.tsx";
 import styles from "./Gallery.module.css";
 import { Grid } from "./Grid.tsx";
 import type { SelectMode } from "./Grid.tsx";
-import { FOLDER_ALL, FOLDER_ROOT } from "./ids.ts";
+import { CS_ASSET_DRAG_MIME, FOLDER_ALL, FOLDER_ROOT } from "./ids.ts";
 import {
   DEFAULT_FILTER,
   allTags,
@@ -41,10 +41,11 @@ const COMPARE_MAX = 4;
 
 /**
  * @param event - a drag event.
- * @returns whether the drag carries files (and not text or a link).
+ * @returns whether the drag carries external OS files (and not internal asset tiles).
  */
 function carriesFiles(event: DragEvent<HTMLElement>): boolean {
-  return Array.from(event.dataTransfer.types).includes("Files");
+  const types = Array.from(event.dataTransfer.types);
+  return types.includes("Files") && !types.includes(CS_ASSET_DRAG_MIME);
 }
 
 /**
@@ -66,6 +67,7 @@ export function Gallery(props: GalleryProps) {
 
 function GalleryBody({
   projectId,
+  request,
   actions,
   useProject,
   useLabels,
@@ -107,6 +109,32 @@ function GalleryBody({
     () => (grouped ? groups.flatMap((group) => group.items) : visible),
     [grouped, groups, visible],
   );
+
+  const [handledReqSeq, setHandledReqSeq] = useState<number | null>(null);
+  // Consume one-shot focus requests (`csShell.openView(GALLERY_VIEW_ID, { assetId })`) once loaded.
+  const requestedAssetId =
+    request !== null && request !== undefined && typeof request.target["assetId"] === "string"
+      ? request.target["assetId"]
+      : null;
+  if (
+    request !== null &&
+    request !== undefined &&
+    requestedAssetId !== null &&
+    state !== null &&
+    handledReqSeq !== request.seq
+  ) {
+    setHandledReqSeq(request.seq);
+    if (items.some((item) => item.id === requestedAssetId)) {
+      if (!visible.some((item) => item.id === requestedAssetId)) {
+        setFilter({ ...DEFAULT_FILTER, review: "all" });
+      }
+      setSelectedIds([requestedAssetId]);
+    }
+  }
+  useEffect(() => {
+    if (request === null || request === undefined || state === null) return;
+    if (handledReqSeq === request.seq) request.take();
+  }, [request, state, handledReqSeq]);
 
   // Selected ids that are gone or filtered out drop out.
   const shownIds = useMemo(() => new Set(shownOrder.map((item) => item.id)), [shownOrder]);

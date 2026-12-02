@@ -136,6 +136,13 @@ export default class CsAsset extends Service {
     );
     ctx.effect(() => ctx.csProject.registerComponent(ASSET_COMPONENT), "csAsset component");
     ctx.effect(
+      () =>
+        ctx.csProject.beforeRemoveProject((project) => {
+          this.files.forget(project);
+        }),
+      "csAsset forget removed project",
+    );
+    ctx.effect(
       () => ctx.csProject.registerReducer(ASSET_COMPONENT, assetReducer),
       "csAsset reducer",
     );
