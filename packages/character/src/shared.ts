@@ -27,6 +27,7 @@ import {
   cleanTags,
   cleanTextField,
   requireRoleKey,
+  sameValue,
 } from "./fields.ts";
 import {
   BASE,
@@ -44,7 +45,13 @@ import { OPERATION_LABELS } from "./strings.ts";
 import {
   CHAR_LIMITS,
   CHAR_OPERATIONS,
+  CHAR_TAG_FIELDS,
+  CHAR_TEXT_FIELDS,
+  type CharField,
   type CharMadeReport,
+  type CharSlice,
+  type CharTagField,
+  type CharTextField,
   type CharacterItem,
   type CharacterReference,
   type CharacterRole,
@@ -92,11 +99,201 @@ const importSharedParams = zod.object({
   shared_name: zod.string().optional(),
 });
 
+const baseRefSchema = zod.object({
+  asset: zod.string(),
+  role: zod.string(),
+  note: zod.string(),
+});
+
+const syncBaseSchema = zod.object({
+  name: zod.string().optional(),
+  summary: zod.string().optional(),
+  appearance: zod.string().optional(),
+  personality: zod.string().optional(),
+  background: zod.string().optional(),
+  speech_style: zod.string().optional(),
+  restrictions: zod.string().optional(),
+  prompt_tags: zod.array(zod.string()).optional(),
+  negative_tags: zod.array(zod.string()).optional(),
+  notes: zod.string().optional(),
+  portrait: zod.string().nullable().optional(),
+  references: zod.array(baseRefSchema).optional(),
+});
+
 const syncSharedParams = zod.object({
   character: zod.string().optional(),
   keep_local_name: zod.boolean().optional(),
   shared_name: zod.string().optional(),
+  base: syncBaseSchema.optional(),
 });
+
+type SyncBase = zod.infer<typeof syncBaseSchema>;
+type BaseRef = zod.infer<typeof baseRefSchema>;
+
+function sameReferences(a: readonly BaseRef[], b: readonly BaseRef[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((ref, index) => {
+      const other = b[index];
+      return (
+        other !== undefined &&
+        ref.asset === other.asset &&
+        ref.role === other.role &&
+        ref.note === other.note
+      );
+    })
+  );
+}
+
+interface SyncPlan {
+  name: string;
+  text: Record<CharTextField, string>;
+  tags: Record<CharTagField, string[]>;
+  keepPortrait: boolean;
+  keepRefs: boolean;
+  skipped: Array<CharField | "references">;
+}
+
+function planCharacterSync(
+  item: CharacterItem,
+  prepared: PreparedEntity,
+  params: zod.infer<typeof syncSharedParams>,
+  slice: CharSlice,
+): SyncPlan {
+  const base: SyncBase | undefined = params.base;
+  const skipped: Array<CharField | "references"> = [];
+  let totalUpdates = 0;
+  let appliedUpdates = 0;
+
+  const sharedName = cleanName(params.keep_local_name === true ? item.name : prepared.shared.name);
+  let nextName = sharedName;
+  if (params.keep_local_name !== true) {
+    const baseName = base?.name;
+    const staleName = baseName !== undefined && !sameValue(baseName, item.name);
+    if (staleName) {
+      nextName = item.name;
+      if (sharedName !== item.name) {
+        totalUpdates += 1;
+        skipped.push("name");
+      }
+    } else if (sharedName !== item.name) {
+      totalUpdates += 1;
+      appliedUpdates += 1;
+    }
+  }
+  if (nameTaken(slice, nextName, item.id)) throw takenError(nextName, true);
+
+  const itemText: Record<CharTextField, string> = {
+    summary: item.summary,
+    appearance: item.appearance,
+    personality: item.personality,
+    background: item.background,
+    speech_style: item.speech_style,
+    restrictions: item.restrictions,
+    notes: item.notes,
+  };
+  const sharedText: Record<CharTextField, string> = {
+    summary: prepared.summary,
+    appearance: prepared.appearance,
+    personality: prepared.personality,
+    background: prepared.background,
+    speech_style: prepared.speech_style,
+    restrictions: prepared.restrictions,
+    notes: prepared.notes,
+  };
+  const nextText: Record<CharTextField, string> = { ...sharedText };
+  for (const field of CHAR_TEXT_FIELDS) {
+    const baseVal = base?.[field];
+    const stale = baseVal !== undefined && !sameValue(baseVal, itemText[field]);
+    const differs = !sameValue(itemText[field], sharedText[field]);
+    if (stale) {
+      nextText[field] = itemText[field];
+      if (differs) {
+        totalUpdates += 1;
+        skipped.push(field);
+      }
+    } else if (differs) {
+      totalUpdates += 1;
+      appliedUpdates += 1;
+    }
+  }
+
+  const itemTags: Record<CharTagField, string[]> = {
+    prompt_tags: item.prompt_tags,
+    negative_tags: item.negative_tags,
+  };
+  const sharedTags: Record<CharTagField, string[]> = {
+    prompt_tags: prepared.prompt_tags,
+    negative_tags: prepared.negative_tags,
+  };
+  const nextTags: Record<CharTagField, string[]> = {
+    prompt_tags: [...sharedTags.prompt_tags],
+    negative_tags: [...sharedTags.negative_tags],
+  };
+  for (const field of CHAR_TAG_FIELDS) {
+    const baseVal = base?.[field];
+    const stale = baseVal !== undefined && !sameValue(baseVal, itemTags[field]);
+    const differs = !sameValue(itemTags[field], sharedTags[field]);
+    if (stale) {
+      nextTags[field] = [...itemTags[field]];
+      if (differs) {
+        totalUpdates += 1;
+        skipped.push(field);
+      }
+    } else if (differs) {
+      totalUpdates += 1;
+      appliedUpdates += 1;
+    }
+  }
+
+  const baseHasPortrait =
+    base !== undefined && Object.hasOwn(base, "portrait") && base.portrait !== undefined;
+  const stalePortrait = baseHasPortrait && base.portrait !== item.portrait;
+  const differsPortrait = item.portrait !== prepared.portraitSha;
+  if (stalePortrait) {
+    if (differsPortrait) {
+      totalUpdates += 1;
+      skipped.push("portrait");
+    }
+  } else if (differsPortrait) {
+    totalUpdates += 1;
+    appliedUpdates += 1;
+  }
+
+  const baseRefs = base?.references;
+  const staleRefs = baseRefs !== undefined && !sameReferences(baseRefs, item.references);
+  const sharedRefs: BaseRef[] = prepared.references.map((ref) => ({
+    asset: ref.blob,
+    role: ref.role,
+    note: ref.note,
+  }));
+  const differsRefs = !sameReferences(item.references, sharedRefs);
+  if (staleRefs) {
+    if (differsRefs) {
+      totalUpdates += 1;
+      skipped.push("references");
+    }
+  } else if (differsRefs) {
+    totalUpdates += 1;
+    appliedUpdates += 1;
+  }
+
+  if (totalUpdates > 0 && appliedUpdates === 0) {
+    throw new ProjectError(
+      "invalid_params",
+      "Every field of this sync proposal has changed since it was made, so accepting it would apply no shared changes. Reject it or sync manually.",
+    );
+  }
+
+  return {
+    name: nextName,
+    text: nextText,
+    tags: nextTags,
+    keepPortrait: stalePortrait,
+    keepRefs: staleRefs,
+    skipped,
+  };
+}
 
 type CharacterPayload = zod.infer<typeof payloadSchema>;
 
@@ -295,6 +492,7 @@ function importBlobsIntoProject(
   context: OperationContext,
   library: CharacterLibraryClient,
   prepared: PreparedEntity,
+  options: { portrait: boolean; references: boolean } = { portrait: true, references: true },
 ): Map<string, AssetId> {
   const imported = new Map<string, AssetId>();
   const ensure = (sha: string): AssetId => {
@@ -320,8 +518,10 @@ function importBlobsIntoProject(
     imported.set(sha, asset);
     return asset;
   };
-  if (prepared.portraitSha !== null) ensure(prepared.portraitSha);
-  for (const ref of prepared.references) ensure(ref.blob);
+  if (options.portrait && prepared.portraitSha !== null) ensure(prepared.portraitSha);
+  if (options.references) {
+    for (const ref of prepared.references) ensure(ref.blob);
+  }
   return imported;
 }
 
@@ -458,7 +658,16 @@ export function sharedCharacterOperations(deps: SharedCharacterDeps): OperationS
       const parsed = syncSharedParams.safeParse(params);
       return parsed.success ? supersedeCharacter(state, parsed.data.character) : [];
     },
-    summarize: (record) => `synced shared character ${madeName(record)}`,
+    summarize: (record) => {
+      const skipped: unknown = record.report?.["skipped"];
+      const left = Array.isArray(skipped)
+        ? skipped.filter((field): field is string => typeof field === "string")
+        : [];
+      return (
+        `synced shared character ${madeName(record)}` +
+        (left.length === 0 ? "" : ` (skipped: ${left.join(", ")})`)
+      );
+    },
     proposed(params, state) {
       const parsed = syncSharedParams.safeParse(params);
       if (!parsed.success) return params;
@@ -466,12 +675,33 @@ export function sharedCharacterOperations(deps: SharedCharacterDeps): OperationS
         const item = requireCharacter(sliceOf(state), parsed.data.character);
         const shared =
           item.shared_id === undefined ? undefined : deps.library().get(item.shared_id);
+        const rest = { ...params };
+        Reflect.deleteProperty(rest, "base");
+        const base: SyncBase = {
+          ...(parsed.data.keep_local_name === true ? {} : { name: item.name }),
+          summary: item.summary,
+          appearance: item.appearance,
+          personality: item.personality,
+          background: item.background,
+          speech_style: item.speech_style,
+          restrictions: item.restrictions,
+          prompt_tags: [...item.prompt_tags],
+          negative_tags: [...item.negative_tags],
+          notes: item.notes,
+          portrait: item.portrait,
+          references: item.references.map((ref) => ({
+            asset: ref.asset,
+            role: ref.role,
+            note: ref.note,
+          })),
+        };
         return {
-          ...params,
+          ...rest,
           character: item.id,
           ...(shared !== undefined && shared.kind === "character"
             ? { shared_name: shared.name }
             : {}),
+          base,
         };
       } catch {
         return params;
@@ -494,15 +724,7 @@ export function sharedCharacterOperations(deps: SharedCharacterDeps): OperationS
           `Character '${item.id}' is already up to date with shared revision ${String(prepared.shared.rev)}.`,
         );
       }
-      const targetName = cleanName(
-        params.keep_local_name === true ? item.name : prepared.shared.name,
-      );
-      if (nameTaken(slice, targetName, item.id)) {
-        throw new ProjectError(
-          "invalid_params",
-          `Another character already holds ${JSON.stringify(targetName)}; pass \`keep_local_name: true\` to keep ${JSON.stringify(item.name)}.`,
-        );
-      }
+      planCharacterSync(item, prepared, params, slice);
       return Promise.resolve();
     },
     execute(context) {
@@ -521,36 +743,48 @@ export function sharedCharacterOperations(deps: SharedCharacterDeps): OperationS
           `Character '${item.id}' is already at shared revision ${String(prepared.shared.rev)}.`,
         );
       }
-      const name = cleanName(params.keep_local_name === true ? item.name : prepared.shared.name);
-      if (nameTaken(slice, name, item.id)) throw takenError(name, true);
+      const plan = planCharacterSync(item, prepared, params, slice);
 
-      const imported = importBlobsIntoProject(context, library, prepared);
-      const references: CharacterReference[] = prepared.references.map((ref) => ({
-        asset: imported.get(ref.blob)!,
-        role: ref.role,
-        note: ref.note,
-      }));
+      const imported = importBlobsIntoProject(context, library, prepared, {
+        portrait: !plan.keepPortrait,
+        references: !plan.keepRefs,
+      });
+      const references: CharacterReference[] = plan.keepRefs
+        ? item.references
+        : prepared.references.map((ref) => ({
+            asset: imported.get(ref.blob)!,
+            role: ref.role,
+            note: ref.note,
+          }));
+      const portrait = plan.keepPortrait
+        ? item.portrait
+        : prepared.portraitSha === null
+          ? null
+          : (imported.get(prepared.portraitSha) ?? null);
       const character: CharacterItem = {
         id: item.id,
-        name,
-        summary: prepared.summary,
-        appearance: prepared.appearance,
-        personality: prepared.personality,
-        background: prepared.background,
-        speech_style: prepared.speech_style,
-        restrictions: prepared.restrictions,
-        prompt_tags: prepared.prompt_tags,
-        negative_tags: prepared.negative_tags,
-        notes: prepared.notes,
-        portrait:
-          prepared.portraitSha === null ? null : (imported.get(prepared.portraitSha) ?? null),
+        name: plan.name,
+        summary: plan.text.summary,
+        appearance: plan.text.appearance,
+        personality: plan.text.personality,
+        background: plan.text.background,
+        speech_style: plan.text.speech_style,
+        restrictions: plan.text.restrictions,
+        prompt_tags: plan.tags.prompt_tags,
+        negative_tags: plan.tags.negative_tags,
+        notes: plan.text.notes,
+        portrait,
         references,
         created_at: item.created_at,
         updated_at: record.created_at,
         shared_id: prepared.shared.id,
         shared_rev: prepared.shared.rev,
       };
-      const report: CharMadeReport = { character, new_roles: prepared.newRoles };
+      const report: CharMadeReport & { skipped?: Array<CharField | "references"> } = {
+        character,
+        new_roles: plan.keepRefs ? [] : prepared.newRoles,
+        ...(plan.skipped.length === 0 ? {} : { skipped: plan.skipped }),
+      };
       return Promise.resolve({ outputs: [], report: { ...report } });
     },
   };

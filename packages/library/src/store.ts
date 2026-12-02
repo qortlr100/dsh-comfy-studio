@@ -444,10 +444,15 @@ export class LibraryStore {
         blobs,
       });
       // Write new blobs before persisting the metadata record so readers never observe dangling digests.
-      for (const entry of staged.values()) {
-        await this.blobs.put(entry.bytes);
+      try {
+        for (const entry of staged.values()) {
+          await this.blobs.put(entry.bytes);
+        }
+        await this.table.put(id, next);
+      } catch (error) {
+        await this.gcUnreferenced([...staged.keys()]);
+        throw error;
       }
-      await this.table.put(id, next);
       if (existing !== undefined) {
         await this.gcUnreferenced(Object.keys(existing.blobs));
       }

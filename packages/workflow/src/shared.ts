@@ -74,11 +74,110 @@ const importSharedParams = zod.object({
   shared_name: zod.string().optional(),
 });
 
+const workflowSyncBaseSchema = zod.object({
+  name: zod.string().optional(),
+  description: zod.string().optional(),
+  target: targetSchema.nullable().optional(),
+  fields: zod.array(workflowParamSchema).max(WORKFLOW_LIMITS.fields).optional(),
+});
+
 const syncSharedParams = zod.object({
   workflow: recordId,
   keep_local_name: zod.boolean().optional(),
   shared_name: zod.string().optional(),
+  base: workflowSyncBaseSchema.optional(),
 });
+
+type WorkflowSyncBase = zod.infer<typeof workflowSyncBaseSchema>;
+
+function sameTarget(a: WorkflowTarget | null, b: WorkflowTarget | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.provider === b.provider && a.target === b.target;
+}
+
+function sameParamField(a: WorkflowParam, b: WorkflowParam): boolean {
+  if (
+    a.id !== b.id ||
+    a.nodeId !== b.nodeId ||
+    a.input !== b.input ||
+    a.label !== b.label ||
+    a.type !== b.type ||
+    a.default !== b.default ||
+    a.multiline !== b.multiline ||
+    a.min !== b.min ||
+    a.max !== b.max ||
+    a.step !== b.step
+  ) {
+    return false;
+  }
+  const aOpts = a.options ?? [];
+  const bOpts = b.options ?? [];
+  return aOpts.length === bOpts.length && aOpts.every((opt, index) => opt === bOpts[index]);
+}
+
+function sameFields(a: readonly WorkflowParam[], b: readonly WorkflowParam[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((field, index) => {
+      const other = b[index];
+      return other !== undefined && sameParamField(field, other);
+    })
+  );
+}
+
+interface WorkflowSyncPlan {
+  name: string;
+  description: string;
+  target: WorkflowTarget | null;
+  fields: WorkflowParam[];
+  skipped: Array<"name" | "description" | "target" | "fields">;
+}
+
+function planWorkflowSync(
+  item: WorkflowItem,
+  sharedName: string,
+  payload: WorkflowPayload,
+  graph: ApiGraph,
+  params: zod.infer<typeof syncSharedParams>,
+): WorkflowSyncPlan {
+  const base: WorkflowSyncBase | undefined = params.base;
+  const skipped: Array<"name" | "description" | "target" | "fields"> = [];
+
+  const candidateName = checkName(params.keep_local_name === true ? item.name : sharedName);
+  const staleName =
+    params.keep_local_name !== true && base?.name !== undefined && base.name !== item.name;
+  const name = staleName ? item.name : candidateName;
+  if (staleName && candidateName !== item.name) skipped.push("name");
+
+  const candidateDesc = checkDescription(payload.description);
+  const staleDesc = base?.description !== undefined && base.description !== item.description;
+  const description = staleDesc ? item.description : candidateDesc;
+  if (staleDesc && candidateDesc !== item.description) skipped.push("description");
+
+  const candidateTarget: WorkflowTarget | null = item.target ?? payload.target ?? null;
+  const staleTarget =
+    base !== undefined &&
+    Object.hasOwn(base, "target") &&
+    base.target !== undefined &&
+    !sameTarget(base.target, item.target);
+  const target = staleTarget ? item.target : candidateTarget;
+  if (staleTarget && !sameTarget(item.target, payload.target ?? null)) skipped.push("target");
+
+  const sharedFields = checkedFields(graph, payload.fields);
+  const staleFields = base?.fields !== undefined && !sameFields(base.fields, item.fields);
+  let fields = sharedFields;
+  if (staleFields) {
+    try {
+      fields = checkedFields(graph, item.fields);
+      if (!sameFields(fields, sharedFields)) skipped.push("fields");
+    } catch {
+      // If user-edited fields reference nodes/inputs removed in the new shared graph, fall back to shared fields.
+      fields = sharedFields;
+    }
+  }
+
+  return { name, description, target, fields, skipped };
+}
 
 type WorkflowPayload = zod.infer<typeof payloadSchema>;
 
@@ -335,7 +434,14 @@ export function sharedWorkflowOperations(deps: SharedWorkflowDeps): OperationSpe
     summarize: (record) => {
       const name = reportText(record, "name");
       const rev = record.report?.["shared_rev"];
-      return `synced workflow ${name === null ? "" : JSON.stringify(name)}${typeof rev === "number" ? ` to rev ${String(rev)}` : ""}`;
+      const skipped: unknown = record.report?.["skipped"];
+      const left = Array.isArray(skipped)
+        ? skipped.filter((field): field is string => typeof field === "string")
+        : [];
+      return (
+        `synced workflow ${name === null ? "" : JSON.stringify(name)}${typeof rev === "number" ? ` to rev ${String(rev)}` : ""}` +
+        (left.length === 0 ? "" : ` (skipped: ${left.join(", ")})`)
+      );
     },
     proposed(params, state) {
       const parsed = syncSharedParams.safeParse(params);
@@ -344,12 +450,21 @@ export function sharedWorkflowOperations(deps: SharedWorkflowDeps): OperationSpe
         const item = requireItem(sliceOf(state), parsed.data.workflow);
         const shared =
           item.shared_id === undefined ? undefined : deps.library().get(item.shared_id);
+        const rest = { ...params };
+        Reflect.deleteProperty(rest, "base");
+        const base: WorkflowSyncBase = {
+          ...(parsed.data.keep_local_name === true ? {} : { name: item.name }),
+          description: item.description,
+          target: item.target,
+          fields: item.fields.map(trimField),
+        };
         return {
-          ...params,
+          ...rest,
           workflow: item.id,
           ...(shared !== undefined && shared.kind === "workflow"
             ? { shared_name: shared.name }
             : {}),
+          base,
         };
       } catch {
         return params;
@@ -371,9 +486,7 @@ export function sharedWorkflowOperations(deps: SharedWorkflowDeps): OperationSpe
           `Workflow '${item.id}' is already up to date with shared revision ${String(shared.rev)}.`,
         );
       }
-      checkName(params.keep_local_name === true ? item.name : shared.name);
-      checkDescription(payload.description);
-      checkedFields(graph, payload.fields);
+      planWorkflowSync(item, shared.name, payload, graph, params);
       return Promise.resolve();
     },
     execute(context) {
@@ -389,24 +502,22 @@ export function sharedWorkflowOperations(deps: SharedWorkflowDeps): OperationSpe
           `Workflow '${item.id}' is already at shared revision ${String(shared.rev)}.`,
         );
       }
-      const name = checkName(params.keep_local_name === true ? item.name : shared.name);
-      const description = checkDescription(payload.description);
-      const fields = checkedFields(graph, payload.fields);
-      const target: WorkflowTarget | null = item.target ?? payload.target ?? null;
+      const plan = planWorkflowSync(item, shared.name, payload, graph, params);
       const graphAsset = context.importAsset(canonicalGraph(graph), {
         mime: "application/json",
-        name: `${name}.workflow.json`,
+        name: `${plan.name}.workflow.json`,
       });
-      const report: WorkflowSyncReport = {
+      const report: WorkflowSyncReport & { skipped?: WorkflowSyncPlan["skipped"] } = {
         workflow: item.id,
         graph: graphAsset,
-        fields,
+        fields: plan.fields,
         nodes: Object.keys(graph).length,
-        name,
-        description,
-        target,
+        name: plan.name,
+        description: plan.description,
+        target: plan.target,
         shared_id: shared.id,
         shared_rev: shared.rev,
+        ...(plan.skipped.length === 0 ? {} : { skipped: plan.skipped }),
       };
       return Promise.resolve({ outputs: [], report: { ...report } });
     },

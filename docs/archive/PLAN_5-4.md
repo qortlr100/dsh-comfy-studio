@@ -68,5 +68,5 @@
 
 - `@cs/library`(`packages/library`, 서비스 `ctx.csLibrary`, 번들 행 `cs-library`)와 네 주인 컴포넌트(`@cs/workflow`·`@cs/character`·`@cs/location`·`@cs/style`)의 `LibraryKindProvider`·`import_shared`·`sync_shared`, `@cs/workflow` 다중 개정·`@cs/generation` `workflowVersion`, `@cs/ui-chat-cards` 요약, `@cs/procedures`(`cs-characters.md`) 연동을 마쳤다.
 - **띄워 확인**:
-  - `pnpm format && pnpm check`: 12개 클라이언트 번들(`bundled: none`), 루트/패키지 `typecheck`, `oxlint`(0 errors/warnings), `format:check`, 단위 시험 208파일 3,045건 통과.
-  - `pnpm test:integration`: 64파일 144건 통과, 6건 건너뜀(`CS_TEST_COMFY_URL` 등 미설정 선택 시험) — `tests/integration/library.test.ts` 및 `preset.test.ts` 포함.
+  - `pnpm format && pnpm check`: 12개 클라이언트 번들(`bundled: none`), 루트/패키지 `typecheck`, `oxlint`(0 errors/warnings), `format:check`, 단위 시험 208파일 3,050건 통과.
+  - `pnpm test:integration`: 64파일 144건 통과(수정 전 전체 순차 실행; 수정 후 `library.test.ts`·`character.test.ts`·`location-style.test.ts` 3파일 3건 재통과), 6건 건너뜀(`CS_TEST_COMFY_URL` 등 미설정 선택 시험).

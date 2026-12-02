@@ -146,4 +146,58 @@ describe("LibraryStore", () => {
     );
     expect(kindErr.code).toBe("kind_mismatch");
   });
+
+  it("collects unreferenced staged blobs when publishing fails mid-write", async () => {
+    const table = memoryLibraryTable();
+    const blobs = memoryBlobStore();
+    const store = new LibraryStore(table, blobs);
+    const keepBytes = new TextEncoder().encode("keep-blob");
+    const extraBytes = new TextEncoder().encode("orphan-candidate");
+    const secondBytes = new TextEncoder().encode("second-blob");
+    let keepSha = "";
+    let extraSha = "";
+
+    store.registerProvider({
+      kind: "character",
+      extract: (_project, item, addBlob) => {
+        if (item === "keep") {
+          keepSha = addBlob(keepBytes, { mime: "image/png", name: "keep.png" });
+          return { sourceItemId: item, name: "Keeper", summary: "ok", payload: {} };
+        }
+        addBlob(keepBytes, { mime: "image/png", name: "keep.png" });
+        extraSha = addBlob(extraBytes, { mime: "image/png", name: "extra.png" });
+        if (item === "fail-blob") {
+          addBlob(secondBytes, { mime: "image/png", name: "boom.png" });
+        }
+        return { sourceItemId: item, name: "Failing", summary: "fail", payload: {} };
+      },
+    });
+
+    await store.publish({ kind: "character", project: "p1", item: "keep" });
+    expect(blobs.blobs.has(keepSha)).toBe(true);
+
+    // 1. Fail on table.put after staged blobs were written.
+    const origPut = table.put.bind(table);
+    table.put = () => Promise.reject(new Error("disk full on table"));
+    await expect(
+      store.publish({ kind: "character", project: "p1", item: "fail-table" }),
+    ).rejects.toThrow("disk full on table");
+    expect(blobs.blobs.has(extraSha)).toBe(false);
+    expect(blobs.blobs.has(keepSha)).toBe(true);
+    table.put = origPut;
+
+    // 2. Fail on a subsequent blob write after earlier new blobs succeeded.
+    let blobCalls = 0;
+    const origBlobPut = blobs.put.bind(blobs);
+    blobs.put = async (bytes) => {
+      blobCalls += 1;
+      if (blobCalls === 3) throw new Error("disk full on blob");
+      return origBlobPut(bytes);
+    };
+    await expect(
+      store.publish({ kind: "character", project: "p1", item: "fail-blob" }),
+    ).rejects.toThrow("disk full on blob");
+    expect(blobs.blobs.has(extraSha)).toBe(false);
+    expect(blobs.blobs.has(keepSha)).toBe(true);
+  });
 });

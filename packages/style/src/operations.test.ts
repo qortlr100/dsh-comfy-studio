@@ -378,4 +378,86 @@ describe("style operations", () => {
       syncRec.id,
     );
   });
+
+  it("preserves user edits made after a style.sync_shared proposal and refuses all-conflicting sync", async () => {
+    const f = await mount();
+    const ep1Id = await f.make("Noir", {
+      summary: "V1",
+      lighting_mood: "Hard tungsten",
+      notes: "N1",
+    });
+    const shared1 = await f.library.publish({ kind: "style", project: f.project, item: ep1Id });
+    const ep2Id = f.defined(
+      (
+        await f.decide(
+          await f.propose(
+            STYLE_OPERATIONS.importShared,
+            { shared_id: shared1.id },
+            { project: f.other },
+          ),
+          "accept",
+          f.other,
+        )
+      ).result?.record,
+    ).id;
+
+    await f.run(STYLE_OPERATIONS.update, {
+      style: ep1Id,
+      changes: { summary: "V2 contrast", lighting_mood: "Chiaroscuro" },
+    });
+    await f.library.publish({ kind: "style", project: f.project, item: ep1Id });
+
+    const syncProp = await f.propose(
+      STYLE_OPERATIONS.syncShared,
+      { style: ep2Id },
+      { project: f.other },
+    );
+    await f.run(
+      STYLE_OPERATIONS.update,
+      { style: ep2Id, changes: { lighting_mood: "Soft haze" } },
+      { project: f.other },
+    );
+    const decided = await f.decide(syncProp, "accept", f.other);
+    expect(f.defined(decided.result?.record).report?.["skipped"]).toEqual(["lighting_mood"]);
+    expect(f.item(ep2Id, f.other)).toMatchObject({
+      summary: "V2 contrast",
+      lighting_mood: "Soft haze",
+      shared_rev: 2,
+    });
+
+    const cleanEp1 = await f.make("CleanStyle", { notes: "N1" });
+    const sharedClean = await f.library.publish({
+      kind: "style",
+      project: f.project,
+      item: cleanEp1,
+    });
+    const cleanEp2 = f.defined(
+      (
+        await f.decide(
+          await f.propose(
+            STYLE_OPERATIONS.importShared,
+            { shared_id: sharedClean.id },
+            { project: f.other },
+          ),
+          "accept",
+          f.other,
+        )
+      ).result?.record,
+    ).id;
+    await f.run(STYLE_OPERATIONS.update, { style: cleanEp1, changes: { notes: "Shared v2" } });
+    await f.library.publish({ kind: "style", project: f.project, item: cleanEp1 });
+    const allConflict = await f.propose(
+      STYLE_OPERATIONS.syncShared,
+      { style: cleanEp2 },
+      { project: f.other },
+    );
+    await f.run(
+      STYLE_OPERATIONS.update,
+      { style: cleanEp2, changes: { notes: "User notes" } },
+      { project: f.other },
+    );
+    await expect(f.decide(allConflict, "accept", f.other)).rejects.toThrow();
+    expect(f.item(cleanEp2, f.other).notes).toBe("User notes");
+    expect(f.item(cleanEp2, f.other).shared_rev).toBe(1);
+  });
 });

@@ -78,6 +78,7 @@ interface WireEntity {
   id: string;
   name: string;
   summary: string;
+  appearance?: string;
   portrait: string | null;
   references: Array<{ asset: string; role: string; note: string }>;
   shared_id?: string;
@@ -104,6 +105,7 @@ interface WireRecord {
   operation: string | null;
   status: string;
   outputs: string[];
+  report?: Record<string, unknown>;
 }
 
 interface WireStateBody {
@@ -564,7 +566,10 @@ test("shared library lifecycle: auth, publish, agent import card, sync stale pro
           await postJson(page, "/api/cs/operation", {
             project: ep01.id,
             operation: "char.update",
-            params: { character: ep01CharId, changes: { summary: "Seasoned time courier" } },
+            params: {
+              character: ep01CharId,
+              changes: { summary: "Seasoned time courier", appearance: "Long winter coat" },
+            },
             surface: "view",
           })
         ).status,
@@ -665,6 +670,19 @@ test("shared library lifecycle: auth, publish, agent import card, sync stale pro
       const [syncProposal] = await pendingProposals(page, ep02.id);
       if (syncProposal === undefined) throw new Error("Expected char.sync_shared proposal.");
       expect(syncProposal.operation).toBe("char.sync_shared");
+
+      // Edit appearance in EP02 after the agent proposed char.sync_shared; user edit must survive acceptance.
+      expect(
+        (
+          await postJson(page, "/api/cs/operation", {
+            project: ep02.id,
+            operation: "char.update",
+            params: { character: ep02CharId, changes: { appearance: "Short midnight bob" } },
+            surface: "view",
+          })
+        ).status,
+      ).toBe(200);
+
       const syncCard = chat.locator(`[data-cs-turn-tail] [data-cs-proposal="${syncProposal.id}"]`);
       await syncCard.waitFor({ timeout: STEP_TIMEOUT_MS });
       expect(await syncCard.textContent()).toContain("공용 캐릭터 동기화");
@@ -720,8 +738,13 @@ test("shared library lifecycle: auth, publish, agent import card, sync stale pro
       });
       expect(afterSync.components.char.items[ep02CharId]).toMatchObject({
         summary: "Seasoned time courier",
+        appearance: "Short midnight bob",
         shared_rev: 2,
       });
+      const charSyncRec = afterSync.components.proj.records.find(
+        (r) => r.operation === "char.sync_shared",
+      );
+      expect(charSyncRec?.report?.["skipped"]).toEqual(["appearance"]);
       expect(afterSync.components.loc.items[ep02Loc.id]).toMatchObject({
         lighting: "Golden dawn mist",
         shared_rev: 2,
@@ -732,8 +755,8 @@ test("shared library lifecycle: auth, publish, agent import card, sync stale pro
       });
       expect(afterSync.components.proj.stale[batchId]).toBeTruthy();
 
-      // 10. Undo all four syncs -> rev 1 and stale cleared; redo all four -> rev 2 and stale restored.
-      for (let step = 0; step < 4; step += 1) {
+      // 10. Undo all four syncs + intervening user edit -> rev 1 and stale cleared; redo -> rev 2 and stale restored.
+      for (let step = 0; step < 5; step += 1) {
         expect((await postJson(page, "/api/cs/undo", { project: ep02.id })).status).toBe(200);
       }
       const afterUndo = await stateOf(page, ep02.id);
@@ -743,6 +766,7 @@ test("shared library lifecycle: auth, publish, agent import card, sync stale pro
       });
       expect(afterUndo.components.char.items[ep02CharId]).toMatchObject({
         summary: "Time courier",
+        appearance: "",
         shared_rev: 1,
       });
       expect(afterUndo.components.loc.items[ep02Loc.id]).toMatchObject({
@@ -755,12 +779,15 @@ test("shared library lifecycle: auth, publish, agent import card, sync stale pro
       });
       expect(afterUndo.components.proj.stale[batchId]).toBeUndefined();
 
-      for (let step = 0; step < 4; step += 1) {
+      for (let step = 0; step < 5; step += 1) {
         expect((await postJson(page, "/api/cs/redo", { project: ep02.id })).status).toBe(200);
       }
       const afterRedo = await stateOf(page, ep02.id);
       expect(afterRedo.components.workflow.items[ep02Wf.id]?.shared_rev).toBe(2);
-      expect(afterRedo.components.char.items[ep02CharId]?.shared_rev).toBe(2);
+      expect(afterRedo.components.char.items[ep02CharId]).toMatchObject({
+        appearance: "Short midnight bob",
+        shared_rev: 2,
+      });
       expect(afterRedo.components.loc.items[ep02Loc.id]?.shared_rev).toBe(2);
       expect(afterRedo.components.style.items[ep02Style.id]?.shared_rev).toBe(2);
       expect(afterRedo.components.proj.stale[batchId]).toBeTruthy();

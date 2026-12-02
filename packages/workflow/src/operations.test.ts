@@ -1089,4 +1089,63 @@ describe("workflow lineage and stale propagation", () => {
       syncRecord.id,
     );
   });
+
+  it("preserves user metadata edits made after a workflow.sync_shared proposal while updating the graph", async () => {
+    const f = await mount();
+    const wf1 = await f.make(sampleGraph(), {
+      name: "Base Flow",
+      description: "Original",
+    });
+    const shared1 = await f.library.publish({ kind: "workflow", project: f.project, item: wf1 });
+    const importedId = f.defined(
+      (
+        await f.decide(
+          await f.propose(
+            WORKFLOW_OPERATIONS.importShared,
+            { shared_id: shared1.id },
+            { project: f.other },
+          ),
+          "accept",
+          f.other,
+        )
+      ).result?.record,
+    ).id;
+
+    const variant = f.defined(
+      (
+        await f.run(WORKFLOW_OPERATIONS.saveVariant, {
+          workflow: wf1,
+          ops: SET_PREFIX,
+          name: "Base Flow Shared v2",
+          description: "Shared v2 description",
+        })
+      ).record,
+    );
+    await f.library.publish({
+      kind: "workflow",
+      project: f.project,
+      item: variant.id,
+      id: shared1.id,
+    });
+
+    const syncProp = await f.propose(
+      WORKFLOW_OPERATIONS.syncShared,
+      { workflow: importedId },
+      { project: f.other },
+    );
+    await f.run(
+      WORKFLOW_OPERATIONS.update,
+      { workflow: importedId, name: "User Flow Name", description: "User custom description" },
+      { project: f.other },
+    );
+
+    const decided = await f.decide(syncProp, "accept", f.other);
+    const rec = f.defined(decided.result?.record);
+    expect(rec.report?.["skipped"]).toEqual(["name", "description"]);
+    expect(f.item(importedId, f.other)).toMatchObject({
+      name: "User Flow Name",
+      description: "User custom description",
+      shared_rev: 2,
+    });
+  });
 });

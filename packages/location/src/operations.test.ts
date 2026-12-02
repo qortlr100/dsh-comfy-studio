@@ -367,4 +367,82 @@ describe("location operations", () => {
       syncRec.id,
     );
   });
+
+  it("preserves user edits made after a loc.sync_shared proposal and refuses all-conflicting sync", async () => {
+    const f = await mount();
+    const ep1Id = await f.make("Harbor", { summary: "V1", lighting: "Moonlight", notes: "N1" });
+    const shared1 = await f.library.publish({ kind: "location", project: f.project, item: ep1Id });
+    const ep2Id = f.defined(
+      (
+        await f.decide(
+          await f.propose(
+            LOC_OPERATIONS.importShared,
+            { shared_id: shared1.id },
+            { project: f.other },
+          ),
+          "accept",
+          f.other,
+        )
+      ).result?.record,
+    ).id;
+
+    await f.run(LOC_OPERATIONS.update, {
+      location: ep1Id,
+      changes: { summary: "V2 stormy", lighting: "Lightning" },
+    });
+    await f.library.publish({ kind: "location", project: f.project, item: ep1Id });
+
+    const syncProp = await f.propose(
+      LOC_OPERATIONS.syncShared,
+      { location: ep2Id },
+      { project: f.other },
+    );
+    await f.run(
+      LOC_OPERATIONS.update,
+      { location: ep2Id, changes: { lighting: "Neon lamps" } },
+      { project: f.other },
+    );
+    const decided = await f.decide(syncProp, "accept", f.other);
+    expect(f.defined(decided.result?.record).report?.["skipped"]).toEqual(["lighting"]);
+    expect(f.item(ep2Id, f.other)).toMatchObject({
+      summary: "V2 stormy",
+      lighting: "Neon lamps",
+      shared_rev: 2,
+    });
+
+    const cleanEp1 = await f.make("CleanLoc", { notes: "N1" });
+    const sharedClean = await f.library.publish({
+      kind: "location",
+      project: f.project,
+      item: cleanEp1,
+    });
+    const cleanEp2 = f.defined(
+      (
+        await f.decide(
+          await f.propose(
+            LOC_OPERATIONS.importShared,
+            { shared_id: sharedClean.id },
+            { project: f.other },
+          ),
+          "accept",
+          f.other,
+        )
+      ).result?.record,
+    ).id;
+    await f.run(LOC_OPERATIONS.update, { location: cleanEp1, changes: { notes: "Shared v2" } });
+    await f.library.publish({ kind: "location", project: f.project, item: cleanEp1 });
+    const allConflict = await f.propose(
+      LOC_OPERATIONS.syncShared,
+      { location: cleanEp2 },
+      { project: f.other },
+    );
+    await f.run(
+      LOC_OPERATIONS.update,
+      { location: cleanEp2, changes: { notes: "User notes" } },
+      { project: f.other },
+    );
+    await expect(f.decide(allConflict, "accept", f.other)).rejects.toThrow();
+    expect(f.item(cleanEp2, f.other).notes).toBe("User notes");
+    expect(f.item(cleanEp2, f.other).shared_rev).toBe(1);
+  });
 });
