@@ -47,6 +47,8 @@ describe("location operation table", () => {
       "loc.set_reference": { agent: "none", readOnly: false },
       "loc.set_roles": { agent: "none", readOnly: false },
       "loc.copy": { agent: "none", readOnly: false },
+      "loc.import_shared": { agent: "propose", readOnly: false },
+      "loc.sync_shared": { agent: "propose", readOnly: false },
       "loc.list": { agent: "run", readOnly: true },
       "loc.get": { agent: "run", readOnly: true },
     });
@@ -259,5 +261,110 @@ describe("location operations", () => {
         )
       ).code,
     ).toBe("invalid_inputs");
+  });
+
+  it("publishes, imports, syncs shared locations, propagates stale, and supports undo/redo", async () => {
+    const f = await mount();
+    const consumerSpec: OperationSpec = {
+      component: "loc",
+      name: "loc.test_shared_consume",
+      version: "1",
+      label: "consume",
+      description: "Test consumer.",
+      params: {},
+      inputs: {
+        reference: { type: "any", description: "reference", many: true, versioned: true },
+      },
+      outputs: [],
+      resource: "none",
+      deterministic: false,
+      summarize: () => "consumed",
+      execute: () => Promise.resolve({ outputs: [] }),
+    };
+    f.modules.runner.registerOperation(consumerSpec);
+
+    const portrait1 = f.upload("pier-v1.png");
+    const ref1 = f.upload("pier-detail.png");
+    const ep1Id = await f.make(
+      "Harbor",
+      { summary: "Foggy pier", lighting: "Sodium streetlamps", prompt_tags: ["harbor pier"] },
+      { inputs: { portrait: [portrait1] } },
+    );
+    await f.run(
+      LOC_OPERATIONS.addReferences,
+      { location: ep1Id, role: "custom-aerial", note: "drone" },
+      { inputs: { image: [ref1] } },
+    );
+
+    const shared1 = await f.library.publish({ kind: "location", project: f.project, item: ep1Id });
+    expect(shared1.rev).toBe(1);
+
+    const prop = await f.propose(
+      LOC_OPERATIONS.importShared,
+      { shared_id: shared1.id },
+      { project: f.other },
+    );
+    expect(prop.params["params"]).toMatchObject({ shared_id: shared1.id, shared_name: "Harbor" });
+    const accepted = await f.decide(prop, "accept", f.other);
+    const ep2Id = f.defined(accepted.result?.record).id;
+    expect(f.item(ep2Id, f.other).shared_id).toBe(shared1.id);
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(1);
+    expect(f.slice(f.other).roles.some((r) => r.key === "custom-aerial")).toBe(true);
+
+    expect(
+      (
+        await refusal(
+          f.run(LOC_OPERATIONS.importShared, { shared_id: shared1.id }, { project: f.other }),
+        )
+      ).code,
+    ).toBe("invalid_params");
+    expect(
+      (await refusal(f.run(LOC_OPERATIONS.syncShared, { location: ep2Id }, { project: f.other })))
+        .code,
+    ).toBe("invalid_params");
+
+    const consumer = f.defined(
+      (
+        await f.run(
+          "loc.test_shared_consume",
+          {},
+          { project: f.other, refs: [{ role: "reference", ref: { location: ep2Id, version: 1 } }] },
+        )
+      ).record,
+    );
+
+    const portrait2 = f.upload("pier-v2.png");
+    await f.run(
+      LOC_OPERATIONS.update,
+      { location: ep1Id, changes: { lighting: "Storm lightning" } },
+      { inputs: { portrait: [portrait2] } },
+    );
+    const shared2 = await f.library.publish({ kind: "location", project: f.project, item: ep1Id });
+    expect(shared2.rev).toBe(2);
+
+    const syncRes = await f.run(
+      LOC_OPERATIONS.syncShared,
+      { location: ep2Id },
+      { project: f.other },
+    );
+    const syncRec = f.defined(syncRes.record);
+    expect(syncRec.supersedes).toEqual([ep2Id]);
+    expect(f.item(ep2Id, f.other).lighting).toBe("Storm lightning");
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(2);
+    expect(locationReferenceKind.latest(f.slice(f.other), ep2Id)).toBe(2);
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBe(
+      syncRec.id,
+    );
+
+    await f.undo(f.other);
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(1);
+    expect(f.item(ep2Id, f.other).lighting).toBe("Sodium streetlamps");
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBeUndefined();
+
+    await f.redo(f.other);
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(2);
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBe(
+      syncRec.id,
+    );
   });
 });

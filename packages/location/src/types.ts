@@ -25,6 +25,8 @@ export const LOC_OPERATIONS = {
   setReference: "loc.set_reference",
   setRoles: "loc.set_roles",
   copy: "loc.copy",
+  importShared: "loc.import_shared",
+  syncShared: "loc.sync_shared",
   list: "loc.list",
   get: "loc.get",
 } as const;
@@ -129,6 +131,10 @@ export interface LocationItem extends LocationProfile {
   updated_at: string;
   /** Where the location was copied from, for one made by `loc.copy`. */
   copied_from?: { project: ProjectId; location: string };
+  /** Shared library item ID when imported from `@cs/library`. */
+  shared_id?: string;
+  /** Shared library revision last imported or synced into this location. */
+  shared_rev?: number;
 }
 
 /** One reference role of the project's location vocabulary. */
@@ -200,6 +206,8 @@ export interface LocListEntry {
   portrait: AssetId | null;
   /** Count of reference images by role key; roles with zero images are omitted. */
   references: Record<string, number>;
+  shared_id?: string;
+  shared_rev?: number;
 }
 
 /** The answer of `loc.list`. */

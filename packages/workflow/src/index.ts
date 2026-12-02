@@ -13,6 +13,7 @@ import { servesPrimitive } from "@cs/catalog";
 import { familyWarnings } from "@cs/comfy/family-checks";
 import type { FamilyResolver } from "@cs/comfy/model-families";
 import type { ApiGraph, ObjectInfo } from "@cs/comfy/workflow";
+import type {} from "@cs/library";
 import { ProjectError } from "@cs/project";
 import type { ProjectState, RecordId } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
@@ -27,6 +28,7 @@ import { Lookups, type GraphEntry } from "./lookups.ts";
 import { describeWorkflow, WORKFLOW_MENTION_KIND } from "./mention.ts";
 import { workflowOperations } from "./operations.ts";
 import { workflowReducer, workflowReferenceKind } from "./reducer.ts";
+import { sharedWorkflowOperations, workflowLibraryProvider } from "./shared.ts";
 import { WORKFLOW_COMPONENT, type WorkflowItem, type WorkflowTarget } from "./types.ts";
 
 export * from "./types.ts";
@@ -103,6 +105,21 @@ export default class CsWorkflow extends Service {
     for (const spec of specs) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csWorkflow ${spec.name}`);
     }
+    ctx.inject(["csLibrary"], (lib) => {
+      lib.effect(
+        () =>
+          lib.csLibrary.registerProvider(
+            workflowLibraryProvider({
+              read: (asset) => assets.read(asset),
+              stateOf: (project) => ctx.csProject.getState(project),
+            }),
+          ),
+        "csWorkflow library provider",
+      );
+      for (const spec of sharedWorkflowOperations({ library: () => lib.csLibrary })) {
+        lib.effect(() => ctx.csProject.registerOperation(spec), `csWorkflow ${spec.name}`);
+      }
+    });
     // The server lookups exist only while the catalog has a place to run a graph.
     const lookupSpecs = lookupOperations({
       lookups: this.lookups,

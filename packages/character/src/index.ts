@@ -5,7 +5,8 @@
  *
  * @module @cs/character
  */
-import type { ProjectState } from "@cs/project/types";
+import type {} from "@cs/library";
+import type { ProjectId, ProjectState } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { characterExporter } from "./export.ts";
@@ -13,6 +14,7 @@ import { CHARACTER_MENTION_KIND, describeCharacter } from "./mention.ts";
 import { characterOperations } from "./operations.ts";
 import { findCharacter, sliceOf } from "./read.ts";
 import { characterReferenceKind, charReducer } from "./reducer.ts";
+import { characterLibraryProvider, sharedCharacterOperations } from "./shared.ts";
 import { CHAR_COMPONENT, type CharacterItem } from "./types.ts";
 
 export * from "./types.ts";
@@ -72,13 +74,21 @@ export default class CsCharacter extends Service {
         ),
       "csCharacter exporter",
     );
-    const specs = characterOperations({
-      assets: () => ctx.csProject.assets(),
-      stateOf: (project) => ctx.csProject.getState(project),
-    });
+    const assets = () => ctx.csProject.assets();
+    const stateOf = (project: ProjectId) => ctx.csProject.getState(project);
+    const specs = characterOperations({ assets, stateOf });
     for (const spec of specs) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csCharacter ${spec.name}`);
     }
+    ctx.inject(["csLibrary"], (lib) => {
+      lib.effect(
+        () => lib.csLibrary.registerProvider(characterLibraryProvider({ assets, stateOf })),
+        "csCharacter library provider",
+      );
+      for (const spec of sharedCharacterOperations({ library: () => lib.csLibrary })) {
+        lib.effect(() => ctx.csProject.registerOperation(spec), `csCharacter ${spec.name}`);
+      }
+    });
   }
 
   /**

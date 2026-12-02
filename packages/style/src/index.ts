@@ -4,7 +4,8 @@
  *
  * @module @cs/style
  */
-import type { ProjectState } from "@cs/project/types";
+import type {} from "@cs/library";
+import type { ProjectId, ProjectState } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { styleExporter } from "./export.ts";
@@ -12,6 +13,7 @@ import { describeStyle, STYLE_MENTION_KIND } from "./mention.ts";
 import { styleOperations } from "./operations.ts";
 import { findStyle, sliceOf } from "./read.ts";
 import { styleReducer, styleReferenceKind } from "./reducer.ts";
+import { sharedStyleOperations, styleLibraryProvider } from "./shared.ts";
 import { STYLE_COMPONENT, type StyleItem } from "./types.ts";
 
 export * from "./types.ts";
@@ -70,13 +72,21 @@ export default class CsStyle extends Service {
         ),
       "csStyle exporter",
     );
-    const specs = styleOperations({
-      assets: () => ctx.csProject.assets(),
-      stateOf: (project) => ctx.csProject.getState(project),
-    });
+    const assets = () => ctx.csProject.assets();
+    const stateOf = (project: ProjectId) => ctx.csProject.getState(project);
+    const specs = styleOperations({ assets, stateOf });
     for (const spec of specs) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csStyle ${spec.name}`);
     }
+    ctx.inject(["csLibrary"], (lib) => {
+      lib.effect(
+        () => lib.csLibrary.registerProvider(styleLibraryProvider({ assets, stateOf })),
+        "csStyle library provider",
+      );
+      for (const spec of sharedStyleOperations({ library: () => lib.csLibrary })) {
+        lib.effect(() => ctx.csProject.registerOperation(spec), `csStyle ${spec.name}`);
+      }
+    });
   }
 
   /**

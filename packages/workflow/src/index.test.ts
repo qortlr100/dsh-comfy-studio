@@ -8,10 +8,11 @@ import { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import CsCatalog from "@cs/catalog";
 import { fakeGraphEntry } from "@cs/catalog/testing/fake-provider";
+import { createMemoryLibrary } from "@cs/library/testing/memory";
 import CsProject from "@cs/project";
 import { brandString } from "@deepseek-ai/dsh-brand";
 import type { RecordId } from "@cs/project/types";
-import { MemoryAssets, tempRoot, userOrigin } from "@cs/project/testing/support";
+import { MemoryAssets, standIn, tempRoot, userOrigin } from "@cs/project/testing/support";
 import { chatProject, provideChatServices } from "@cs/project/testing/workspaces";
 import CsWorkflow from "./index.ts";
 import { sampleGraph } from "./testing/graphs.ts";
@@ -184,5 +185,23 @@ describe("CsWorkflow.objectInfo", () => {
     controller.abort();
     expect(await aborted).toBeUndefined();
     expect(await f.csWorkflow.objectInfo(null, controller.signal)).toBeUndefined();
+  });
+
+  it("registers workflow.import_shared, workflow.sync_shared and provider when csLibrary is mounted", async () => {
+    const f = await mount(false);
+    const lib = createMemoryLibrary();
+    f.context.provide("csLibrary", standIn(lib.service));
+    // Wait a microtask tick for ctx.inject(["csLibrary"]) registration to settle.
+    await Promise.resolve();
+    const ops = f.csProject
+      .listOperations()
+      .filter((spec) => spec.component === "workflow")
+      .map((spec) => spec.name);
+    expect(ops).toContain("workflow.import_shared");
+    expect(ops).toContain("workflow.sync_shared");
+    const wf = await makeWorkflow(f);
+    const published = await lib.service.publish({ kind: "workflow", project: f.project, item: wf });
+    expect(published.kind).toBe("workflow");
+    expect(published.rev).toBe(1);
   });
 });

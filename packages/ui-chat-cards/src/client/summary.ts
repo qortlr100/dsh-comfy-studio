@@ -110,6 +110,24 @@ function entityUpdateLines(entityLabel: string, entityKey: string, params: Param
   ];
 }
 
+function sharedItemLine(params: Params): SummaryLine[] {
+  const name = valueText(params["shared_name"]);
+  const id = valueText(params["shared_id"]);
+  return line(s.sharedItem, name === null ? id : id === null ? name : `${name} (${id})`);
+}
+
+function sharedImportLines(params: Params): SummaryLine[] {
+  return [...sharedItemLine(params), ...field(s.profileFields["name"] ?? "name", params, "name")];
+}
+
+function sharedSyncLines(entityLabel: string, entityKey: string, params: Params): SummaryLine[] {
+  return [
+    ...field(entityLabel, params, entityKey),
+    ...sharedItemLine(params),
+    ...field(s.keepLocalName, params, "keep_local_name"),
+  ];
+}
+
 type Formatter = (params: Params) => SummaryLine[];
 
 /** The summaries of the operations a proposal can be about, by operation name. */
@@ -139,16 +157,28 @@ const FORMATTERS: Readonly<Record<string, Formatter>> = {
   "char.create": (params) => profileLines(params),
   "char.update": (params) => entityUpdateLines(s.character, "character", params),
   "char.remove_reference": (params) => field(s.character, params, "character"),
+  "char.import_shared": sharedImportLines,
+  "char.sync_shared": (params) => sharedSyncLines(s.character, "character", params),
   "loc.create": (params) => profileLines(params),
   "loc.update": (params) => entityUpdateLines(s.location, "location", params),
   "loc.remove_reference": (params) => field(s.location, params, "location"),
   "loc.delete": (params) => field(s.location, params, "location"),
+  "loc.import_shared": sharedImportLines,
+  "loc.sync_shared": (params) => sharedSyncLines(s.location, "location", params),
   "style.create": (params) => profileLines(params),
   "style.update": (params) => entityUpdateLines(s.style, "style", params),
   "style.remove_reference": (params) => field(s.style, params, "style"),
   "style.delete": (params) => field(s.style, params, "style"),
+  "style.import_shared": sharedImportLines,
+  "style.sync_shared": (params) => sharedSyncLines(s.style, "style", params),
   "doc.delete": (params) => field(s.document, params, "doc"),
   "workflow.delete": (params) => field(s.workflow, params, "workflow"),
+  "workflow.import_shared": (params) => [
+    ...sharedImportLines(params),
+    ...field(s.description, params, "description"),
+    ...targetLine(params),
+  ],
+  "workflow.sync_shared": (params) => sharedSyncLines(s.workflow, "workflow", params),
   // The proposal carries the schedule's title next to its id.
   "sched.delete": (params) => {
     const title = valueText(params["title"]);

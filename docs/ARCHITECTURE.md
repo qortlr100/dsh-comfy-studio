@@ -382,6 +382,15 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 - 화면용 라우트는 `/api/cs/preset…`이다(목록, 하나, 만들기, 고치기, 지우기, 버전, 되살리기, 제안 목록, 결정, 기본 메모 만들기). 화면은 `@cs/ui-preset`이다(3-6. 아래 "그 밖의 화면").
 - 두 도구는 결과에 메타 `{ proposal, status, preset }`를 싣는다(id와 상태만이고 프리셋의 글은 없다). 채팅 안의 카드가 이 제안 id로 자기 제안을 찾는다(3-6).
 
+### 공용 라이브러리 — `@cs/library`
+
+에피소드마다 새 프로젝트를 만들어도 드라마 시리즈의 **워크플로·캐릭터·장소·화풍**을 프로젝트 밖 전역 저장소에 보관·개정(`rev`)하고 각 프로젝트로 가져오거나 동기화하는 플러그인이다(5-4. 서비스 `ctx.csLibrary`, 번들 행 `cs-library`). 단위 시험과 조합 시험 `tests/integration/library.test.ts`로 확인했다(**띄워 확인**, 2026-12-02). 상세는 `docs/archive/PLAN_5-4.md`.
+
+- **전역 저장소와 내용 주소 블롭**: 메타데이터는 dsh home의 저장소 도메인 `cs_library` 테이블 `items`(`$DSH_HOME/storages/cs_library/items/<id>.json`)에, 그래프 JSON·레퍼런스 이미지 바이트는 `$DSH_HOME/cs-library-blobs/<sha256>`에 둔다. 단일 잠금(`Serial`) 아래 `publish`·`rename`·`remove`를 직렬화하고, 더는 어떤 공용 항목도 참조하지 않는 블롭만 정리한다.
+- **의존 역전(`LibraryKindProvider`)**: `@cs/library`는 `@cs/project`와 네 기능 컴포넌트에 의존하지 않는다. 대신 각 주인 컴포넌트(`@cs/workflow`·`@cs/character`·`@cs/location`·`@cs/style`)가 `ctx.inject(["csLibrary"], ...)`로 자기 종류의 추출 어댑터를 등록한다.
+- **소유자 전용 라우트와 읽기 전용 도구**: `/api/cs/library`(목록·`kind`/`query` 필터), `/api/cs/library/item`, `/api/cs/library/publish`, `/api/cs/library/rename`, `/api/cs/library/delete`는 소유자 인증을 거친다(미인증 401). 에이전트에는 읽기 전용 `cs_library_list`만 열어 두고, 공용 라이브러리를 덮어쓰거나 삭제하는 도구는 두지 않는다.
+- **프로젝트 동기화와 자기완결성**: 네 주인 컴포넌트가 각각 `<컴포넌트>.import_shared`와 `<컴포넌트>.sync_shared`(`agent: "propose"`)를 등록한다. 가져오기·동기화 시 공용 블롭을 프로젝트의 에셋 저장소(`.comfy-studio/assets/objects/`)로 복사해 프로젝트 폴더의 자기완결성을 유지하고 `shared_id`·`shared_rev`를 기록한다. `@cs/workflow`는 `revisions` 다중 개정을 쌓고 `@cs/generation`이 `workflowVersion`을 기록해 `sync_shared`가 직전 상태 기록을 `supersedes`함으로써 하위 `gen.run` 배치를 `stale`로 전환하며, 프로젝트의 `undo`/`redo`로 직전 내용과 `stale` 상태까지 그대로 되돌린다.
+
 ### 예약 — `@cs/schedule`
 
 에이전트가 dsh의 예약("정한 때에 이 글을 세션에 보낸다")을 다루는 기능 컴포넌트다(2-3i. 컴포넌트 열쇠 `sched`). dsh의 예약 서비스(`ctx.schedule`)를 감싼다. 예약을 실제로 돌리는 것은 dsh다. 아래는 단위 시험과 조합 시험 `tests/integration/schedule.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-3i.md`.
@@ -832,6 +841,7 @@ packages/ui-gallery/src/client/
 | ComfyUI 서버 목록, 서버별 모델 파일 목록                  | 서버 목록은 프로젝트 밖, dsh home의 저장소 도메인 `cs_comfy_servers`(키는 자격 증명 저장소). 모델 파일 목록은 저장하지 않고 서버에서 읽는다 | 사용자가 정했다(2026-11-30). 4-1에서 만들었다 |
 | 워크플로 템플릿, 캐릭터                                   | 프로젝트의 기록이다(프로젝트마다 따로). 다른 프로젝트의 것을 복사해 오는 연산을 둔다. 워크플로의 그래프는 에셋 저장소의 JSON 블롭이다 | 사용자가 정했다(2026-11-28). 워크플로는 2-3c에서, 캐릭터는 2-3e에서 만들었다 |
 | 프리셋(에이전트의 규칙과 메모)                            | 프로젝트 밖, dsh home의 저장소. 모든 프로젝트에 적용된다                                                          | 사용자가 정했다(2026-11-28). 저장소의 모양은 2-3f |
+| 공용 라이브러리(워크플로·캐릭터·장소·화풍 마스터)          | 프로젝트 밖, dsh home의 저장소 도메인 `cs_library`(`$DSH_HOME/storages/cs_library/items/<id>.json`)와 내용 주소 블롭 `$DSH_HOME/cs-library-blobs/<sha256>`. 프로젝트로 가져올 때 블롭을 프로젝트 폴더에 복사한다 | 5-4에서 만들었다(**띄워 확인**, 2026-12-02) |
 
 개발용 `DSH_HOME`은 본 체크아웃의 `.dsh-home` 하나이고 모든 워크트리가 같이 쓴다(`docs/DSH.md` "워크트리와 DSH_HOME").
 
@@ -961,6 +971,7 @@ packages/
   comfy-servers/     @cs/comfy-servers 서버 등록(4-1): dsh home의 저장소에 서버 목록, 자격 증명 저장소에 키, 연결 테스트와 모델 목록의 라우트. 에이전트 도구가 없다
   sign-in/           @cs/sign-in       모델 로그인(3-7): 설정이 가리키는 dsh 인증 흐름을 화면에 내놓는 라우트, 호스트 메모리의 시도, 로그아웃. 에이전트 도구가 없다
   preset/            @cs/preset        프리셋(2-3f): dsh home의 저장소, dsh 스킬과 시스템 프롬프트 절, 제안 후 승인, 자동 개선
+  library/           @cs/library       공용 라이브러리(5-4): 전역 마스터 저장소(`cs_library`), 내용 주소 블롭, `LibraryKindProvider` 계약, 읽기 전용 `cs_library_list`
   schedule/          @cs/schedule      예약 기능 컴포넌트(2-3i): dsh 예약 서비스 위의 에이전트 도구, 이 프로젝트가 만든 예약만, 삭제는 제안
   procedures/        @cs/procedures    작업 절차(2-4): 기능 컴포넌트의 도구를 쓰는 순서를 적은 dsh 스킬 열
   chat-references/   @cs/chat-references 채팅 참조(2-5): 사용자 메시지의 cs: 언급을 주인의 설명으로 풀어 에이전트에게 준다

@@ -132,7 +132,7 @@ const listParams = zod.object({ query: text.max(100).optional() });
  * @returns the parsed params.
  * @throws ProjectError `invalid_params` when they do not parse; the message names the first problem.
  */
-function parseParams<T>(schema: zod.ZodType<T>, params: Record<string, unknown>): T {
+export function parseParams<T>(schema: zod.ZodType<T>, params: Record<string, unknown>): T {
   const parsed = schema.safeParse(params);
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0];
@@ -243,7 +243,7 @@ function cleanChanges(changes: zod.infer<typeof changesSchema> | undefined): Cha
  * @param except - a character that does not count, because it is the one being renamed.
  * @returns whether another character has the name (trimmed, any case).
  */
-function nameTaken(slice: CharSlice, name: string, except?: RecordId): boolean {
+export function nameTaken(slice: CharSlice, name: string, except?: RecordId): boolean {
   const key = nameKey(name);
   return Object.values(slice.items).some(
     (item) => item.id !== except && nameKey(item.name) === key,
@@ -255,7 +255,7 @@ function nameTaken(slice: CharSlice, name: string, except?: RecordId): boolean {
  * @param given - whether the caller passed the name (a copy's default name is the source's).
  * @returns the refusal for a name another character has.
  */
-function takenError(name: string, given: boolean): ProjectError {
+export function takenError(name: string, given: boolean): ProjectError {
   return new ProjectError(
     "invalid_params",
     `This project already has a character named ${JSON.stringify(name)}; names are unique, whatever the case.${given ? "" : " Pass `name` to copy it under another name."}`,
@@ -445,7 +445,7 @@ function quotedName(record: ProjectRecord): string {
  * @param record - a finished `char.create` or `char.copy` record.
  * @returns the quoted name of the character the report holds.
  */
-function madeName(record: ProjectRecord): string {
+export function madeName(record: ProjectRecord): string {
   const character: unknown = record.report?.["character"];
   const name: unknown =
     typeof character === "object" && character !== null ? Reflect.get(character, "name") : null;
@@ -457,13 +457,13 @@ function madeName(record: ProjectRecord): string {
  * @returns the running record.
  * @throws Error when the call is a read, which has no record.
  */
-function recordOf(context: OperationContext): ProjectRecord {
+export function recordOf(context: OperationContext): ProjectRecord {
   if (context.record === null) throw new Error("A write operation runs with a record.");
   return context.record;
 }
 
 /** The fields every operation of the component shares. */
-const BASE = {
+export const BASE = {
   component: CHAR_COMPONENT,
   version: "1",
   resource: "none",
@@ -471,7 +471,7 @@ const BASE = {
 } as const;
 
 /** The `character` param of the operations that name a character the call may leave out. */
-const CHARACTER_PARAM = {
+export const CHARACTER_PARAM = {
   type: "string",
   description:
     "The character's ID or name (the whole name, any case), from the project summary or cs_char_list. May be left out when the project has exactly one character.",
@@ -621,7 +621,7 @@ function planRoles(params: zod.infer<typeof setRolesParams>): CharacterRole[] {
  * @param ref - character ID, name, or undefined when the project has one character.
  * @returns records to supersede.
  */
-function supersedeCharacter(state: ProjectState, ref: string | undefined): RecordId[] {
+export function supersedeCharacter(state: ProjectState, ref: string | undefined): RecordId[] {
   const slice = sliceOf(state);
   try {
     return [latestCharacterRecord(slice, requireCharacter(slice, ref).id)];
@@ -1141,6 +1141,8 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
         created_at: record.created_at,
         updated_at: record.created_at,
         copied_from: { project: brandString<ProjectId>(params.from_project), character: source.id },
+        ...(source.shared_id === undefined ? {} : { shared_id: source.shared_id }),
+        ...(source.shared_rev === undefined ? {} : { shared_rev: source.shared_rev }),
       };
       const made: CharMadeReport = { character, new_roles: newRoles };
       return Promise.resolve({ outputs: [], report: { ...made } });
@@ -1219,7 +1221,7 @@ export function characterOperations(deps: OperationDeps): OperationSpec[] {
  * @param item - a character.
  * @returns the distinct assets its portrait and references name.
  */
-function sourceAssets(item: CharacterItem): AssetId[] {
+export function sourceAssets(item: CharacterItem): AssetId[] {
   const assets = new Set<AssetId>();
   if (item.portrait !== null) assets.add(item.portrait);
   for (const reference of item.references) assets.add(reference.asset);

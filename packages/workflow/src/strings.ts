@@ -11,6 +11,8 @@ export const OPERATION_LABELS = {
   update: "워크플로 수정",
   saveVariant: "변형으로 저장",
   copy: "다른 프로젝트에서 복사",
+  importShared: "공용 워크플로 가져오기",
+  syncShared: "공용 워크플로 동기화",
   delete: "워크플로 삭제",
   list: "워크플로 목록",
   get: "워크플로 보기",

@@ -84,6 +84,13 @@
     - id: cs-style
       name: "@cs/style"
 
+    # Cross-episode shared library: stores metadata for workflows, characters, locations, and styles
+    # in $DSH_HOME/storages/cs_library/ and content-addressed blobs in $DSH_HOME/cs-library-blobs.
+    - id: cs-library
+      name: "@cs/library"
+      config:
+        blobsDir: !!js dshHomePath('cs-library-blobs')
+
     # The document feature component: a project's documents (plans, prompt sheets, review notes,
     # links). An agent writes and edits them; each change keeps what it replaced as a version.
     - id: cs-document

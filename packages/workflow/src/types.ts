@@ -23,6 +23,8 @@ export const WORKFLOW_OPERATIONS = {
   update: "workflow.update",
   saveVariant: "workflow.save_variant",
   copy: "workflow.copy",
+  importShared: "workflow.import_shared",
+  syncShared: "workflow.sync_shared",
   delete: "workflow.delete",
   list: "workflow.list",
   get: "workflow.get",
@@ -78,19 +80,34 @@ export interface WorkflowItem {
   created_at: string;
   /** When the workflow was last created or updated, ISO-8601 UTC. */
   updated_at: string;
+  /** Shared library item ID when imported from `@cs/library`. */
+  shared_id?: string;
+  /** Shared library revision last imported or synced into this workflow. */
+  shared_rev?: number;
+}
+
+/** One revision of a workflow tracked in slice state for `stale` propagation. */
+export interface WorkflowRevision {
+  record: RecordId;
+  graph: AssetId;
 }
 
 /** The `workflow` state slice. */
 export interface WorkflowSlice {
   /** The workflows, by ID. A deleted workflow is not here. */
   items: Record<RecordId, WorkflowItem>;
+  /**
+   * Revisions per workflow ID, oldest first (absent until `workflow.sync_shared` updates a workflow in place).
+   * Kept across `workflow.delete` so `createdBy` still resolves historical versions for `stale`.
+   */
+  revisions?: Record<string, WorkflowRevision[]>;
   /** Deleted workflow IDs kept so `workflowReferenceKind.createdBy` resolves historical references for `stale` propagation. */
   deleted?: Record<string, true>;
 }
 
 /**
  * What the records that make a workflow (`workflow.create`, `workflow.save_variant`, `workflow.copy`,
- * `workflow.import_run`, `workflow.import_saved`) leave in their `report`, for the reducer.
+ * `workflow.import_run`, `workflow.import_saved`, `workflow.import_shared`) leave in their `report`, for the reducer.
  */
 export interface WorkflowMadeReport {
   /** The canonical graph blob. */
@@ -102,6 +119,21 @@ export interface WorkflowMadeReport {
   description: string;
   /** Warnings of the graph check that did not stop the call, one sentence each; absent for none. */
   warnings?: string[];
+  shared_id?: string;
+  shared_rev?: number;
+}
+
+/** What `workflow.sync_shared` leaves in its `report`. */
+export interface WorkflowSyncReport {
+  workflow: RecordId;
+  graph: AssetId;
+  fields: WorkflowParam[];
+  nodes: number;
+  name: string;
+  description: string;
+  target: WorkflowTarget | null;
+  shared_id: string;
+  shared_rev: number;
 }
 
 /** What `workflow.update` leaves in its `report`: the checked fields, when the call changed them. */
@@ -120,6 +152,8 @@ export interface WorkflowListEntry {
   fields: number;
   parent: RecordId | null;
   updated_at: string;
+  shared_id?: string;
+  shared_rev?: number;
 }
 
 /** What `workflow.list` answers in its report. */
@@ -139,6 +173,8 @@ export interface WorkflowGetReport {
   parent: { id: RecordId; name: string } | null;
   /** The variants made from this workflow. */
   variants: Array<{ id: RecordId; name: string }>;
+  shared_id?: string;
+  shared_rev?: number;
 }
 
 /** What `workflow.graph` answers in its report. */

@@ -1,9 +1,16 @@
 import { join } from "node:path";
 import { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { createMemoryLibrary } from "@cs/library/testing/memory";
 import CsProject from "@cs/project";
 import type { ProjectId } from "@cs/project/types";
-import { MemoryAssets, agentOrigin, tempRoot, userOrigin } from "@cs/project/testing/support";
+import {
+  MemoryAssets,
+  agentOrigin,
+  standIn,
+  tempRoot,
+  userOrigin,
+} from "@cs/project/testing/support";
 import { chatProject, provideChatServices } from "@cs/project/testing/workspaces";
 import CsLocation from "./index.ts";
 import { LOC_OPERATIONS } from "./types.ts";
@@ -69,5 +76,35 @@ describe("CsLocation service", () => {
     );
     expect(deleted.proposal.status).toBe("accepted");
     expect(context.csLocation.resolve(context.csProject.getState(project), id)).toBeUndefined();
+
+    const lib = createMemoryLibrary();
+    context.provide("csLibrary", standIn(lib.service));
+    await Promise.resolve();
+    const ops = context.csProject
+      .listOperations()
+      .filter((spec) => spec.component === "loc")
+      .map((spec) => spec.name);
+    expect(ops).toContain("loc.import_shared");
+    expect(ops).toContain("loc.sync_shared");
+    const madeProp = await context.csProject.propose({
+      ...agentOrigin(),
+      project,
+      operation: LOC_OPERATIONS.create,
+      params: { name: "Station", summary: "Old metro" },
+      inputs: [],
+    });
+    const madeRes = await context.csProject.decideProposal(
+      project,
+      madeProp.id,
+      "accept",
+      userOrigin(),
+    );
+    const published = await lib.service.publish({
+      kind: "location",
+      project,
+      item: madeRes.result!.record!.id,
+    });
+    expect(published.kind).toBe("location");
+    expect(published.name).toBe("Station");
   });
 });

@@ -194,6 +194,42 @@ describe("summarize: per operation", () => {
       { label: "질감·그레인", value: "250D" },
     ]);
   });
+  it("formats shared library import and sync operations in Korean", () => {
+    expect(
+      summarize("char.import_shared", {
+        shared_id: "lib-c1",
+        shared_name: "Hero",
+        name: "EP02 Hero",
+      }),
+    ).toEqual([
+      { label: "공용 항목", value: "Hero (lib-c1)" },
+      { label: "이름", value: "EP02 Hero" },
+    ]);
+    expect(
+      summarize("workflow.import_shared", {
+        shared_id: "lib-w1",
+        shared_name: "Flux Shot",
+        target: { provider: "comfy", target: "local" },
+      }),
+    ).toEqual([
+      { label: "공용 항목", value: "Flux Shot (lib-w1)" },
+      { label: "실행 위치", value: "comfy / local" },
+    ]);
+    expect(
+      summarize("loc.sync_shared", {
+        location: "l1",
+        shared_name: "Harbor",
+        keep_local_name: true,
+      }),
+    ).toEqual([
+      { label: "장소", value: "l1" },
+      { label: "공용 항목", value: "Harbor" },
+      { label: "이름 유지", value: "예" },
+    ]);
+    expect(summarize("style.sync_shared", { style: "s1" })).toEqual([
+      { label: "화풍", value: "s1" },
+    ]);
+  });
 });
 
 describe("summarize: generic", () => {

@@ -16,6 +16,8 @@ export const OPERATION_LABELS = {
   setReference: "레퍼런스 수정",
   setRoles: "레퍼런스 역할 수정",
   copy: "다른 프로젝트에서 복사",
+  importShared: "공용 장소 가져오기",
+  syncShared: "공용 장소 동기화",
   list: "장소 목록",
   get: "장소 보기",
 } as const;

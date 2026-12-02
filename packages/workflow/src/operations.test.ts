@@ -51,6 +51,8 @@ describe("the operation table", () => {
       "workflow.update": { agent: "none", readOnly: false },
       "workflow.save_variant": { agent: "run", readOnly: false },
       "workflow.copy": { agent: "none", readOnly: false },
+      "workflow.import_shared": { agent: "propose", readOnly: false },
+      "workflow.sync_shared": { agent: "propose", readOnly: false },
       "workflow.delete": { agent: "propose", readOnly: false },
       "workflow.list": { agent: "run", readOnly: true },
       "workflow.get": { agent: "run", readOnly: true },
@@ -967,5 +969,124 @@ describe("workflow lineage and stale propagation", () => {
     );
     expect(workflowReferenceKind.createdBy(f.slice(), variantKeep.id, 1)).toBe(variantKeep.id);
     expect(workflowReferenceKind.latest(f.slice(), variantKeep.id)).toBeNull();
+  });
+
+  it("publishes, imports, syncs shared workflows, propagates stale, and supports undo/redo", async () => {
+    const f = await mount();
+    const spec: OperationSpec = {
+      component: "workflow",
+      name: "workflow.test_shared_consume",
+      version: "1",
+      label: "consume",
+      description: "Test consumer.",
+      params: {},
+      inputs: {
+        reference: { type: "any", description: "reference", many: true, versioned: true },
+      },
+      outputs: [],
+      resource: "none",
+      deterministic: false,
+      summarize: () => "consumed",
+      execute: () => Promise.resolve({ outputs: [] }),
+    };
+    f.modules.runner.registerOperation(spec);
+
+    const wf1 = await f.make(sampleGraph(), {
+      name: "Base Flow",
+      description: "Initial shot workflow",
+      target: { provider: "comfy", target: "local" },
+    });
+    const sharedV1 = await f.library.publish({ kind: "workflow", project: f.project, item: wf1 });
+    expect(sharedV1.rev).toBe(1);
+    expect(sharedV1.name).toBe("Base Flow");
+
+    // Agent proposes import_shared into the second project (`other`), enriched with shared_name.
+    const importProp = await f.propose(
+      WORKFLOW_OPERATIONS.importShared,
+      { shared_id: sharedV1.id },
+      { project: f.other },
+    );
+    expect(importProp.params["params"]).toMatchObject({
+      shared_id: sharedV1.id,
+      shared_name: "Base Flow",
+    });
+    expect(f.modules.reducers.getState(f.other).components.workflow?.items ?? {}).toEqual({});
+    const acceptedImport = await f.decide(importProp, "accept", f.other);
+    const importedId = f.defined(acceptedImport.result?.record).id;
+    const importedItem = f.item(importedId, f.other);
+    expect(importedItem.shared_id).toBe(sharedV1.id);
+    expect(importedItem.shared_rev).toBe(1);
+    expect(importedItem.target).toEqual({ provider: "comfy", target: "local" });
+
+    // Refuses importing the same shared_id a second time into the same project.
+    const dupImport = await refusal(
+      f.run(WORKFLOW_OPERATIONS.importShared, { shared_id: sharedV1.id }, { project: f.other }),
+    );
+    expect(dupImport.code).toBe("invalid_params");
+
+    // Refuses sync_shared when already up to date.
+    const upToDate = await refusal(
+      f.run(WORKFLOW_OPERATIONS.syncShared, { workflow: importedId }, { project: f.other }),
+    );
+    expect(upToDate.code).toBe("invalid_params");
+
+    // Consume imported workflow v1 in `other`.
+    const consumer = f.defined(
+      (
+        await f.modules.runner.run({
+          ...userOrigin(),
+          project: f.other,
+          operation: "workflow.test_shared_consume",
+          params: {},
+          inputs: [{ role: "reference", ref: { workflow: importedId, version: 1 } }],
+        })
+      ).record,
+    );
+
+    // Save a patched variant in EP01 and publish an update to the same shared ID -> rev 2.
+    const variant = f.defined(
+      (
+        await f.run(WORKFLOW_OPERATIONS.saveVariant, {
+          workflow: wf1,
+          ops: SET_PREFIX,
+          name: "Base Flow v2",
+          description: "Updated prefix",
+        })
+      ).record,
+    );
+    const sharedV2 = await f.library.publish({
+      kind: "workflow",
+      project: f.project,
+      item: variant.id,
+      id: sharedV1.id,
+    });
+    expect(sharedV2.rev).toBe(2);
+
+    // Sync into `other` keeping local name; turns consumer stale and bumps workflow version to 2.
+    const syncRes = await f.run(
+      WORKFLOW_OPERATIONS.syncShared,
+      { workflow: importedId, keep_local_name: true },
+      { project: f.other },
+    );
+    const syncRecord = f.defined(syncRes.record);
+    expect(syncRecord.supersedes).toEqual([importedId]);
+    const syncedItem = f.item(importedId, f.other);
+    expect(syncedItem.name).toBe("Base Flow");
+    expect(syncedItem.description).toBe("Updated prefix");
+    expect(syncedItem.shared_rev).toBe(2);
+    expect(workflowReferenceKind.latest(f.slice(f.other), importedId)).toBe(2);
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBe(
+      syncRecord.id,
+    );
+
+    // Undo and redo restore rev 1 cleanly (and clear/restore stale).
+    await f.undo(f.other);
+    expect(f.item(importedId, f.other).shared_rev).toBe(1);
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBeUndefined();
+    await f.redo(f.other);
+    expect(f.item(importedId, f.other).shared_rev).toBe(2);
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBe(
+      syncRecord.id,
+    );
   });
 });

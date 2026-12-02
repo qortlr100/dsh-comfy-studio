@@ -96,6 +96,9 @@ export const strings = {
     clearPortraitValue: "지움",
     document: "문서",
     schedule: "예약",
+    sharedItem: "공용 항목",
+    keepLocalName: "이름 유지",
+    description: "설명",
     /** The label of each character profile field, by its key. */
     profileFields,
   },

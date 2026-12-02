@@ -84,6 +84,8 @@ const itemSchema = zod.object({
   created_at: zod.string(),
   updated_at: zod.string(),
   copied_from: zod.object({ project: zod.string(), character: zod.string() }).optional(),
+  shared_id: zod.string().min(1).optional(),
+  shared_rev: zod.number().int().positive().optional(),
 });
 const madeSchema = zod.object({ character: itemSchema, new_roles: zod.array(roleSchema) });
 const updateSchema = zod.object({
@@ -258,12 +260,14 @@ function itemOf(parsed: zod.infer<typeof itemSchema>, record: ProjectRecord): Ch
             character: parsed.copied_from.character,
           },
         }),
+    ...(parsed.shared_id === undefined ? {} : { shared_id: parsed.shared_id }),
+    ...(parsed.shared_rev === undefined ? {} : { shared_rev: parsed.shared_rev }),
   };
 }
 
 /**
  * @param slice - the slice before.
- * @param record - a done `char.create` or `char.copy` record.
+ * @param record - a done `char.create`, `char.copy`, or `char.import_shared` record.
  * @returns the slice with the new character and the roles its references brought.
  */
 function reduceMade(slice: CharSlice, record: ProjectRecord): CharSlice {
@@ -276,6 +280,35 @@ function reduceMade(slice: CharSlice, record: ProjectRecord): CharSlice {
     [made.id]: [{ record: record.id, assets: characterAssets(made) }],
   };
   return put(slice, made, withRoles(slice.roles, report.data.new_roles), revisions);
+}
+
+/**
+ * @param slice - the slice before.
+ * @param record - a done `char.sync_shared` record.
+ * @returns the slice with the synced character updated in place and a new revision appended.
+ */
+function reduceSync(slice: CharSlice, record: ProjectRecord): CharSlice {
+  const report = madeSchema.safeParse(record.report);
+  if (!report.success) return slice;
+  const parsed = report.data.character;
+  const prev = find(slice, parsed.id);
+  if (prev === undefined) return slice;
+  const candidate = itemOf(parsed, record);
+  const synced: CharacterItem = {
+    ...candidate,
+    id: prev.id,
+    name: nameHeld(slice, candidate.name, prev.id) ? prev.name : candidate.name,
+    created_at: prev.created_at,
+    updated_at: record.created_at,
+  };
+  const revisions: Record<string, CharRevision[]> = {
+    ...slice.revisions,
+    [prev.id]: [
+      ...revisionsOf(slice, prev),
+      { record: record.id, assets: characterAssets(synced) },
+    ],
+  };
+  return put(slice, synced, withRoles(slice.roles, report.data.new_roles), revisions);
 }
 
 /**
@@ -501,7 +534,10 @@ function reduceRecord(slice: CharSlice, record: ProjectRecord): CharSlice {
   switch (record.operation) {
     case CHAR_OPERATIONS.create:
     case CHAR_OPERATIONS.copy:
+    case CHAR_OPERATIONS.importShared:
       return reduceMade(slice, record);
+    case CHAR_OPERATIONS.syncShared:
+      return reduceSync(slice, record);
     case CHAR_OPERATIONS.update:
       return reduceUpdate(slice, record);
     case CHAR_OPERATIONS.delete:
@@ -591,6 +627,8 @@ export const charReducer: Reducer<"char"> = {
         id: item.id,
         name: item.name,
         summary: ellipsize(item.summary, CHAR_LIMITS.summaryLineChars),
+        ...(item.shared_id === undefined ? {} : { shared_id: item.shared_id }),
+        ...(item.shared_rev === undefined ? {} : { shared_rev: item.shared_rev }),
       })),
       ...(more > 0 ? { characters_more: more } : {}),
       roles: (slice ?? initialSlice()).roles.map((role) => role.key),

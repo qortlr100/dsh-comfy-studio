@@ -3,6 +3,7 @@
  * over temporary folders, with the character operations and reducer registered on top of an in-memory asset store that
  * keeps the bytes and the media type it is given.
  */
+import { createMemoryLibrary } from "@cs/library/testing/memory";
 import { ProjectError } from "@cs/project";
 import type {
   AssetFacts,
@@ -23,6 +24,7 @@ import {
 } from "@cs/project/testing/support";
 import { characterOperations } from "../operations.ts";
 import { characterReferenceKind, charReducer } from "../reducer.ts";
+import { characterLibraryProvider, sharedCharacterOperations } from "../shared.ts";
 import { CHAR_OPERATIONS, type CharSlice, type CharacterItem } from "../types.ts";
 
 /** What a test says about one call beyond the operation and its params. */
@@ -63,26 +65,29 @@ export async function mount() {
     }
     return id;
   };
-  const operations = characterOperations({
-    assets: () => ({
-      has: (asset) => blobs.has(asset),
-      get: (asset): AssetFacts => {
-        const blob = blobs.get(asset);
-        if (blob === undefined) throw new ProjectError("unknown_asset", `Unknown asset ${asset}.`);
-        return { mime: blob.mime, name: blob.name, size_bytes: blob.bytes.length };
-      },
-      read: (asset) => {
-        const blob = blobs.get(asset);
-        if (blob === undefined) throw new ProjectError("unknown_asset", `Unknown asset ${asset}.`);
-        return blob.bytes;
-      },
-    }),
-    stateOf: (id) => m.reducers.getState(id),
+  const assetStore = () => ({
+    has: (asset: AssetId) => blobs.has(asset),
+    get: (asset: AssetId): AssetFacts => {
+      const blob = blobs.get(asset);
+      if (blob === undefined) throw new ProjectError("unknown_asset", `Unknown asset ${asset}.`);
+      return { mime: blob.mime, name: blob.name, size_bytes: blob.bytes.length };
+    },
+    read: (asset: AssetId) => {
+      const blob = blobs.get(asset);
+      if (blob === undefined) throw new ProjectError("unknown_asset", `Unknown asset ${asset}.`);
+      return blob.bytes;
+    },
   });
+  const stateOf = (id: ProjectId) => m.reducers.getState(id);
+  const operations = characterOperations({ assets: assetStore, stateOf });
+  const library = createMemoryLibrary();
+  library.service.registerProvider(characterLibraryProvider({ assets: assetStore, stateOf }));
+  const sharedOperations = sharedCharacterOperations({ library: () => library.service });
+  const allOperations = [...operations, ...sharedOperations];
   m.runner.registerComponent("char");
   m.reducers.register("char", charReducer);
   m.reducers.registerKind(characterReferenceKind);
-  for (const spec of operations) m.runner.registerOperation(spec);
+  for (const spec of allOperations) m.runner.registerOperation(spec);
 
   /** @returns the request for a call. */
   const requestOf = (
@@ -105,7 +110,8 @@ export async function mount() {
     modules: m,
     project,
     other,
-    operations,
+    operations: allOperations,
+    library: library.service,
     blobs,
     defined,
     /** Put a file into the store, outside any project's records, and get its asset ID. */
@@ -151,8 +157,30 @@ export async function mount() {
     history(): Array<string | null> {
       return m.history.list({ project }).map((entry) => entry.record.operation);
     },
-    async undo(): Promise<void> {
-      await m.store.lock(project, () => m.history.undo(project));
+    async undo(id: ProjectId = project): Promise<void> {
+      await m.store.lock(id, () => m.history.undo(id));
+    },
+    async redo(id: ProjectId = project): Promise<void> {
+      await m.store.lock(id, () => m.history.redo(id));
+    },
+    async decide(
+      proposal: ProjectRecord,
+      decision: "accept" | "reject",
+      callProject: ProjectId = project,
+    ): Promise<{ result: RunResult | null }> {
+      if (decision === "reject") return { result: null };
+      const op = standIn<string>(proposal.params["operation"]);
+      const params = standIn<Record<string, unknown>>(proposal.params["params"]);
+      const inputs = standIn<RunRequest["inputs"]>(proposal.params["inputs"]);
+      return {
+        result: await m.runner.run({
+          ...userOrigin(),
+          project: callProject,
+          operation: op,
+          params,
+          inputs,
+        }),
+      };
     },
     /** How many records the project has written. */
     count(id: ProjectId = project): number {

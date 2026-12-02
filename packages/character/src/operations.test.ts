@@ -68,6 +68,8 @@ describe("the operation table", () => {
       "char.set_reference": { agent: "none", readOnly: false },
       "char.set_roles": { agent: "none", readOnly: false },
       "char.copy": { agent: "none", readOnly: false },
+      "char.import_shared": { agent: "propose", readOnly: false },
+      "char.sync_shared": { agent: "propose", readOnly: false },
       "char.list": { agent: "run", readOnly: true },
       "char.get": { agent: "run", readOnly: true },
     });
@@ -1301,5 +1303,125 @@ describe("character lineage and stale propagation", () => {
     expect(f.modules.reducers.getState(f.project).components.proj.stale[c4.id]).toBe(rDel.id);
     expect(characterReferenceKind.latest(f.slice(), hanaId)).toBeNull();
     expect(characterReferenceKind.createdBy(f.slice(), hanaId, 4)).toBe(rRem.id);
+  });
+
+  it("publishes, imports, syncs shared characters, propagates stale, and supports undo/redo", async () => {
+    const f = await mount();
+    const consumerSpec: OperationSpec = {
+      component: "char",
+      name: "char.test_shared_consume",
+      version: "1",
+      label: "consume",
+      description: "Test consumer.",
+      params: {},
+      inputs: {
+        reference: { type: "any", description: "reference", many: true, versioned: true },
+      },
+      outputs: [],
+      resource: "none",
+      deterministic: false,
+      summarize: () => "consumed",
+      execute: () => Promise.resolve({ outputs: [] }),
+    };
+    f.modules.runner.registerOperation(consumerSpec);
+
+    const portrait1 = f.upload("hana-v1.png");
+    const ref1 = f.upload("hana-side.png");
+    const ep1Id = await f.make(
+      "Hana",
+      { summary: "V1", prompt_tags: ["silver hair"] },
+      { inputs: { portrait: [portrait1] } },
+    );
+    await f.run(
+      CHAR_OPERATIONS.addReferences,
+      { character: ep1Id, role: "custom-side", note: "side" },
+      { inputs: { image: [ref1] } },
+    );
+
+    const shared1 = await f.library.publish({ kind: "character", project: f.project, item: ep1Id });
+    expect(shared1.rev).toBe(1);
+
+    const importProp = await f.propose(
+      CHAR_OPERATIONS.importShared,
+      { shared_id: shared1.id },
+      { project: f.other },
+    );
+    expect(importProp.params["params"]).toMatchObject({
+      shared_id: shared1.id,
+      shared_name: "Hana",
+    });
+    const accepted = await f.decide(importProp, "accept", f.other);
+    const ep2Id = f.defined(accepted.result?.record).id;
+    const imported = f.item(ep2Id, f.other);
+    expect(imported.shared_id).toBe(shared1.id);
+    expect(imported.shared_rev).toBe(1);
+    expect(imported.prompt_tags).toEqual(["silver hair"]);
+    expect(imported.references).toHaveLength(1);
+    expect(f.slice(f.other).roles.some((r) => r.key === "custom-side")).toBe(true);
+
+    // Duplicate shared_id refused in same project; already synced refused.
+    expect(
+      (
+        await refusal(
+          f.run(CHAR_OPERATIONS.importShared, { shared_id: shared1.id }, { project: f.other }),
+        )
+      ).code,
+    ).toBe("invalid_params");
+    expect(
+      (await refusal(f.run(CHAR_OPERATIONS.syncShared, { character: ep2Id }, { project: f.other })))
+        .code,
+    ).toBe("invalid_params");
+
+    const consumer = f.defined(
+      (
+        await f.run(
+          "char.test_shared_consume",
+          {},
+          {
+            project: f.other,
+            refs: [{ role: "reference", ref: { character: ep2Id, version: 1 } }],
+          },
+        )
+      ).record,
+    );
+
+    // Modify in EP01 and republish -> rev 2.
+    const portrait2 = f.upload("hana-v2.png");
+    await f.run(
+      CHAR_OPERATIONS.update,
+      {
+        character: ep1Id,
+        changes: { summary: "V2 scarred", prompt_tags: ["scar", "silver hair"] },
+      },
+      { inputs: { portrait: [portrait2] } },
+    );
+    const shared2 = await f.library.publish({ kind: "character", project: f.project, item: ep1Id });
+    expect(shared2.rev).toBe(2);
+
+    const syncedRes = await f.run(
+      CHAR_OPERATIONS.syncShared,
+      { character: ep2Id },
+      { project: f.other },
+    );
+    const syncRecord = f.defined(syncedRes.record);
+    expect(syncRecord.supersedes).toEqual([ep2Id]);
+    expect(f.item(ep2Id, f.other).summary).toBe("V2 scarred");
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(2);
+    expect(characterReferenceKind.latest(f.slice(f.other), ep2Id)).toBe(2);
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBe(
+      syncRecord.id,
+    );
+
+    await f.undo(f.other);
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(1);
+    expect(f.item(ep2Id, f.other).summary).toBe("V1");
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBeUndefined();
+
+    await f.redo(f.other);
+    expect(f.item(ep2Id, f.other).shared_rev).toBe(2);
+    expect(f.item(ep2Id, f.other).summary).toBe("V2 scarred");
+    expect(f.modules.reducers.getState(f.other).components.proj.stale[consumer.id]).toBe(
+      syncRecord.id,
+    );
   });
 });

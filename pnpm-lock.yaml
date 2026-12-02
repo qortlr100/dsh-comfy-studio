@@ -11,6 +11,9 @@ importers:
       '@cs/catalog':
         specifier: workspace:*
         version: link:packages/catalog
+      '@cs/library':
+        specifier: workspace:*
+        version: link:packages/library
       '@cs/project':
         specifier: workspace:*
         version: link:packages/project
@@ -185,6 +188,9 @@ importers:
       '@cs/generation':
         specifier: workspace:*
         version: link:../generation
+      '@cs/library':
+        specifier: workspace:*
+        version: link:../library
       '@cs/location':
         specifier: workspace:*
         version: link:../location
@@ -273,6 +279,9 @@ importers:
 
   packages/character:
     dependencies:
+      '@cs/library':
+        specifier: workspace:*
+        version: link:../library
       '@cs/project':
         specifier: workspace:*
         version: link:../project
@@ -504,8 +513,42 @@ importers:
         specifier: 24.19.2
         version: 24.19.2
 
+  packages/library:
+    dependencies:
+      '@deepseek-ai/dsh-home-paths':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-storage-domain':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-storage@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
+      '@deepseek-ai/dsh-tools':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-agent@0.2.2-rc.5(0ed64d44925d0c713f38f0da8dc986ac))(@deepseek-ai/dsh-llm@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-session@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-system-prompt@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-llm@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-user-approval@0.2.2-rc.5(3b5da5a163d911e06a2cca6f415e2b64))
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/dsh-client-connection':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
+      '@deepseek-ai/dsh-llm':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
+      '@deepseek-ai/schemastery':
+        specifier: 3.19.0
+        version: 3.19.0
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+
   packages/location:
     dependencies:
+      '@cs/library':
+        specifier: workspace:*
+        version: link:../library
       '@cs/project':
         specifier: workspace:*
         version: link:../project
@@ -763,6 +806,9 @@ importers:
 
   packages/style:
     dependencies:
+      '@cs/library':
+        specifier: workspace:*
+        version: link:../library
       '@cs/project':
         specifier: workspace:*
         version: link:../project
@@ -1338,6 +1384,9 @@ importers:
       '@cs/comfy':
         specifier: workspace:*
         version: link:../comfy
+      '@cs/library':
+        specifier: workspace:*
+        version: link:../library
       '@cs/project':
         specifier: workspace:*
         version: link:../project
