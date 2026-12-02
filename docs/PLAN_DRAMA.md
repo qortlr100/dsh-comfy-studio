@@ -240,7 +240,7 @@
 - **대상**: 신규 패키지 `packages/timeline`(`@cs/timeline`), `@cs/api`(`summaries.ts`), `@cs/export`, `THIRD_PARTY_NOTICES.md`.
 - **구현 항목**:
   1. DreamVerse `@dv/timeline`(커밋 `ec0ac62760`)을 기반으로 `@cs/timeline`(컴포넌트 열쇠 `timeline`)을 구현한다:
-     - 타임라인 생성·교체·이름 변경·삭제(`timeline.create`, `timeline.update`, `timeline.rename`, `timeline.delete` — 에이전트의 `delete`는 `propose`), 다중 비디오 트랙(`0`번이 최상단)과 다중 사운드 트랙(`track_order`, 이름, 음소거 `mute`, 볼륨 `volume_db` `-40~0`).
+     - 타임라인 생성·교체·이름 변경·삭제(`timeline.create`, `timeline.update`, `timeline.rename`, `timeline.delete` — 에이전트의 `delete` 및 트랙/클립/사운드 제거 4종은 `propose`), 다중 비디오 트랙(`0`번이 최상단)과 다중 사운드 트랙(`track_order`, 이름, 음소거 `mute`, 볼륨 `volume_db` `-40~0`).
      - 비디오 클립(`cl1`, `cl2` …): 추가·이동·트림(`in_sec`, `out_sec`)·분할(`clip_split`)·교체(`clip_replace`)·제거. 아직 실행 중인 `gen.run` / `blender.render` 기록 출력을 가리키는 **플레이스홀더 클립(`pendingInputRoles: ["clip"]`)** 지원.
      - 사운드 클립(`sd1`, `sd2` …): 추가·이동·트림·분할·제거.
      - **드라마용 보강 ① 계보·`stale` 연동**: 클립·사운드가 가리키는 원본 기록이 `supersedes`로 대체되거나 `stale`이 되면 타임라인 요약과 화면에 해당 클립이 `stale`로 표시되게 한다.

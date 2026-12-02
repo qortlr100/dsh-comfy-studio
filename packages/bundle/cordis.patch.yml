@@ -216,6 +216,10 @@
               }
             : undefined
 
+    # Multi-track video, audio, and subtitle timeline feature component with ffmpeg MP4/SRT episode export.
+    - id: cs-timeline
+      name: "@cs/timeline"
+
     # Export and backup: downloads for the signed-in user (GET /api/cs/export, /api/cs/backup).
     # The export is the project as files a person can read (each component contributes its own
     # folder); the backup is the project's own .comfy-studio folder as it is. No agent tool.

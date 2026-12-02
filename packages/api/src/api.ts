@@ -406,19 +406,23 @@ export class ApiHandlers {
    * project whose state cannot be read or summarized gets an empty entry (`cover` and `edited_at` null) and a console
    * warning, so the other projects still arrive.
    * @param project - the raw `project` query value; null summarizes every project.
+   * @param timeline - optional timeline ID whose first ready clip is preferred as the cover.
    * @returns one summary per project.
    * @throws ApiRequestError `invalid_params` when `project` is malformed, `unknown_project` when it names no project;
    *   with `project`, also whatever its state read throws.
    */
-  listProjectSummaries(project: string | null = null): WireProjectSummary[] {
+  listProjectSummaries(
+    project: string | null = null,
+    timeline: string | null = null,
+  ): WireProjectSummary[] {
     const mimeOf = (id: AssetId): string | null => this.assetOrNull(id)?.mime ?? null;
     if (project !== null) {
       const projectId = this.requireProject(project);
-      return [summarizeProject(projectId, this.project.getState(projectId), mimeOf)];
+      return [summarizeProject(projectId, this.project.getState(projectId), mimeOf, timeline)];
     }
     return this.project.listProjects().map((info) => {
       try {
-        return summarizeProject(info.id, this.project.getState(info.id), mimeOf);
+        return summarizeProject(info.id, this.project.getState(info.id), mimeOf, timeline);
       } catch (error) {
         // One unreadable project must not hide the cards of the others.
         console.warn(`csApi: project ${info.id} summary failed: ${messageOf(error)}`);

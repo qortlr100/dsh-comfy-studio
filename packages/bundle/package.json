@@ -42,6 +42,7 @@
     "@cs/speech": "workspace:*",
     "@cs/storage": "workspace:*",
     "@cs/style": "workspace:*",
+    "@cs/timeline": "workspace:*",
     "@cs/tts-provider": "workspace:*",
     "@cs/ui-character": "workspace:*",
     "@cs/ui-chat-cards": "workspace:*",

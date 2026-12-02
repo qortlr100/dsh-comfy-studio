@@ -182,6 +182,35 @@ export const BLENDER_TOOLS = ["cs_blender_render", "cs_blender_status"];
 /** The shared library read-only list tool (@cs/library). */
 export const LIBRARY_TOOLS = ["cs_library_list"];
 
+/** The multi-track timeline editing and export tools (@cs/timeline). */
+export const TIMELINE_TOOLS = [
+  "cs_timeline_clip_add",
+  "cs_timeline_clip_move",
+  "cs_timeline_clip_remove",
+  "cs_timeline_clip_replace",
+  "cs_timeline_clip_split",
+  "cs_timeline_clip_trim",
+  "cs_timeline_create",
+  "cs_timeline_delete",
+  "cs_timeline_export",
+  "cs_timeline_mute",
+  "cs_timeline_rename",
+  "cs_timeline_sound_add",
+  "cs_timeline_sound_move",
+  "cs_timeline_sound_remove",
+  "cs_timeline_sound_split",
+  "cs_timeline_sound_track_remove",
+  "cs_timeline_sound_track_rename",
+  "cs_timeline_sound_trim",
+  "cs_timeline_subtitle_clear",
+  "cs_timeline_subtitle_set",
+  "cs_timeline_track_add",
+  "cs_timeline_update",
+  "cs_timeline_video_track_move",
+  "cs_timeline_video_track_remove",
+  "cs_timeline_volume",
+];
+
 /** Every tool of ours that reaches an agent with the bundle alone (no generation provider). */
 export const BUNDLE_TOOLS = [
   ...PROJECT_TOOLS,
@@ -197,6 +226,7 @@ export const BUNDLE_TOOLS = [
   ...SCHED_TOOLS,
   ...MEDIA_TOOLS,
   ...LIBRARY_TOOLS,
+  ...TIMELINE_TOOLS,
 ];
 
 export const STEP_TIMEOUT_MS = 10_000;

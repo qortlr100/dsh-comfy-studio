@@ -271,6 +271,23 @@ describe("summarize: per operation", () => {
     expect(summarize("style.sync_shared", { style: "s1" })).toEqual([
       { label: "화풍", value: "s1" },
     ]);
+    expect(summarize("timeline.delete", { timeline: "t1" })).toEqual([
+      { label: "타임라인", value: "t1" },
+    ]);
+    expect(summarize("timeline.clip_remove", { clip: "cl2" })).toEqual([
+      { label: "클립", value: "cl2" },
+    ]);
+    expect(summarize("timeline.sound_remove", { sound: "sd1" })).toEqual([
+      { label: "사운드", value: "sd1" },
+    ]);
+    expect(summarize("timeline.video_track_remove", { timeline: "t1", track: 1 })).toEqual([
+      { label: "타임라인", value: "t1" },
+      { label: "비디오 트랙", value: "1" },
+    ]);
+    expect(summarize("timeline.sound_track_remove", { timeline: "t1", track: 0 })).toEqual([
+      { label: "타임라인", value: "t1" },
+      { label: "사운드 트랙", value: "0" },
+    ]);
   });
 });
 
