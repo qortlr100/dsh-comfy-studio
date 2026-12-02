@@ -88,7 +88,7 @@ function countLine(label: string, params: Params, key: string): SummaryLine[] {
   return size === null || size === 0 ? [] : [{ label, value: s.items(size) }];
 }
 
-/** The lines of the profile fields of `source` (a character's `changes`, or the params of `char.create`). */
+/** The lines of the profile fields of `source` (a profile's `changes`, or `*.create` params). */
 function profileLines(source: Params): SummaryLine[] {
   const out: SummaryLine[] = [];
   for (const [key, value] of Object.entries(source)) {
@@ -98,6 +98,16 @@ function profileLines(source: Params): SummaryLine[] {
     if (shown !== null) out.push({ label: s.profileFields[key] ?? key, value: shown });
   }
   return out;
+}
+
+function entityUpdateLines(entityLabel: string, entityKey: string, params: Params): SummaryLine[] {
+  return [
+    ...field(entityLabel, params, entityKey),
+    ...(isRecord(params["changes"]) ? profileLines(params["changes"]) : []),
+    ...(params["clear_portrait"] === true
+      ? [{ label: s.clearPortrait, value: s.clearPortraitValue }]
+      : []),
+  ];
 }
 
 type Formatter = (params: Params) => SummaryLine[];
@@ -127,14 +137,16 @@ const FORMATTERS: Readonly<Record<string, Formatter>> = {
     ...field(s.device, params, "device"),
   ],
   "char.create": (params) => profileLines(params),
-  "char.update": (params) => [
-    ...field(s.character, params, "character"),
-    ...(isRecord(params["changes"]) ? profileLines(params["changes"]) : []),
-    ...(params["clear_portrait"] === true
-      ? [{ label: s.clearPortrait, value: s.clearPortraitValue }]
-      : []),
-  ],
+  "char.update": (params) => entityUpdateLines(s.character, "character", params),
   "char.remove_reference": (params) => field(s.character, params, "character"),
+  "loc.create": (params) => profileLines(params),
+  "loc.update": (params) => entityUpdateLines(s.location, "location", params),
+  "loc.remove_reference": (params) => field(s.location, params, "location"),
+  "loc.delete": (params) => field(s.location, params, "location"),
+  "style.create": (params) => profileLines(params),
+  "style.update": (params) => entityUpdateLines(s.style, "style", params),
+  "style.remove_reference": (params) => field(s.style, params, "style"),
+  "style.delete": (params) => field(s.style, params, "style"),
   "doc.delete": (params) => field(s.document, params, "doc"),
   "workflow.delete": (params) => field(s.workflow, params, "workflow"),
   // The proposal carries the schedule's title next to its id.

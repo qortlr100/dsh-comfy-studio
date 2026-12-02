@@ -14,6 +14,7 @@ import type { FakeGraphEntry } from "@cs/catalog/testing/fake-provider";
 import CsCharacter from "@cs/character";
 import { MAX_SEED, type ApiGraph, type WorkflowParam } from "@cs/comfy/workflow";
 import CsDocument from "@cs/document";
+import CsLocation from "@cs/location";
 import CsProject from "@cs/project";
 import type {
   AssetId,
@@ -31,6 +32,7 @@ import {
   userOrigin,
 } from "@cs/project/testing/support";
 import { chatProject, provideChatServices } from "@cs/project/testing/workspaces";
+import CsStyle from "@cs/style";
 import CsWorkflow from "@cs/workflow";
 import CsGeneration from "../index.ts";
 import { GEN_OPERATIONS } from "../types.ts";
@@ -152,6 +154,8 @@ export async function mount() {
   context.csProject.registerAssetStore(assets);
   await context.plugin(CsCatalog, { factsTimeoutMs: 1000 }).await();
   await context.plugin(CsCharacter, {}).await();
+  await context.plugin(CsLocation, {}).await();
+  await context.plugin(CsStyle, {}).await();
   await context.plugin(CsDocument, {}).await();
   await context.plugin(CsWorkflow, {}).await();
   await context.plugin(CsGeneration, {}).await();

@@ -2,7 +2,9 @@ import type { ProjectAsset, WireCatalogEntry, WireState } from "@cs/api/wire";
 import type { AssetItem } from "@cs/asset/types";
 import type { CharacterItem } from "@cs/character/types";
 import type { DocItem } from "@cs/document/types";
+import type { LocationItem } from "@cs/location/types";
 import type { AssetId, ProjectId, ProjectRecord, RecordId, RecordStatus } from "@cs/project/types";
+import type { StyleItem } from "@cs/style/types";
 import type { WorkflowItem } from "@cs/workflow/types";
 
 type Field = WorkflowItem["fields"][number];
@@ -81,6 +83,8 @@ function stateOf(
   workflows: WorkflowItem[] = [],
   entities: {
     characters?: Pick<CharacterItem, "id" | "name">[];
+    locations?: Pick<LocationItem, "id" | "name">[];
+    styles?: Pick<StyleItem, "id" | "name">[];
     documents?: Pick<DocItem, "id" | "name">[];
   } = {},
 ): WireState {
@@ -124,6 +128,48 @@ function stateOf(
       updated_at: "2026-01-01T00:00:00.000Z",
     };
   }
+  const locItems: Record<string, LocationItem> = {};
+  for (const candidate of entities.locations ?? []) {
+    locItems[candidate.id] = {
+      id: candidate.id,
+      name: candidate.name,
+      summary: "",
+      space: "",
+      era_time: "",
+      lighting: "",
+      props: "",
+      atmosphere: "",
+      restrictions: "",
+      prompt_tags: [],
+      negative_tags: [],
+      notes: "",
+      portrait: null,
+      references: [],
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+    };
+  }
+  const styleItems: Record<string, StyleItem> = {};
+  for (const candidate of entities.styles ?? []) {
+    styleItems[candidate.id] = {
+      id: candidate.id,
+      name: candidate.name,
+      summary: "",
+      visual_style: "",
+      color_palette: "",
+      camera_lens: "",
+      texture_grain: "",
+      lighting_mood: "",
+      restrictions: "",
+      prompt_tags: [],
+      negative_tags: [],
+      notes: "",
+      portrait: null,
+      references: [],
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+    };
+  }
   const docItems: Record<string, DocItem> = {};
   for (const candidate of entities.documents ?? []) {
     docItems[candidate.id] = {
@@ -147,6 +193,8 @@ function stateOf(
       asset: { items, folders: {}, marks: {} },
       workflow: { items: Object.fromEntries(workflows.map((item) => [item.id, item])) },
       ...(entities.characters === undefined ? {} : { char: { items: charItems, roles: [] } }),
+      ...(entities.locations === undefined ? {} : { loc: { items: locItems, roles: [] } }),
+      ...(entities.styles === undefined ? {} : { style: { items: styleItems, roles: [] } }),
       ...(entities.documents === undefined ? {} : { doc: { items: docItems } }),
     },
     progress: {},
@@ -574,12 +622,14 @@ describe("rerun lineage handling", () => {
     });
   });
 
-  it("preserves original entity IDs when name-based characters or source_docs are renamed or reassigned", () => {
+  it("preserves original entity IDs when name-based characters, locations, styles, or source_docs are renamed or reassigned", () => {
     const batchRecord = record("r3", "done", "2026-01-01T00:00:03.000Z", {
       params: {
         workflow: "w1",
         target: { provider: "fake", target: "one" },
         characters: ["Hana"],
+        locations: ["Harbor Pier"],
+        styles: ["Neo-Noir"],
         source_docs: ["Shot List"],
       },
       inputs: [
@@ -590,12 +640,16 @@ describe("rerun lineage handling", () => {
           ref: { document: recordId("d2"), version: 1 },
           resolved_asset: assetId("doc2"),
         },
+        { role: "reference", ref: { location: recordId("l2"), version: 2 }, resolved_asset: null },
+        { role: "reference", ref: { style: recordId("s2"), version: 1 }, resolved_asset: null },
         {
           role: "reference",
           ref: { workflow: recordId("w1"), version: 1 },
           resolved_asset: assetId("wf1"),
         },
         { role: "reference", ref: { character: recordId("c1"), version: 1 }, resolved_asset: null },
+        { role: "reference", ref: { location: recordId("l1"), version: 1 }, resolved_asset: null },
+        { role: "reference", ref: { style: recordId("s1"), version: 1 }, resolved_asset: null },
         {
           role: "reference",
           ref: { document: recordId("d1"), version: 2 },
@@ -606,11 +660,21 @@ describe("rerun lineage handling", () => {
 
     const [renamedBatch] = batchesOf(
       stateOf([batchRecord], {}, [], {
-        // c1/d1 were renamed and c3/d3 acquired their historical names.
+        // c1/l1/s1/d1 were renamed and c3/l3/s3/d3 acquired their historical names.
         characters: [
           { id: recordId("c1"), name: "Hana (Older)" },
           { id: recordId("c2"), name: "Minji" },
           { id: recordId("c3"), name: "Hana" },
+        ],
+        locations: [
+          { id: recordId("l1"), name: "Harbor Pier (Old)" },
+          { id: recordId("l2"), name: "Rooftop" },
+          { id: recordId("l3"), name: "Harbor Pier" },
+        ],
+        styles: [
+          { id: recordId("s1"), name: "Neo-Noir 1990" },
+          { id: recordId("s2"), name: "Pastel" },
+          { id: recordId("s3"), name: "Neo-Noir" },
         ],
         documents: [
           { id: recordId("d1"), name: "Shot List v1" },
@@ -625,11 +689,15 @@ describe("rerun lineage handling", () => {
         workflow: "w1",
         target: { provider: "fake", target: "one" },
         characters: ["c1"],
+        locations: ["l1"],
+        styles: ["s1"],
         source_docs: ["d1"],
       },
       inputs: [
         { role: "reference", ref: "c2@3" },
         { role: "reference", ref: "d2@1" },
+        { role: "reference", ref: "l2@2" },
+        { role: "reference", ref: "s2@1" },
       ],
     });
   });

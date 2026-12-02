@@ -40,6 +40,8 @@ export interface RunParams {
   count: number;
   label: string | undefined;
   characters: string[];
+  locations: string[];
+  styles: string[];
   sourceDocs: string[];
   retakeOf: RecordId | undefined;
   replace: boolean;
@@ -86,6 +88,8 @@ const paramsSchema = zod
     ops: zod.unknown().optional(),
     media_fields: zod.array(zod.string()).optional(),
     characters: zod.array(zod.string().min(1)).max(GEN_LIMITS.lineageRefs).optional(),
+    locations: zod.array(zod.string().min(1)).max(GEN_LIMITS.lineageRefs).optional(),
+    styles: zod.array(zod.string().min(1)).max(GEN_LIMITS.lineageRefs).optional(),
     source_docs: zod.array(zod.string().min(1)).max(GEN_LIMITS.lineageRefs).optional(),
     retake_of: zod.string().min(1).optional(),
     replace: zod.boolean().optional(),
@@ -144,6 +148,8 @@ export function parseRunParams(params: unknown): RunParams {
     );
   }
   const characters = trimmedList(data.characters, "characters");
+  const locations = trimmedList(data.locations, "locations");
+  const styles = trimmedList(data.styles, "styles");
   const sourceDocs = trimmedList(data.source_docs, "source_docs");
   let retakeOf: RecordId | undefined;
   if (data.retake_of !== undefined) {
@@ -165,6 +171,8 @@ export function parseRunParams(params: unknown): RunParams {
     count,
     label: label === undefined || label === "" ? undefined : label,
     characters,
+    locations,
+    styles,
     sourceDocs,
     retakeOf,
     replace: data.replace === true,

@@ -168,6 +168,8 @@ test("a page downloads the project as readable files, chosen assets only, and th
       "assets",
       "characters",
       "documents",
+      "locations",
+      "styles",
       "workflows",
     ]);
     expect(manifest.parts["assets"]).toMatchObject({ component: "asset", files: 1 });

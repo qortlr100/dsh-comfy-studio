@@ -11,6 +11,10 @@ import type {} from "@cs/character";
 import { CHARACTER_REFERENCE_KIND } from "@cs/character/types";
 import type {} from "@cs/document";
 import { DOCUMENT_REFERENCE_KIND } from "@cs/document/types";
+import type {} from "@cs/location";
+import { LOCATION_REFERENCE_KIND } from "@cs/location/types";
+import type {} from "@cs/style";
+import { STYLE_REFERENCE_KIND } from "@cs/style/types";
 import type {} from "@cs/workflow";
 import { ProjectError } from "@cs/project";
 import type { AssetId } from "@cs/project/types";
@@ -112,6 +116,24 @@ export default class CsGeneration extends Service {
           CHARACTER_REFERENCE_KIND,
           (kind, id) => ctx.csProject.latestVersion(state, kind, id),
         ),
+      locationVersion: (state, idOrName) =>
+        latestEntityVersion(
+          state,
+          idOrName,
+          "location",
+          ctx.get("csLocation"),
+          LOCATION_REFERENCE_KIND,
+          (kind, id) => ctx.csProject.latestVersion(state, kind, id),
+        ),
+      styleVersion: (state, idOrName) =>
+        latestEntityVersion(
+          state,
+          idOrName,
+          "style",
+          ctx.get("csStyle"),
+          STYLE_REFERENCE_KIND,
+          (kind, id) => ctx.csProject.latestVersion(state, kind, id),
+        ),
       documentVersion: (state, idOrName) =>
         latestEntityVersion(
           state,
@@ -149,7 +171,7 @@ export default class CsGeneration extends Service {
 function latestEntityVersion(
   state: Parameters<NonNullable<OperationDeps["characterVersion"]>>[0],
   idOrName: string,
-  entity: "character" | "document",
+  entity: "character" | "document" | "location" | "style",
   resolver:
     | {
         resolve(

@@ -323,23 +323,29 @@ describe("mediaKindOf and parseRunParams", () => {
       count: 1,
       label: undefined,
       characters: [],
+      locations: [],
+      styles: [],
       sourceDocs: [],
       retakeOf: undefined,
       replace: false,
     });
   });
 
-  it("validates and trims characters, source_docs, retake_of, and replace", () => {
+  it("validates and trims characters, locations, styles, source_docs, retake_of, and replace", () => {
     expect(
       parseRunParams({
         workflow: "w",
         characters: ["  Hana  "],
+        locations: [" Harbor Pier "],
+        styles: [" Kodak 2383 "],
         source_docs: [" Shot List "],
         retake_of: " r1 ",
         replace: true,
       }),
     ).toMatchObject({
       characters: ["Hana"],
+      locations: ["Harbor Pier"],
+      styles: ["Kodak 2383"],
       sourceDocs: ["Shot List"],
       retakeOf: "r1",
       replace: true,
@@ -347,6 +353,12 @@ describe("mediaKindOf and parseRunParams", () => {
 
     expect(() => parseRunParams({ workflow: "w", characters: ["   "] })).toThrow(
       "Entries of 'characters' must not be empty.",
+    );
+    expect(() => parseRunParams({ workflow: "w", locations: ["   "] })).toThrow(
+      "Entries of 'locations' must not be empty.",
+    );
+    expect(() => parseRunParams({ workflow: "w", styles: ["   "] })).toThrow(
+      "Entries of 'styles' must not be empty.",
     );
     expect(() => parseRunParams({ workflow: "w", source_docs: ["   "] })).toThrow(
       "Entries of 'source_docs' must not be empty.",

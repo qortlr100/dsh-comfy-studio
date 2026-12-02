@@ -307,7 +307,7 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 - `gen.run`은 카탈로그에 `graph` 항목이 있는 동안만 등록된다. 실행 자리가 되는 서버를 하나도 등록하지 않았으면 도구 `cs_gen_run`도 없다.
 - **계열 경고를 보고에 싣는다**(4-4, **띄워 확인**, 2026-11-30). `gen.run`은 실행을 시작하며 준비한 그래프의 계열 경고를 `ctx.csWorkflow.familyWarnings`로 묻고, 있으면 `report.warnings`(줄마다 `node <id>.<input>: <문장>`)에 싣는다. `gen.get`도 그대로 답한다. 경고는 실행을 막지 않고 실행과 같이 돈다(5초를 넘겨 기다리지 않는다). 체크포인트에 넣지 않으므로 이어받은 배치는 다시 묻는다.
 - **진행을 알린다**(4-2). 실행이 큐에 들어간 때와 프로바이더가 `progress`를 낼 때마다 `context.progress`로 넘긴다: 노드의 제목(없으면 클래스), 단계(값과 최댓값이 다 있을 때), 배치의 몇째 실행인지다("끝나지 않은 기록의 진행").
-- **계보·참조·재촬영**(5-2, **띄워 확인**, 2026-12-02): `gen.run`은 선택한 워크플로(`workflow@1`)와 `characters`·`source_docs`를 `deriveInputs`로 최신 버전 참조(`inputs.reference`, 에셋 없는 캐릭터도 `resolved_asset: null`로 유지)로 기록하고, `retake_of`는 `based_on`에, `replace: true`는 `supersedes`에 적는다. `gen.list`는 `stale` 필터를 받고 `gen.get`·요약은 `stale`·`stale_by`·`based_on`·`superseded_by`를 돌려주며, `@cs/ui-generation`의 다시 실행(`rerunOf`)은 이름 기반 `characters`·`source_docs`를 기록에 남은 원래 개체 ID로 복원해 최신 버전으로 다시 풀고 파생 참조만 빼며 나머지 명시 참조는 유지한다(`retake_of`·`replace` 제외). 작업 절차(`@cs/procedures`: `cs-generate`·`cs-documents`·`cs-edit-workflow`·`cs-characters`)도 이 인자와 `stale` 처리를 안내한다.
+- **계보·참조·재촬영**(5-2·5-3, **띄워 확인**, 2026-12-02): `gen.run`은 선택한 워크플로(`workflow@1`)와 `characters`·`locations`·`styles`·`source_docs`를 `deriveInputs`로 최신 버전 참조(`inputs.reference`, 에셋 없는 프로필도 `resolved_asset: null`로 유지)로 기록하고, `retake_of`는 `based_on`에, `replace: true`는 `supersedes`에 적는다. `gen.list`는 `stale` 필터를 받고 `gen.get`·요약은 `stale`·`stale_by`·`based_on`·`superseded_by`를 돌려주며, `@cs/ui-generation`의 다시 실행(`rerunOf`)은 이름 기반 `characters`·`locations`·`styles`·`source_docs`를 기록에 남은 원래 개체 ID로 복원해 최신 버전으로 다시 풀고 파생 참조만 빼며 나머지 명시 참조는 유지한다(`retake_of`·`replace` 제외). 작업 절차(`@cs/procedures`: `cs-generate`·`cs-write-prompts`·`cs-documents`·`cs-edit-workflow`·`cs-characters`)도 이 인자와 `stale` 처리를 안내한다.
 
 | 연산 | 에이전트가 부르면 | 하는 일 |
 | --- | --- | --- |
@@ -335,6 +335,20 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 | `char.remove_reference` | 제안 | 레퍼런스에서 뺀다(에셋은 남는다) |
 | `char.set_reference`, `char.set_roles`, `char.copy`, `char.delete` | 도구 없음 | 레퍼런스의 역할·메모·순서, 역할 목록, 다른 프로젝트에서 복사, 삭제 |
 | `char.list`, `char.get` | 읽기 | 목록(역할별 레퍼런스 수), 프로필 전체와 역할별 레퍼런스 |
+
+### 장소 — `@cs/location`
+
+드라마 씬의 배경 공간·세트를 맡는 기능 컴포넌트다(5-3. 컴포넌트 열쇠 `loc`, 서비스 `ctx.csLocation`, 번들 행 `cs-location`). 아래는 단위 시험과 조합 시험 `tests/integration/location-style.test.ts`로 확인했다(**띄워 확인**, 2026-12-02). 상세는 `docs/archive/PLAN_5-3.md`.
+
+- **프로필과 역할**: 이름(대소문자 무시 유일), 한 줄 소개, `space`·`era_time`·`lighting`·`props`·`atmosphere`·`restrictions`, `prompt_tags`·`negative_tags`, `notes`, `portrait`를 가진다. 기본 역할 넷(`wide`·`interior`·`detail`·`time-variant`)으로 시작하며, `cs:location/<id>` 멘션과 `locations/<장소>/profile.md`·`<역할>/<에셋>` 내보내기를 등록한다.
+- **제안·채택 가드·계보**: `loc.create`·`loc.update`(부분 충돌 건너뛰기)·`loc.remove_reference`에 더해 `loc.delete`도 `agent: "propose"`다. `loc.add_references`는 에이전트 호출 시 `state.components.asset`에 있는 미채택(`pending`/`held`) 에셋을 거절한다. 참조 종류 `location`과 개정 이력을 유지해 직전 상태 기록을 `supersedes`하며, `ctx.csLocation.resolve(state, idOrName)`를 제공한다.
+
+### 화풍 — `@cs/style`
+
+드라마의 시각 룩·색감·카메라 문법을 맡는 기능 컴포넌트다(5-3. 컴포넌트 열쇠 `style`, 서비스 `ctx.csStyle`, 번들 행 `cs-style`). 단위 시험과 조합 시험 `tests/integration/location-style.test.ts`로 확인했다(**띄워 확인**, 2026-12-02). 상세는 `docs/archive/PLAN_5-3.md`.
+
+- **프로필과 역할**: 이름(대소문자 무시 유일), 한 줄 소개, `visual_style`·`color_palette`·`camera_lens`·`texture_grain`·`lighting_mood`·`restrictions`, `prompt_tags`·`negative_tags`, `notes`, `portrait`를 가진다. 기본 역할 넷(`look`·`palette`·`lighting`·`texture`)으로 시작하며, `cs:style/<id>` 멘션과 `styles/<화풍>/profile.md`·`<역할>/<에셋>` 내보내기를 등록한다.
+- **제안·채택 가드·계보**: `@cs/location`과 같이 `style.create`·`style.update`·`style.remove_reference`·`style.delete`가 `agent: "propose"`, `style.add_references`는 에이전트 호출 시 채택된 에셋만 받는다. 참조 종류 `style`과 `ctx.csStyle.resolve(state, idOrName)`를 제공한다.
 
 ### 프로젝트 문서 — `@cs/document`
 
@@ -434,7 +448,7 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 
 프로젝트를 파일로 꺼내는 두 길이다(2-8). 둘 다 로그인한 사용자의 화면용 라우트이고 에이전트 도구가 아니다. 읽기만 한다. 아래는 조합 시험 `tests/integration/export.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-8.md`.
 
-- **내보내기**(`GET /api/cs/export?project=…`): 사람이 읽는 파일의 ZIP이다. 기능 컴포넌트가 자기 것을 내놓는다(`csProject.registerExporter`. 폴더 하나에 주인 하나): `assets/<라이브러리 폴더>/<이름>`(채택한 것만), `workflows/<이름>.json`(API 형식의 그래프), `documents/<이름>.md`와 `documents/links.md`, `characters/<이름>/profile.md`와 레퍼런스 이미지. 마지막 항목 `manifest.json`이 폴더마다의 수와 빠진 파일(`missing`)을 적는다. 한 컴포넌트가 실패하면 그 몫만 비고(`error`) 나머지는 나간다. `POST`에 `{ project, assets }`를 주면 고른 에셋만이다(500개까지).
+- **내보내기**(`GET /api/cs/export?project=…`): 사람이 읽는 파일의 ZIP이다. 기능 컴포넌트가 자기 것을 내놓는다(`csProject.registerExporter`. 폴더 하나에 주인 하나): `assets/<라이브러리 폴더>/<이름>`(채택한 것만), `workflows/<이름>.json`(API 형식의 그래프), `documents/<이름>.md`와 `documents/links.md`, `characters/<이름>/profile.md`와 레퍼런스 이미지, `locations/<이름>/profile.md`와 레퍼런스 이미지, `styles/<이름>/profile.md`와 레퍼런스 이미지. 마지막 항목 `manifest.json`이 폴더마다의 수와 빠진 파일(`missing`)을 적는다. 한 컴포넌트가 실패하면 그 몫만 비고(`error`) 나머지는 나간다. `POST`에 `{ project, assets }`를 주면 고른 에셋만이다(500개까지).
 - **백업**(`GET /api/cs/backup?project=…`): 프로젝트의 `.comfy-studio/` 폴더 그대로의 ZIP이다(기록, `line.json`, 에셋 색인, 객체). 썸네일과 쓰다 만 파일은 뺀다. 기록과 색인은 마지막 온전한 줄까지만 싣는다. 빈 폴더에 풀어 그 폴더를 dsh의 작업공간으로 열면 프로젝트다(프로젝트 계층에서 확인. 우리 화면에 폴더를 여는 길은 아직 없다).
 - **ZIP은 직접 쓴다**(`zip.ts`. 의존성 없음): 스트림, 무압축, 데이터 디스크립터, UTF-8 이름, ZIP64. 파일을 통째로 메모리에 올리지 않고, 받는 쪽이 읽는 만큼만 다음 항목을 연다. 이름은 쓰는 쪽이 안전하게 고친다(`..`, 역슬래시, 제어 문자, Windows의 장치 이름, 대소문자만 다른 겹침, 이름이 같은 파일과 폴더). 내놓은 항목은 자기 폴더 밖으로 나가지 못한다. 겹치는 파일 이름은 쓰는 쪽이 번호를 붙이고, 폴더 하나가 물건 하나인 자리(캐릭터, 역할, 라이브러리의 폴더)는 내놓는 쪽이 겹치지 않는 이름을 준다(`@cs/project/export-names`).
 
