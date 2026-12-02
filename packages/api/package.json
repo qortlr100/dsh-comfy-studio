@@ -16,6 +16,7 @@
   "dependencies": {
     "@cs/catalog": "workspace:*",
     "@cs/project": "workspace:*",
+    "@cs/timeline": "workspace:*",
     "@deepseek-ai/dsh-brand": "0.2.2-rc.5"
   },
   "peerDependencies": {

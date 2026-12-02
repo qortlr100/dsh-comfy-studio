@@ -9,9 +9,9 @@
 | 저장소      | https://github.com/fastvideo-project/dreamverse-harness                                      |
 | 커밋        | `ec0ac62760e3b7b2ba058941eaf6a15c3a16a3cf`                                                    |
 | 라이선스    | MIT                                                                                          |
-| 가져온 것   | `packages/dv/project/`의 `src/`, `tests/`, `CONTRACTS.md`. `packages/dv/api/`의 `src/` 가운데 `index.ts`, `api.ts`, `wire.ts`, `events.ts`, `summaries.ts`, `projects-admin.ts`. `packages/dv/models/`의 `src/index.ts`와 `src/types.ts`의 틀. `packages/dv/ffmpeg/`의 `src/index.ts`와 `tests/ffmpeg.spec.ts`. `packages/dv/asset-pool/`의 `src/index.ts` 가운데 저장소와 `asset.grab_still`·`asset.cut_segment` 부분, `src/types.ts`의 `Asset`. `packages/dv/audio-edit/`의 `src/index.ts`와 `tests/audio-edit.spec.ts`. `packages/dv/chat-references/`의 `src/index.ts`와 `src/expand.ts`의 방식 |
-| 이 저장소의 자리 | `packages/project/`(`@cs/project`). 시험은 `src/*.test.ts`와 `src/testing/`으로 옮겼다. `packages/api/`(`@cs/api`). `packages/catalog/`(`@cs/catalog`). `packages/ffmpeg/`(`@cs/ffmpeg`). `packages/asset/src/store.ts`·`packages/asset/src/video-ops.ts`(`@cs/asset`). `packages/audio-edit/`(`@cs/audio-edit`). `packages/chat-references/`(`@cs/chat-references`)와 `packages/asset/src/chat-attachments.ts` |
-| 가져온 때   | 2026-11-27(단계 2-0), 2026-11-28(단계 2-2, 2-1, 3-0), 2026-11-29(단계 2-3b, 2-5), 2026-12-02(단계 6-0) |
+| 가져온 것   | `packages/dv/project/`의 `src/`, `tests/`, `CONTRACTS.md`. `packages/dv/api/`의 `src/` 가운데 `index.ts`, `api.ts`, `wire.ts`, `events.ts`, `summaries.ts`, `projects-admin.ts`. `packages/dv/models/`의 `src/index.ts`와 `src/types.ts`의 틀. `packages/dv/ffmpeg/`의 `src/index.ts`와 `tests/ffmpeg.spec.ts`. `packages/dv/asset-pool/`의 `src/index.ts` 가운데 저장소와 `asset.grab_still`·`asset.cut_segment` 부분, `src/types.ts`의 `Asset`. `packages/dv/audio-edit/`의 `src/index.ts`와 `tests/audio-edit.spec.ts`. `packages/dv/timeline/`의 `src/{types,reducer,export,index}.ts`와 단위 시험 시나리오, `@dv/api/src/summaries.ts`의 타임라인 표지 우선 로직. `packages/dv/chat-references/`의 `src/index.ts`와 `src/expand.ts`의 방식 |
+| 이 저장소의 자리 | `packages/project/`(`@cs/project`). 시험은 `src/*.test.ts`와 `src/testing/`으로 옮겼다. `packages/api/`(`@cs/api`). `packages/catalog/`(`@cs/catalog`). `packages/ffmpeg/`(`@cs/ffmpeg`). `packages/asset/src/store.ts`·`packages/asset/src/video-ops.ts`(`@cs/asset`). `packages/audio-edit/`(`@cs/audio-edit`). `packages/timeline/`(`@cs/timeline`)과 `packages/api/src/summaries.ts`. `packages/chat-references/`(`@cs/chat-references`)와 `packages/asset/src/chat-attachments.ts` |
+| 가져온 때   | 2026-11-27(단계 2-0), 2026-11-28(단계 2-2, 2-1, 3-0), 2026-11-29(단계 2-3b, 2-5), 2026-12-02(단계 6-0), 2026-12-03(단계 6-2) |
 
 `packages/project/`에서 바꾼 것(상세는 `docs/archive/PLAN_2-0.md`):
 
@@ -60,6 +60,11 @@
 
 - 가져온 것: `audioedit.split`(디코드 뒤 `silencedetect` 1 ms 끝 여백 내부 무음 분할·`at` 시각 분할)과 `audioedit.speed`(`speed`·`duration_sec` 목표 길이 배속 조절), `Config`(`pauseDb`, `minPauseSec`), `cutsAtPauses` 로직과 단위 시험 시나리오.
 - 바꾼 것: 서비스 이름을 `DvAudioEdit` → `CsAudioEdit`(`csAudioEdit`), 라벨을 한국어(`"오디오 분할"`, `"오디오 배속 조절"`)로 바꾸었다. `@cs/asset`에 직접 의존하지 않고 `ctx.csProject.assets()`를 통하며, 현재 프로젝트 라이브러리·소유권·`audio/` MIME 검사, `ffmpeg_unavailable` 실패 코드, `speed > 2` 구간을 `[0.5, 2.0]` 체인으로 쪼개는 `atempoChain`, `stderr` 대신 `ametadata=mode=delete` + `ametadata=mode=print` 메타데이터 파일(`parseSilenceMetadata`)을 통해 무음을 읽는 처리를 더했다.
+
+`packages/timeline/`에서 가져온 것과 바꾼 것(`@dv/timeline` → `@cs/timeline`, 단계 `6-2`):
+
+- 가져온 것: 다중 비디오/사운드 트랙(`0`번 최상단)·트랙 순서·클립/사운드 편집 22종 연산과 겹침/길이 검사·플레이스홀더 클립(`pendingInputRoles: ["clip"]`)·재실행 ID 단조 증가(`cl<N>`/`sd<N>`), 트랙 0 커버·하위 오디오 더킹·48 kHz 스테레오 AAC 믹싱 기반 `timeline.export` 설계, `@dv/api/src/summaries.ts`의 타임라인 첫 유효 클립 표지 우선 규칙.
+- 바꾼 것: 서비스 이름을 `DvTimeline` → `CsTimeline`(`csTimeline`)로, 연산 라벨과 `@cs/ui-chat-cards` 삭제 제안 카드를 한국어로 바꾸었다. `@cs/ffmpeg` 샌드박스 제한(`-f concat`·`-f lavfi`·`movie`/`amovie` 금지)에 맞춰 흑백 캔버스(`color`), 무음 패드(`anullsrc`), 리사이즈/패딩(`scale`/`pad`), 다중 트랙 `overlay`, 믹싱을 모두 `-filter_complex` 그래프로 재구성하고 짝수 프레임 크기 반올림(`evenFrameDimension`)을 더했다. 자막 트랙(`subtitles`, `timeline.subtitle_set`/`subtitle_clear`, SubRip `.srt` 출력 및 선택 `burn_subtitles`), `clip_add`/`clip_replace`의 `inputs.clip` 지원, `timeline.delete`의 `agent: "propose"`, 상위 변경 `stale` 추적(`clipStaleBy`/`soundStaleBy`, `deriveInputs`), `cs:timeline/<id>` 멘션(`mention.ts`), `@cs/export` `timelines/` 내보내기 어댑터(`export.ts`)를 더했다. `timeline.place` 캔버스 노드는 `7-2`에서 얹는다.
 
 `packages/chat-references/`와 `packages/asset/src/chat-attachments.ts`가 본으로 삼은 것(상세는 `docs/archive/PLAN_2-5.md`):
 

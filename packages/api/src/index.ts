@@ -217,7 +217,7 @@ export default class CsApi extends Service {
       },
       post(ROUTES.untitled, (body) => api.untitledFolder(body)),
       get(ROUTES.projectSummaries, (request) =>
-        api.listProjectSummaries(query(request, "project")),
+        api.listProjectSummaries(query(request, "project"), query(request, "timeline")),
       ),
       post(ROUTES.projectRename, (body) => api.renameProject(body)),
       post(ROUTES.projectDelete, (body) => api.removeProject(body)),

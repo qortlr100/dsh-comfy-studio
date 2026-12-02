@@ -93,6 +93,88 @@ describe("summarizeProject", () => {
     ]);
     expect(summarizeProject(PROJECT, pending, mimeFrom({})).edited_at).toBe("2026-01-02T00:00:00Z");
   });
+
+  it("prefers the earliest ready video or image clip on the chosen timeline over finished image outputs", () => {
+    const state = standIn<Parameters<typeof summarizeProject>[1]>({
+      components: {
+        proj: {
+          records: [{ status: "done", outputs: ["img-fallback"], created_at: "t1" }],
+        },
+        timeline: {
+          timelines: [
+            {
+              id: "t1",
+              name: "EP01",
+              clips: [
+                {
+                  id: "cl1",
+                  asset: null,
+                  source: { record: "r0", output: 0 },
+                  in_sec: null,
+                  out_sec: null,
+                  start_sec: 0,
+                  track: 0,
+                },
+                {
+                  id: "cl2",
+                  asset: "vid-b",
+                  source: null,
+                  in_sec: null,
+                  out_sec: null,
+                  start_sec: 2,
+                  track: 1,
+                },
+                {
+                  id: "cl3",
+                  asset: "vid-a",
+                  source: null,
+                  in_sec: null,
+                  out_sec: null,
+                  start_sec: 2,
+                  track: 0,
+                },
+              ],
+            },
+            {
+              id: "t2",
+              name: "EP02",
+              clips: [
+                {
+                  id: "cl4",
+                  asset: "vid-t2",
+                  source: null,
+                  in_sec: null,
+                  out_sec: null,
+                  start_sec: 0,
+                  track: 0,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    const mimes = mimeFrom({
+      "img-fallback": "image/png",
+      "vid-a": "video/mp4",
+      "vid-b": "video/mp4",
+      "vid-t2": "video/mp4",
+    });
+    expect(summarizeProject(PROJECT, state, mimes).cover).toEqual({
+      asset: "vid-a",
+      mime: "video/mp4",
+    });
+    expect(summarizeProject(PROJECT, state, mimes, "t2").cover).toEqual({
+      asset: "vid-t2",
+      mime: "video/mp4",
+    });
+    expect(
+      summarizeProject(PROJECT, state, mimeFrom({ "img-fallback": "image/png" })).cover,
+    ).toEqual({
+      asset: "img-fallback",
+      mime: "image/png",
+    });
+  });
 });
 
 describe("GET /api/cs/projects/summary", () => {

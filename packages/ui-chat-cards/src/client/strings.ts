@@ -96,6 +96,7 @@ export const strings = {
     clearPortrait: "대표 이미지",
     clearPortraitValue: "지움",
     document: "문서",
+    timeline: "타임라인",
     schedule: "예약",
     sharedItem: "공용 항목",
     keepLocalName: "이름 유지",

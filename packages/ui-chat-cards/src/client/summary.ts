@@ -191,6 +191,7 @@ const FORMATTERS: Readonly<Record<string, Formatter>> = {
   "style.import_shared": sharedImportLines,
   "style.sync_shared": (params) => sharedSyncLines(s.style, "style", params),
   "doc.delete": (params) => field(s.document, params, "doc"),
+  "timeline.delete": (params) => field(s.timeline, params, "timeline"),
   "workflow.delete": (params) => field(s.workflow, params, "workflow"),
   "workflow.import_shared": (params) => [
     ...sharedImportLines(params),

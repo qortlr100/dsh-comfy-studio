@@ -478,11 +478,19 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 - **기능 컴포넌트 (`@cs/image`, 서비스 `ctx.csImage`, 번들 행 `cs-image`)**: `imageReducer`와 `image.settings`(`agent: "none"`, `outsideHistory: true`)는 항상 등록해 과거 기록 재생과 설정 유지를 보장하고, `image.targets`(`cs_image_targets`)·`image.generate`(`cs_image_generate`)는 `ctx.csCatalog.whileServing(["image"], ...)` 안에서만 등록한다(미설정 시 도구 비노출, ComfyUI 워크플로 사용).
 - **제안·실행·계보 (`image.generate`)**: 기본 `agent_run: false`에서는 `@cs/ui-chat-cards` 한국어 요약 카드(`프롬프트`·`모델`·`크기` 등)로 승인을 받고 `image.settings`로 켠 뒤 바로 실행한다. `resource: "gpu"`·`resourceKey: "gpu:<provider>/<target>"`로 실행 자리마다 직렬화하고, `deriveInputs`로 `characters`·`locations`·`styles`·`source_docs` 4종 최신 버전 계보와 편집용 `inputs.images`·PNG `inputs.mask`·`retake_of`/`replace`를 연결하며 `b64_json` 또는 다운로드 이미지를 `@cs/asset` 검토 대기(`pending`) 에셋으로 들인다.
 
+### 멀티트랙 타임라인 — `@cs/timeline`
+
+6-2에서 DreamVerse `@dv/timeline`을 `@cs/timeline`(서비스 `ctx.csTimeline`, 번들 행 `cs-timeline`, 클라이언트 안전 진입점 `@cs/timeline/types`)으로 이식·보강했다(**띄워 확인**, 2026-12-03. 실제 `ffmpeg` 단위 시험·조합 시험 `tests/integration/timeline.test.ts`. 상세는 `docs/archive/PLAN_6-2.md`).
+
+- **상태·연산(25종)**: 다중 비디오 트랙(`0`번 최상단)·사운드 트랙(`track_order`, 이름, 음소거 `timeline.mute`, `-40~0 dB` `timeline.volume`), 클립(`cl<N>`) 및 사운드(`sd<N>`) 추가·이동·트림·분할·교체·제거, 자막 트랙(`subtitles`, `timeline.subtitle_set`/`timeline.subtitle_clear`, SubRip `.srt` 포맷), `timeline.delete`(`agent: "propose"`, `@cs/ui-chat-cards` 한국어 카드)를 제공한다. `create`/`update`/`clip_add`/`clip_replace`는 `inputs.clip`과 `pendingInputRoles: ["clip"]`으로 미완료 렌더 플레이스홀더를 받고, `clipStaleBy`/`soundStaleBy`로 상위 `supersedes`/`stale` 변경을 `agentSummary`와 `cs:timeline/<id>` 멘션에 반영한다.
+- **에피소드 내보내기(`timeline.export`, 배경 `resource: "cpu"`)**: `precondition`에서 플레이스홀더(`asset === null`)를 `input_not_ready`로 거절하고, `deriveInputs`로 클립·유효 사운드 자산의 `stale` 계보를 잇는다. `@cs/ffmpeg` 샌드박스 규칙(`-f concat`·`-f lavfi`·`movie`/`amovie` 미사용)에 맞춰 흑백 캔버스(`color`), 무음 패드(`anullsrc`), 짝수 프레임 반올림(`scale`/`pad`), 다중 트랙 `overlay`·하위 트랙 오디오 더킹, 48 kHz 스테레오 AAC 믹스 및 선택 자막 번인(`subtitles=subs.srt`)을 수행해 MP4와 `.srt` 에셋을 출력한다.
+- **표지 요약·ZIP 연동**: `@cs/api` `summarizeProject`(`GET /api/cs/projects/summary[?timeline=…]`)가 선택한 타임라인의 첫 유효 클립(`video/*` 또는 `image/*`)을 프로젝트 표지로 우선 고르고, `@cs/export`의 `timelineExporter`가 `timelines/<이름>.mp4` 및 `<이름>.srt`를 내보내기 ZIP에 싣는다.
+
 ### 내보내기와 백업 — `@cs/export`
 
 프로젝트를 파일로 꺼내는 두 길이다(2-8). 둘 다 로그인한 사용자의 화면용 라우트이고 에이전트 도구가 아니다. 읽기만 한다. 아래는 조합 시험 `tests/integration/export.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-8.md`.
 
-- **내보내기**(`GET /api/cs/export?project=…`): 사람이 읽는 파일의 ZIP이다. 기능 컴포넌트가 자기 것을 내놓는다(`csProject.registerExporter`. 폴더 하나에 주인 하나): `assets/<라이브러리 폴더>/<이름>`(채택한 것만), `workflows/<이름>.json`(API 형식의 그래프), `documents/<이름>.md`와 `documents/links.md`, `characters/<이름>/profile.md`와 레퍼런스 이미지, `locations/<이름>/profile.md`와 레퍼런스 이미지, `styles/<이름>/profile.md`와 레퍼런스 이미지. 마지막 항목 `manifest.json`이 폴더마다의 수와 빠진 파일(`missing`)을 적는다. 한 컴포넌트가 실패하면 그 몫만 비고(`error`) 나머지는 나간다. `POST`에 `{ project, assets }`를 주면 고른 에셋만이다(500개까지).
+- **내보내기**(`GET /api/cs/export?project=…`): 사람이 읽는 파일의 ZIP이다. 기능 컴포넌트가 자기 것을 내놓는다(`csProject.registerExporter`. 폴더 하나에 주인 하나): `assets/<라이브러리 폴더>/<이름>`(채택한 것만), `workflows/<이름>.json`(API 형식의 그래프), `documents/<이름>.md`와 `documents/links.md`, `characters/<이름>/profile.md`와 레퍼런스 이미지, `locations/<이름>/profile.md`와 레퍼런스 이미지, `styles/<이름>/profile.md`와 레퍼런스 이미지, `timelines/<이름>.mp4`와 `<이름>.srt`. 마지막 항목 `manifest.json`이 폴더마다의 수와 빠진 파일(`missing`)을 적는다. 한 컴포넌트가 실패하면 그 몫만 비고(`error`) 나머지는 나간다. `POST`에 `{ project, assets }`를 주면 고른 에셋만이다(500개까지).
 - **백업**(`GET /api/cs/backup?project=…`): 프로젝트의 `.comfy-studio/` 폴더 그대로의 ZIP이다(기록, `line.json`, 에셋 색인, 객체). 썸네일과 쓰다 만 파일은 뺀다. 기록과 색인은 마지막 온전한 줄까지만 싣는다. 빈 폴더에 풀어 그 폴더를 dsh의 작업공간으로 열면 프로젝트다(프로젝트 계층에서 확인. 우리 화면에 폴더를 여는 길은 아직 없다).
 - **ZIP은 직접 쓴다**(`zip.ts`. 의존성 없음): 스트림, 무압축, 데이터 디스크립터, UTF-8 이름, ZIP64. 파일을 통째로 메모리에 올리지 않고, 받는 쪽이 읽는 만큼만 다음 항목을 연다. 이름은 쓰는 쪽이 안전하게 고친다(`..`, 역슬래시, 제어 문자, Windows의 장치 이름, 대소문자만 다른 겹침, 이름이 같은 파일과 폴더). 내놓은 항목은 자기 폴더 밖으로 나가지 못한다. 겹치는 파일 이름은 쓰는 쪽이 번호를 붙이고, 폴더 하나가 물건 하나인 자리(캐릭터, 역할, 라이브러리의 폴더)는 내놓는 쪽이 겹치지 않는 이름을 준다(`@cs/project/export-names`).
 
@@ -998,6 +1006,7 @@ packages/
   image/             @cs/image         외부 이미지 생성 기능 컴포넌트(6-1b): whileServing("image")로 image.targets·image.generate 노출, 4종 계보·편집 입력·pending 이미지 출력, image.settings
   character/         @cs/character     캐릭터 기능 컴포넌트(2-3e): 프로필(제안 후 승인), 역할별 레퍼런스, 다른 프로젝트에서 복사
   document/          @cs/document      프로젝트 문서 기능 컴포넌트(2-3g): 글 문서와 링크, 부분 수정, 버전
+  timeline/          @cs/timeline      멀티트랙 타임라인 기능 컴포넌트(6-2): 25종 타임라인·클립·사운드·자막 연산, 플레이스홀더·stale 추적, ffmpeg MP4/SRT 내보내기, ZIP 어댑터
   comfy-servers/     @cs/comfy-servers 서버 등록(4-1): dsh home의 저장소에 서버 목록, 자격 증명 저장소에 키, 연결 테스트와 모델 목록의 라우트. 에이전트 도구가 없다
   sign-in/           @cs/sign-in       모델 로그인(3-7): 설정이 가리키는 dsh 인증 흐름을 화면에 내놓는 라우트, 호스트 메모리의 시도, 로그아웃. 에이전트 도구가 없다
   preset/            @cs/preset        프리셋(2-3f): dsh home의 저장소, dsh 스킬과 시스템 프롬프트 절, 제안 후 승인, 자동 개선

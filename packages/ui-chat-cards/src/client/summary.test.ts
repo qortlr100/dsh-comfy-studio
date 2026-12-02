@@ -271,6 +271,9 @@ describe("summarize: per operation", () => {
     expect(summarize("style.sync_shared", { style: "s1" })).toEqual([
       { label: "화풍", value: "s1" },
     ]);
+    expect(summarize("timeline.delete", { timeline: "t1" })).toEqual([
+      { label: "타임라인", value: "t1" },
+    ]);
   });
 });
 
