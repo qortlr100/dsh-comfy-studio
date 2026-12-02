@@ -48,6 +48,6 @@
   - 클라이언트 안전 타입·SRT 포맷터(`src/types.ts`, `src/srt.ts`), 24종 편집 전이·플레이스홀더·오버랩·길이 검사·`stale` 요약 리듀서(`src/reducer.ts`), `@cs/ffmpeg` 샌드박스 준수 멀티트랙·흑백/무음 그래프·혼합 해상도 정규화·오디오 48 kHz AAC 믹싱·자막 번인 렌더러(`src/ffmpeg-export.ts`), 25종 연산(`src/operations.ts`, `timeline.delete` 제안, `timeline.export` 배경 `cpu`·`deriveInputs`·`input_not_ready`), `cs:timeline/<id>` 멘션(`src/mention.ts`), `timelines/<이름>.mp4` + `<이름>.srt` 내보내기(`src/export.ts`), `CsTimeline` 서비스(`src/index.ts`).
 - 주변 패키지·문서 연동 완료: `@cs/api`(`summaries.ts` 타임라인 표지 우선 및 `?timeline=` 지원), `@cs/ui-chat-cards`(`timeline.delete` 한국어 제안 요약 카드), `@cs/procedures`(`skills.test.ts` `timeline`), `@cs/bundle`(`cs-timeline`), `THIRD_PARTY_NOTICES.md`, `AGENTS.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`.
 - 검증 결과:
-  - 단위 시험(`packages/timeline/src`): 3개 파일 11개 시험 통과(실제 `ffmpeg` 혼합 해상도·트림·음소거·BGM 더킹·대사·SRT·다중 트랙 흑백 캔버스·자막 번인 포함).
-  - 전체 점검(`pnpm check`): 빌드 12종 클라이언트 번들, 타입 검사, `oxlint`, `prettier --check`, 단위 시험 222개 파일 3,119개 모두 통과.
-  - 조합 시험(`pnpm test:integration`): 68개 파일(150개 통과, 6개 환경 미설정 건너뜀, `tests/integration/timeline.test.ts` 통과).
+  - 단위 시험(`packages/timeline/src`): 3개 파일 12개 시험 통과(실제 `ffmpeg` 혼합 해상도·트림·음소거·BGM 더킹·대사·SRT·다중 트랙 흑백 캔버스·자막 번인·에셋 길이 경계·삭제 후 재생성 내보내기 격리 포함).
+  - 전체 점검(`pnpm check`): 빌드 12종 클라이언트 번들, 타입 검사, `oxlint`, `prettier --check`, 단위 시험 222개 파일 3,120개 모두 통과.
+  - 조합 시험(`pnpm test:integration`): 68개 파일(150개 통과, 6개 외부 환경 미설정 건너뜀, `tests/integration/timeline.test.ts` 및 `export.test.ts` 재검증 완료).

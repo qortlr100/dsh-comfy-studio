@@ -54,6 +54,36 @@ function makeTimeline(id: string, name: string, subtitles: Timeline["subtitles"]
   };
 }
 
+function makeEditRecord(
+  id: string,
+  operation: string,
+  params: Record<string, unknown>,
+): ProjectRecord {
+  return standIn<ProjectRecord>({
+    id: rid(id),
+    parents: [],
+    kind: "operation",
+    component: "timeline",
+    operation,
+    operation_version: "3",
+    actor: "user",
+    surface: "view",
+    turn: null,
+    session: null,
+    tool_call: null,
+    intent: operation,
+    params,
+    inputs: [],
+    outputs: [],
+    based_on: null,
+    supersedes: [],
+    deterministic: false,
+    status: "done",
+    created_at: "2026-12-03T00:00:00.000Z",
+    report: operation === TIMELINE_OPERATIONS.create ? { clips: [], starts: [] } : {},
+  });
+}
+
 function makeExportRecord(
   id: string,
   timelineParam: string | undefined,
@@ -117,5 +147,51 @@ describe("timelineExporter", () => {
     const partial = await exporter.entries(state, { assets: [aid("new-mp4")] });
     expect(partial.entries).toEqual([]);
     expect(partial.manifest).toEqual({ count: 0 });
+  });
+
+  it("ignores exports from deleted timeline incarnations even when the same timeline ID is reused", async () => {
+    const exporter = timelineExporter();
+    const ep1Old = makeEditRecord("c1", TIMELINE_OPERATIONS.create, {
+      timeline: "t1",
+      name: "EP01 Old",
+      assets: [],
+    });
+    const ep1DefaultExport = makeExportRecord("e1", undefined, aid("old-t1-mp4"));
+    const ep2Create = makeEditRecord("c2", TIMELINE_OPERATIONS.create, {
+      timeline: "t2",
+      name: "EP02",
+      assets: [],
+    });
+    const ep1Delete = makeEditRecord("d1", TIMELINE_OPERATIONS.delete, { timeline: "t1" });
+    const ep1Recreated = makeEditRecord("c3", TIMELINE_OPERATIONS.create, {
+      timeline: "t1",
+      name: "EP01 Remake",
+      assets: [],
+    });
+
+    const recordsBeforeNewExport = [ep1Old, ep1DefaultExport, ep2Create, ep1Delete, ep1Recreated];
+    const currentTimelines = [makeTimeline("t2", "EP02"), makeTimeline("t1", "EP01 Remake")];
+    const beforeNewExport = await exporter.entries(
+      makeState(currentTimelines, recordsBeforeNewExport),
+    );
+    expect(beforeNewExport.entries).toEqual([]);
+    expect(beforeNewExport.manifest).toEqual({
+      count: 2,
+      exported_videos: 0,
+      subtitles_files: 0,
+    });
+
+    const ep1NewExport = makeExportRecord("e2", "t1", aid("remake-mp4"), "t1");
+    const afterNewExport = await exporter.entries(
+      makeState(currentTimelines, [...recordsBeforeNewExport, ep1NewExport]),
+    );
+    expect(afterNewExport.entries).toEqual([
+      { path: "EP01 Remake.mp4", source: { asset: aid("remake-mp4") } },
+    ]);
+    expect(afterNewExport.manifest).toEqual({
+      count: 2,
+      exported_videos: 1,
+      subtitles_files: 0,
+    });
   });
 });
