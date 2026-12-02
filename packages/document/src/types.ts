@@ -7,7 +7,7 @@
  *
  * @module @cs/document/types
  */
-import type { AssetId, RecordId } from "@cs/project/types";
+import type { AssetId, RecordId, RecordInputRef } from "@cs/project/types";
 
 /** The component key, the prefix of every operation name, and the key of the state slice. */
 export const DOC_COMPONENT = "doc";
@@ -92,8 +92,8 @@ export interface DocRevision {
   record: RecordId;
   /** The text blob of this revision; null for a link. */
   content: AssetId | null;
-  /** Distinct source document IDs referenced (`role: "source"`) when writing this revision. */
-  sources: RecordId[];
+  /** Distinct source references (`role: "source"`) recorded when writing this revision. */
+  sources: RecordInputRef[];
 }
 
 /** The `doc` slice of the project state. */

@@ -50,6 +50,7 @@ import {
   DOC_COMPONENT,
   DOC_LIMITS,
   DOC_OPERATIONS,
+  DOCUMENT_REFERENCE_KIND,
   type DocChangedReport,
   type DocItem,
   type DocMadeReport,
@@ -60,6 +61,8 @@ import {
 export interface OperationDeps {
   /** The asset store: whether it holds an asset, the media type and name of one, and its bytes. */
   assets(): Pick<AssetStore, "has" | "get" | "read">;
+  /** Resolve latest live version for non-document reference kinds when carrying sources forward. */
+  latestVersion?(state: ProjectState, kind: string, id: string): number | null;
 }
 
 /** The most source documents one `from` parameter may name. */
@@ -360,19 +363,52 @@ function sourceRefsOf(
 }
 
 /**
- * Carry forward a document's prior source IDs, rebound to each live source's latest version.
+ * Carry forward a document's prior source references across body edits and restores, rebinding live version refs to
+ * their latest version while retaining valid asset and producer output refs.
  * @param slice - the document slice.
  * @param id - the updated or restored document's ID.
+ * @param state - current project state.
+ * @param deps - host asset and reference-version lookups.
+ * @param options - whether to carry forward document `from` refs (`false` when caller replaces `from` with a non-empty list).
  * @returns derived source input refs.
  */
 function carryForwardSources(
   slice: ReturnType<typeof sliceOf>,
   id: RecordId,
+  state: ProjectState,
+  deps: OperationDeps,
+  options: { includeDocuments: boolean },
 ): Array<{ role: string; ref: RecordInputRef }> {
   const refs: Array<{ role: string; ref: RecordInputRef }> = [];
-  for (const srcId of latestDocSources(slice, id)) {
-    const version = latestDocVersion(slice, srcId);
-    if (version !== null) refs.push({ role: "source", ref: { document: srcId, version } });
+  for (const ref of latestDocSources(slice, id)) {
+    if ("asset" in ref) {
+      if (deps.assets().has(ref.asset)) refs.push({ role: "source", ref });
+      continue;
+    }
+    if ("record" in ref) {
+      const producer = state.components.proj.records.find(
+        (candidate) => candidate.id === ref.record,
+      );
+      if (producer?.status === "done" && producer.outputs[ref.output] !== undefined) {
+        refs.push({ role: "source", ref });
+      }
+      continue;
+    }
+    const fields: Record<string, string | number> = ref;
+    const kind = Object.keys(fields).find((key) => key !== "version");
+    if (kind === undefined) continue;
+    if (kind === DOCUMENT_REFERENCE_KIND) {
+      if (!options.includeDocuments) continue;
+      const version = latestDocVersion(slice, String(fields[kind]));
+      if (version !== null) refs.push({ role: "source", ref: { ...ref, version } });
+      continue;
+    }
+    if (deps.latestVersion === undefined) {
+      refs.push({ role: "source", ref });
+      continue;
+    }
+    const version = deps.latestVersion(state, kind, String(fields[kind]));
+    if (version !== null) refs.push({ role: "source", ref: { ...ref, version } });
   }
   return refs;
 }
@@ -486,7 +522,7 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
     outputs: [],
     omitParamsFromResult: true,
     summarize: (record) => `changed document ${quotedName(record)}`,
-    deriveInputs(params, state) {
+    deriveInputs(params, state, inputs) {
       const parsed = updateParams.safeParse(params);
       if (!parsed.success) return [];
       const slice = sliceOf(state);
@@ -502,9 +538,18 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
             "Give `content` or `edits` when changing `from`.",
           );
         }
-        return sourceRefsOf(parsed.data.from, slice, item.id);
+        if (parsed.data.from.length === 0) return [];
+        const docRefs = sourceRefsOf(parsed.data.from, slice, item.id);
+        return inputs.some((input) => input.role === "source")
+          ? docRefs
+          : [
+              ...docRefs,
+              ...carryForwardSources(slice, item.id, state, deps, { includeDocuments: false }),
+            ];
       }
-      return touchesText ? carryForwardSources(slice, item.id) : [];
+      return touchesText
+        ? carryForwardSources(slice, item.id, state, deps, { includeDocuments: true })
+        : [];
     },
     supersedes(params, state) {
       const parsed = updateParams.safeParse(params);
@@ -703,7 +748,7 @@ export function documentOperations(deps: OperationDeps): OperationSpec[] {
       if (!parsed.success) return [];
       const slice = sliceOf(state);
       const item = requireDocument(slice, parsed.data.doc);
-      return carryForwardSources(slice, item.id);
+      return carryForwardSources(slice, item.id, state, deps, { includeDocuments: true });
     },
     supersedes(params, state) {
       const parsed = restoreParams.safeParse(params);

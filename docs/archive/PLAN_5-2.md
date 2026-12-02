@@ -26,8 +26,8 @@
 
 - **`types.ts` · `reducer.ts` · `read.ts` · `operations.ts` · `index.ts`**:
   - 참조 종류 `"document"`(`DOCUMENT_REFERENCE_KIND`)를 등록하고 `ReferenceKinds`에 `document: RecordId`를 선언한다.
-  - `DocSlice`에 선택적 `revisions?: Record<string, DocRevision[]>`를 두어(기존 `emptySlice()`와 `DocItem` 모양을 유지해 기존 테스트 호환) 문서마다 본문 버전과 `sources`를 추적하고 삭제 뒤에도 `createdBy`가 직전 버전 기록을 알 수 있게 한다.
-  - `doc.create`·`doc.update`에 선택적 `from?: string[]`(원본 문서 ID/이름 목록)과 `inputs.source`를 더한다. 본문 변경을 수반하는 `doc.update`·`doc.restore`와 `doc.delete`는 직전 본문 기록을 `supersedes`한다(이름만 바꾸는 `doc.update`는 `supersedes`하지 않음). `doc.update`·`doc.restore` 시 `from`을 생략하면 직전 개정판의 `sources`를 최신 버전으로 이어받는다.
+  - `DocSlice`에 선택적 `revisions?: Record<string, DocRevision[]>`를 두어(기존 `emptySlice()`와 `DocItem` 모양을 유지해 기존 테스트 호환) 문서마다 본문 버전과 `sources`(`RecordInputRef[]`: 문서·에셋·기록 출력·기타 버전 참조 포함)를 추적하고 삭제 뒤에도 `createdBy`가 직전 버전 기록을 알 수 있게 한다.
+  - `doc.create`·`doc.update`에 선택적 `from?: string[]`(원본 문서 ID/이름 목록)과 `inputs.source`를 더한다. 본문 변경을 수반하는 `doc.update`·`doc.restore`와 `doc.delete`는 직전 본문 기록을 `supersedes`한다(이름만 바꾸는 `doc.update`는 `supersedes`하지 않음). `doc.update`·`doc.restore` 시 `from`을 생략하면 직전 개정판의 `sources`(문서 최신 버전·에셋·기록 출력·타 버전 참조)를 이어받으며 `from: []`로 비운다.
   - `docReducer.agentSummary`, `doc.list`(선택 `stale?: boolean` 필터 포함), `doc.read`가 `proj.stale` 여부를 돌려준다.
 
 ### 3. `@cs/character` 참조 종류와 변경 전파

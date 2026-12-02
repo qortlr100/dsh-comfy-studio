@@ -3,6 +3,7 @@
  * written, creating, updating with edits and versions, restoring, links, importing files, the reads, agent
  * permissions, undo, and caller-given IDs that are names of prototype members.
  */
+import { brandString } from "@deepseek-ai/dsh-brand";
 import { describe, expect, it } from "vitest";
 import type { OperationSpec } from "@cs/project";
 import type { AssetId, SessionId } from "@cs/project/types";
@@ -1015,5 +1016,80 @@ describe("document lineage and stale propagation", () => {
         )
       ).code,
     ).toBe("invalid_params");
+  });
+
+  it("preserves non-document source refs (asset and producer output) across updates and restores", async () => {
+    const f = await mount();
+    const imgV1 = f.upload("render v1", "shot1.png", "image/png");
+    const imgV2 = f.upload("render v2", "shot1-retake.png", "image/png");
+    const produce: OperationSpec = {
+      component: "doc",
+      name: "doc.test_produce",
+      version: "1",
+      label: "produce",
+      description: "Test producer.",
+      params: { out: { type: "string", required: true } },
+      inputs: {},
+      outputs: [{ role: "output", type: "image" }],
+      resource: "none",
+      deterministic: false,
+      summarize: () => "produced",
+      execute: (context) => {
+        const asset = brandString<AssetId>(String(context.params["out"]));
+        return Promise.resolve({ outputs: [asset] });
+      },
+    };
+    f.modules.runner.registerOperation(produce);
+
+    const shot1 = f.defined((await f.run("doc.test_produce", { out: imgV1 })).record);
+    const notes = f.defined(
+      (
+        await f.run(
+          DOC_OPERATIONS.create,
+          { name: "Review Notes", content: "v1 notes" },
+          {
+            inputs: [
+              { role: "source", ref: { record: shot1.id, output: 0 } },
+              { role: "source", ref: { asset: imgV1 } },
+            ],
+          },
+        )
+      ).record,
+    );
+
+    // Edit notes without `from` -> both producer output and asset source refs carry forward.
+    const edited = f.defined(
+      (await f.run(DOC_OPERATIONS.update, { doc: notes.id, content: "v2 notes" })).record,
+    );
+    expect(edited.inputs).toEqual([
+      { role: "source", ref: { record: shot1.id, output: 0 }, resolved_asset: imgV1 },
+      { role: "source", ref: { asset: imgV1 }, resolved_asset: imgV1 },
+    ]);
+
+    // Restore back to v1 -> non-document sources also carry forward.
+    const restored = f.defined(
+      (await f.run(DOC_OPERATIONS.restore, { doc: notes.id, version: 0 })).record,
+    );
+    expect(restored.inputs).toEqual([
+      { role: "source", ref: { record: shot1.id, output: 0 }, resolved_asset: imgV1 },
+      { role: "source", ref: { asset: imgV1 }, resolved_asset: imgV1 },
+    ]);
+
+    // Superseding the upstream generation record marks the restored revision stale.
+    const shot1v2 = f.defined(
+      (
+        await f.modules.runner.run({
+          ...userOrigin(),
+          project: f.project,
+          operation: "doc.test_produce",
+          params: { out: imgV2 },
+          inputs: [],
+          supersedes: [shot1.id],
+        })
+      ).record,
+    );
+    expect(f.modules.reducers.getState(f.project).components.proj.stale[restored.id]).toBe(
+      shot1v2.id,
+    );
   });
 });

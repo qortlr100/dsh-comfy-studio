@@ -82,6 +82,7 @@ export async function mount() {
         return blobOf(asset).bytes;
       },
     }),
+    latestVersion: (state, kind, id) => m.reducers.latestVersion(state, kind, id),
   });
   m.runner.registerComponent("doc");
   m.reducers.register("doc", docReducer);

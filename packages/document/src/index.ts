@@ -93,7 +93,10 @@ export default class CsDocument extends Service {
         log.warn(message);
       },
     });
-    const specs = documentOperations({ assets: () => ctx.csProject.assets() });
+    const specs = documentOperations({
+      assets: () => ctx.csProject.assets(),
+      latestVersion: (state, kind, id) => ctx.csProject.latestVersion(state, kind, id),
+    });
     for (const spec of specs) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csDocument ${spec.name}`);
     }

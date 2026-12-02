@@ -19,6 +19,7 @@ import type {
   ProjectState,
   Reducer,
   RecordId,
+  RecordInputRef,
   ReferenceKindSpec,
 } from "@cs/project/types";
 import {
@@ -80,18 +81,34 @@ function find(slice: DocSlice, key: string): DocItem | undefined {
 }
 
 /**
- * Extract distinct source document IDs referenced under `role: "source"` on a record.
- * @param record - the record.
- * @returns unique source document IDs in input order.
+ * Deterministic key for deduplicating `role: "source"` input references in order.
+ * @param ref - a serialized input ref.
+ * @returns canonical string key.
  */
-function sourceDocsOf(record: ProjectRecord): RecordId[] {
-  const ids = new Set<RecordId>();
+function sourceRefKey(ref: RecordInputRef): string {
+  if ("asset" in ref) return `asset:${ref.asset}`;
+  if ("record" in ref) return `record:${ref.record}:${String(ref.output)}`;
+  const fields: Record<string, string | number> = ref;
+  const kind = Object.keys(fields).find((key) => key !== "version") ?? "";
+  return `version:${kind}:${String(fields[kind])}:${String(fields["version"])}`;
+}
+
+/**
+ * Extract distinct source references under `role: "source"` on a record in input order.
+ * @param record - the record.
+ * @returns unique source input refs (documents, assets, record outputs, or other versioned refs).
+ */
+function sourcesOf(record: ProjectRecord): RecordInputRef[] {
+  const seen = new Set<string>();
+  const refs: RecordInputRef[] = [];
   for (const input of record.inputs) {
     if (input.role !== "source") continue;
-    const raw: unknown = Reflect.get(input.ref, DOCUMENT_REFERENCE_KIND);
-    if (typeof raw === "string" && raw !== "") ids.add(brandString<RecordId>(raw));
+    const key = sourceRefKey(input.ref);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    refs.push(input.ref);
   }
-  return [...ids];
+  return refs;
 }
 
 /**
@@ -154,9 +171,9 @@ export function latestDocVersion(slice: DocSlice, id: string): number | null {
 /**
  * @param slice - the `doc` slice.
  * @param id - a document ID.
- * @returns the source document IDs recorded on the latest body revision.
+ * @returns the source references recorded on the latest body revision.
  */
-export function latestDocSources(slice: DocSlice, id: RecordId): RecordId[] {
+export function latestDocSources(slice: DocSlice, id: RecordId): RecordInputRef[] {
   const revs =
     slice.revisions !== undefined && Object.hasOwn(slice.revisions, id)
       ? slice.revisions[id]
@@ -189,7 +206,7 @@ function reduceMade(slice: DocSlice, record: ProjectRecord): DocSlice {
   };
   const revisions: Record<string, DocRevision[]> = {
     ...slice.revisions,
-    [item.id]: [{ record: record.id, content: item.content, sources: sourceDocsOf(record) }],
+    [item.id]: [{ record: record.id, content: item.content, sources: sourcesOf(record) }],
   };
   return { items: { ...slice.items, [item.id]: item }, revisions };
 }
@@ -241,7 +258,7 @@ function reduceChanged(slice: DocSlice, record: ProjectRecord): DocSlice {
             ...slice.revisions,
             [item.id]: [
               ...revisionsOf(slice, item),
-              { record: record.id, content, sources: sourceDocsOf(record) },
+              { record: record.id, content, sources: sourcesOf(record) },
             ],
           };
   return {
