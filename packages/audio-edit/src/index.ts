@@ -20,7 +20,13 @@ import {
   type Config as AudioEditConfig,
 } from "./types.ts";
 
-export { atempoChain, cutsAtPauses, pausesOf, speedAudio, splitAudio } from "./operations.ts";
+export {
+  atempoChain,
+  cutsAtPauses,
+  parseSilenceMetadata,
+  speedAudio,
+  splitAudio,
+} from "./operations.ts";
 export * from "./types.ts";
 
 declare module "@deepseek-ai/cordis" {

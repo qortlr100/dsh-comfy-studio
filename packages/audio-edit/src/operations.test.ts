@@ -1,6 +1,6 @@
 /**
  * Tests of `audioedit.split` and `audioedit.speed`, helper functions (`atempoChain`, `cutsAtPauses`,
- * `pausesOf`), real ffmpeg splits (internal pause detection, timestamps, MP3 & stream-WebM decoding,
+ * `parseSilenceMetadata`), real ffmpeg splits (internal pause detection, timestamps, MP3 & stream-WebM decoding,
  * 1 ms trailing pause boundary), pitch-preserving chained `atempo`, deterministic reuse, refusals,
  * and scratch fallback when `assets.path` returns null.
  */
@@ -21,7 +21,12 @@ import { chatProject, provideChatServices } from "@cs/project/testing/workspaces
 import { Context } from "@deepseek-ai/cordis";
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import CsAudioEdit, { AUDIOEDIT_OPERATIONS, atempoChain, cutsAtPauses, pausesOf } from "./index.ts";
+import CsAudioEdit, {
+  AUDIOEDIT_OPERATIONS,
+  atempoChain,
+  cutsAtPauses,
+  parseSilenceMetadata,
+} from "./index.ts";
 
 const ffmpegAvailable = (() => {
   try {
@@ -197,25 +202,32 @@ describe("audio-edit pure helpers & specs", () => {
     expect(() => atempoChain(Number.NaN)).toThrow();
   });
 
-  it("ignores leading pauses and trailing pauses within 1 ms of durationSec", () => {
-    const stderr = [
-      "[silencedetect] silence_start: 0",
-      "[silencedetect] silence_end: 0.4 | silence_duration: 0.4",
-      "[silencedetect] silence_start: 1.0",
-      "[silencedetect] silence_end: 1.4 | silence_duration: 0.4",
-      "[silencedetect] silence_start: 2.0",
-      "[silencedetect] silence_end: 2.9 | silence_duration: 0.9",
-      "[silencedetect] silence_start: 3.5",
-      "[silencedetect] silence_end: 4.0004 | silence_duration: 0.5004",
+  it("ignores leading pauses, trailing pauses within 1 ms of durationSec, and tags outside frame metadata", () => {
+    const metadata = [
+      "junk=ignored",
+      "frame:0 pts:0 pts_time:0",
+      "lavfi.silence_start=-0.0002",
+      "frame:12 pts:12288 pts_time:0.4",
+      "lavfi.silence_end=0.4",
+      "frame:30 pts:30720 pts_time:1",
+      "lavfi.silence_start=1.0",
+      "frame:42 pts:43008 pts_time:1.4",
+      "lavfi.silence_end=1.4",
+      "frame:60 pts:61440 pts_time:2",
+      "lavfi.silence_start=2.0",
+      "frame:87 pts:89088 pts_time:2.9",
+      "lavfi.silence_end=2.9",
+      "frame:105 pts:107520 pts_time:3.5",
+      "lavfi.silence_start=3.5",
     ].join("\n");
-    const pauses = pausesOf(stderr);
+    const pauses = parseSilenceMetadata(metadata, 4.001);
     expect(pauses).toEqual([
       [0, 0.4],
       [1, 1.4],
       [2, 2.9],
-      [3.5, 4.0004],
+      [3.5, 4.001],
     ]);
-    // With durationSec = 4.001, the last pause ends at 4.0004 (>= durationSec - 0.001) so it is excluded.
+    // Open trailing silence closes at durationSec (4.001 >= durationSec - 0.001) so it is excluded.
     expect(cutsAtPauses(pauses, 4.001, 1)).toEqual([2.45]);
     expect(cutsAtPauses(pauses, 4.001, 2)).toEqual([1.2, 2.45]);
     expect(() => cutsAtPauses(pauses, 4.001, 3)).toThrow("too few for 4 pieces");
@@ -470,6 +482,41 @@ describe.skipIf(!ffmpegAvailable)("audio-edit operations with real ffmpeg", () =
     });
     expect(pastEnd.record?.status).toBe("failed");
     expect(pastEnd.record?.error?.code).toBe("operation_failed");
+
+    // Embedded file tags shaped like silencedetect output are cleared and ignored (no false pauses).
+    const scratch = makeScratch();
+    mkdirSync(scratch, { recursive: true });
+    const rawTone = join(scratch, "continuous.wav");
+    const taggedMp3 = join(scratch, "tagged.mp3");
+    writeFileSync(rawTone, pcmWav([{ hz: 440, sec: 1.5 }]));
+    execFileSync("ffmpeg", [
+      "-y",
+      "-loglevel",
+      "error",
+      "-i",
+      rawTone,
+      "-metadata",
+      "comment=silence_start: 0.5\nsilence_end: 1.0\nlavfi.silence_start=0.5\nlavfi.silence_end=1.0",
+      "-c:a",
+      "libmp3lame",
+      taggedMp3,
+    ]);
+    const taggedId = await importFile(
+      ctx,
+      project,
+      readFileSync(taggedMp3),
+      "audio/mpeg",
+      "tagged.mp3",
+    );
+    const taggedSplit = await ctx.csProject.run({
+      ...userOrigin({ session: null }),
+      project,
+      operation: AUDIOEDIT_OPERATIONS.split,
+      params: { pieces: 2 },
+      inputs: [{ role: "audio", ref: { asset: taggedId } }],
+    });
+    expect(taggedSplit.record?.status).toBe("failed");
+    expect(taggedSplit.record?.error?.message).toContain("0 pauses between sounds");
   });
 
   it("decodes MP3 and unheadered live WebM streams to measure exact audio length before splitting", async () => {

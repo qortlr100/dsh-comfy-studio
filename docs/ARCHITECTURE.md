@@ -433,7 +433,7 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 
 에이전트가 프로젝트의 오디오 에셋을 나누거나 속도를 맞춘다(6-0). 상태 조각과 리듀서는 없고, 출력 WAV(`pcm_s16le`)는 `@cs/asset` 리듀서 규칙 1로 검토 대기 에셋이 된다. 에셋 저장소는 `@cs/asset`에 직접 의존하지 않고 `ctx.csProject.assets()`로만 읽는다. 아래는 실제 `ffmpeg` 단위 시험(`packages/audio-edit/src/*.test.ts`)과 조합 시험 `tests/integration/media-edit.test.ts`로 확인했다(**띄워 확인**, 2026-12-02). 상세는 `docs/archive/PLAN_6-0.md`.
 
-- **`audioedit.split`(`cs_audioedit_split`)**: `pieces`(`2..100`) 또는 `at`(1 ms 반올림 오름차순 시각 배열) 중 하나만 받는다. MP3 헤더 오차나 길이 헤더 없는 실시간 WebM을 정확히 다루기 위해 먼저 `pcm_s16le` WAV로 디코드해 길이를 재고, `pieces` 모드에서는 `silencedetect`(`pauseDb` 기본 `-35` dB, `minPauseSec` 기본 `0.3` s)로 시작과 끝(1 ms 여백)을 제외한 내부 무음 가운데 가장 긴 구간의 중간 지점을 잘라 `piece-1.wav`…로 저장한다. `deterministic: false`(설정 의존).
+- **`audioedit.split`(`cs_audioedit_split`)**: `pieces`(`2..100`) 또는 `at`(1 ms 반올림 오름차순 시각 배열) 중 하나만 받는다. MP3 헤더 오차나 길이 헤더 없는 실시간 WebM을 정확히 다루기 위해 먼저 `pcm_s16le` WAV로 디코드해 길이를 재고, `pieces` 모드에서는 기존 프레임 메타데이터를 지운(`ametadata=mode=delete`) 뒤 `silencedetect`(`pauseDb` 기본 `-35` dB, `minPauseSec` 기본 `0.3` s) 결과를 `stderr`가 아닌 메타데이터 파일(`ametadata=mode=print`)로 읽어 시작과 끝(1 ms 여백)을 제외한 내부 무음 가운데 가장 긴 구간의 중간 지점을 잘라 `piece-1.wav`…로 저장한다. `deterministic: false`(설정 의존).
 - **`audioedit.speed`(`cs_audioedit_speed`)**: `speed`(`0.5..100`) 또는 `duration_sec`(`> 0`, 디코드 길이에서 배속 역산) 중 하나만 받는다. `atempoChain`이 2배 초과 구간을 `atempo=2` 체인(`[0.5, 2.0]`)으로 쪼개 피치를 유지한 채 `speed.wav`를 만든다. `deterministic: true`.
 - **보안·실패 처리**: `precondition`과 실행 시점에 현재 프로젝트 라이브러리(`state.components.asset`)·소유권(`created_by` 또는 프로젝트 폴더 사본)·`audio/` MIME을 검사하고, `ffmpeg`이 없으면 `OperationFailure("ffmpeg_unavailable", …)`로 기록을 실패시킨다.
 

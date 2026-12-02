@@ -58,8 +58,8 @@
 
 `packages/audio-edit/`에서 가져온 것과 바꾼 것(`@dv/audio-edit` → `@cs/audio-edit`, 단계 `6-0`):
 
-- 가져온 것: `audioedit.split`(디코드 뒤 `silencedetect` 1 ms 끝 여백 내부 무음 분할·`at` 시각 분할)과 `audioedit.speed`(`speed`·`duration_sec` 목표 길이 배속 조절), `Config`(`pauseDb`, `minPauseSec`), `pausesOf`/`cutsAtPauses` 로직과 단위 시험 시나리오.
-- 바꾼 것: 서비스 이름을 `DvAudioEdit` → `CsAudioEdit`(`csAudioEdit`), 라벨을 한국어(`"오디오 분할"`, `"오디오 배속 조절"`)로 바꾸었다. `@cs/asset`에 직접 의존하지 않고 `ctx.csProject.assets()`를 통하며, 현재 프로젝트 라이브러리·소유권·`audio/` MIME 검사, `ffmpeg_unavailable` 실패 코드, `speed > 2` 구간을 `[0.5, 2.0]` 체인으로 쪼개는 `atempoChain`을 더했다.
+- 가져온 것: `audioedit.split`(디코드 뒤 `silencedetect` 1 ms 끝 여백 내부 무음 분할·`at` 시각 분할)과 `audioedit.speed`(`speed`·`duration_sec` 목표 길이 배속 조절), `Config`(`pauseDb`, `minPauseSec`), `cutsAtPauses` 로직과 단위 시험 시나리오.
+- 바꾼 것: 서비스 이름을 `DvAudioEdit` → `CsAudioEdit`(`csAudioEdit`), 라벨을 한국어(`"오디오 분할"`, `"오디오 배속 조절"`)로 바꾸었다. `@cs/asset`에 직접 의존하지 않고 `ctx.csProject.assets()`를 통하며, 현재 프로젝트 라이브러리·소유권·`audio/` MIME 검사, `ffmpeg_unavailable` 실패 코드, `speed > 2` 구간을 `[0.5, 2.0]` 체인으로 쪼개는 `atempoChain`, `stderr` 대신 `ametadata=mode=delete` + `ametadata=mode=print` 메타데이터 파일(`parseSilenceMetadata`)을 통해 무음을 읽는 처리를 더했다.
 
 `packages/chat-references/`와 `packages/asset/src/chat-attachments.ts`가 본으로 삼은 것(상세는 `docs/archive/PLAN_2-5.md`):
 

@@ -7,7 +7,8 @@
  *
  * @module @cs/audio-edit/operations
  */
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { OperationFailure, ProjectError, type OperationSpec } from "@cs/project";
 import type {
@@ -35,15 +36,62 @@ function ms(seconds: number): number {
   return Math.round(seconds * 1000) / 1000;
 }
 
+const SILENCE_METADATA = "silence-metadata.txt";
+const FRAME_LINE = /^frame:\d+\s+pts:\S+\s+pts_time:(\S+)\s*$/;
+const VALUE_LINE = /^([\w.-]+)=(.*)$/;
+
+function numberOf(text: string | undefined): number | null {
+  if (text === undefined) return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : null;
+}
+
 /**
- * Parse silence intervals emitted by ffmpeg's `silencedetect` filter.
- * @param stderr - filter stderr output.
- * @returns `[start, end]` pairs in seconds, in time order.
+ * Parse silence intervals emitted by `ametadata=mode=print` after `silencedetect`.
+ * Trailing unclosed `lavfi.silence_start` marks are closed at `durationSec` so trailing
+ * silence is recognized at the audio boundary and excluded by `cutsAtPauses`.
  */
-export function pausesOf(stderr: string): Array<[number, number]> {
-  return [...stderr.matchAll(/silence_start: (-?[\d.]+)[\s\S]*?silence_end: ([\d.]+)/g)].map(
-    (match) => [Number(match[1]), Number(match[2])],
-  );
+export function parseSilenceMetadata(text: string, durationSec: number): Array<[number, number]> {
+  const frames: Array<Map<string, string>> = [];
+  let current: Map<string, string> | undefined;
+  for (const raw of text.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (FRAME_LINE.test(line)) {
+      current = new Map();
+      frames.push(current);
+      continue;
+    }
+    const kv = VALUE_LINE.exec(line);
+    if (kv !== null && current !== undefined) {
+      current.set(kv[1] ?? "", kv[2] ?? "");
+    }
+  }
+  const limit = Math.max(0, durationSec);
+  const pauses: Array<[number, number]> = [];
+  let open: number | null = null;
+  for (const values of frames) {
+    const marks: Array<{ end: boolean; at: number }> = [];
+    const start = numberOf(values.get("lavfi.silence_start"));
+    const end = numberOf(values.get("lavfi.silence_end"));
+    if (start !== null) marks.push({ end: false, at: start });
+    if (end !== null) marks.push({ end: true, at: end });
+    marks.sort((one, two) => one.at - two.at || Number(two.end) - Number(one.end));
+    for (const mark of marks) {
+      if (!mark.end) {
+        open = mark.at;
+      } else if (open !== null) {
+        const from = Math.min(Math.max(0, open), limit);
+        const to = Math.min(Math.max(0, mark.at), limit);
+        if (to > from) pauses.push([from, to]);
+        open = null;
+      }
+    }
+  }
+  if (open !== null) {
+    const from = Math.min(Math.max(0, open), limit);
+    if (limit > from) pauses.push([from, limit]);
+  }
+  return pauses;
 }
 
 /**
@@ -309,32 +357,43 @@ async function decodeWav(
 async function detectPauses(
   ffmpeg: AudioEditFfmpeg,
   wavPath: string,
+  durationSec: number,
   config: AudioEditSettings,
   dir: string,
   signal?: AbortSignal,
 ): Promise<Array<[number, number]>> {
   const opts = signal === undefined ? {} : { signal };
-  const result = await ffmpeg.run({
+  rmSync(join(dir, SILENCE_METADATA), { force: true });
+  const filter = [
+    "ametadata=mode=delete",
+    `silencedetect=noise=${String(config.pauseDb)}dB:d=${String(config.minPauseSec)}`,
+    "ametadata=mode=delete:key=lavfi.silence_duration",
+    `ametadata=mode=print:file=${SILENCE_METADATA}`,
+  ].join(",");
+  await ffmpeg.run({
     argv: [
       "ffmpeg",
-      "-hide_banner",
+      "-nostdin",
       "-nostats",
+      "-hide_banner",
+      "-v",
+      "error",
       "-i",
       "{{in:0}}",
       "-map",
       "0:a:0",
       "-af",
-      `silencedetect=noise=${String(config.pauseDb)}dB:d=${String(config.minPauseSec)}`,
+      filter,
       "-f",
       "null",
       "-",
     ],
     inputs: [wavPath],
-    outputs: [],
+    outputs: [SILENCE_METADATA],
     dir,
     ...opts,
   });
-  return pausesOf(result.stderr);
+  return parseSilenceMetadata(await readFile(join(dir, SILENCE_METADATA), "utf8"), durationSec);
 }
 
 /**
@@ -355,7 +414,7 @@ export async function splitAudio(
     "at" in cut
       ? cut.at.map(ms)
       : cutsAtPauses(
-          await detectPauses(ffmpeg, decodedPath, config, dir, signal),
+          await detectPauses(ffmpeg, decodedPath, durationSec, config, dir, signal),
           durationSec,
           cut.pieces - 1,
         );
