@@ -145,6 +145,7 @@ export const strings = {
     download: "내려받기",
     delete: "삭제",
     useInWorkflow: "워크플로 입력으로 사용",
+    insertIntoTimeline: "타임라인에 넣기",
     addToReference: "레퍼런스로 추가",
     deleteTitle: (name: string): string => `‘${name}’을(를) 삭제할까요?`,
     deleteDescription: "라이브러리에서 빠집니다. 실행 취소로 되돌릴 수 있습니다.",

@@ -297,10 +297,16 @@ describe("canvas graph builder", () => {
       cite: { kind: "document", id: "r-doc", label: "1화 대본" },
       screen: { viewId: "cs-document", target: { documentId: "r-doc" } },
     });
-    expect(targetForNode(tlNode).cite).toEqual({
-      kind: "timeline",
-      id: "t1",
-      label: "1화 편집",
+    expect(targetForNode(tlNode)).toEqual({
+      cite: {
+        kind: "timeline",
+        id: "t1",
+        label: "1화 편집",
+      },
+      screen: {
+        viewId: "cs-timeline",
+        target: { timelineId: "t1" },
+      },
     });
 
     const path = cubicEdgePath(boxOf(docNode), boxOf(tlNode), 1);

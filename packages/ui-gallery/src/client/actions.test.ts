@@ -447,6 +447,12 @@ describe("upload", () => {
       },
     ]);
 
+    actions.insertIntoTimeline("v1", "video");
+    expect(opened[1]).toEqual({
+      viewId: "cs-timeline",
+      target: { insertAssetId: "v1", assetKind: "video" },
+    });
+
     expect(
       await actions.addToReference({
         kind: "location",

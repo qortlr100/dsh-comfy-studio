@@ -869,6 +869,16 @@ packages/ui-gallery/src/client/
 - **호스트 절반·단일 SSE 스트림**: `GET`/`POST /api/cs/canvas/layout`으로 프로젝트별 `<프로젝트>/.comfy-studio/canvas-layout.json` 뷰포트(`{ x, y, zoom }`)를 히스토리 밖 파일에 저장한다. `cs_canvas_read` 에이전트 도구는 추가 `EventSource` 없이 `@cs/api` `CsApi.sendEvent`·`@cs/ui-shell` `subscribeStream("canvas_read")`를 거쳐 브라우저에 질의하고 `POST /api/cs/canvas/agent/answer`로 응답한다(서브에이전트 및 미열림 프로젝트 차단·빠른 실패 처리).
 - **브라우저 캔버스·상호작용**: 휠·핀치·터치 패닝/줌(`touch-action: none`), 종류별 카드(`MediaThumb`, 문서 미리보기, 레퍼런스 태그/역할, 대사 음성, 미니 타임라인) 및 진행률, 선택 노드 상위 계보 강조 SVG 간선, 버전 스태킹(`v1..vn`·새 결과 점), `stale` 경고 배지/`"그대로 쓰기"`, 8방향 리사이즈·`F2`/우클릭 이름 변경·`ConfirmDialog` 삭제, 더블클릭 플로팅 에디터(`"같은 설정 재실행"`·`"채팅에 인용"`·`"화면에서 열기"`), 우측 `에셋` 드래그·OS 파일 드롭/`+ 추가` 메뉴, `@cs/ui-chat-cards`·`@cs/ui-history` `canvas.*` 점프 연동을 제공한다.
 
+### 타임라인 에디터 화면 — `@cs/ui-timeline`
+
+7-3에서 DreamVerse `@dv/ui-timeline`과 `@dv/ui-kit`의 파형 코드를 `@cs/ui-timeline`(번들 행 `cs-ui-timeline`, 프로젝트 틀 `cs.center.view` id `cs-timeline`·`order: 10`·`"타임라인"`)으로 이식·구현했다. 갤러리는 `order: 15`로 옮겨 탭 순서가 `캔버스 → 타임라인 → 갤러리`다(**띄워 확인**, 2026-12-03. 단위 시험과 실제 `ffmpeg`·Chromium `tests/integration/timeline-view.test.ts`. 상세는 `docs/archive/PLAN_7-3.md`).
+
+- **호스트 절반이 없다**: 상태와 연산은 6-2의 `@cs/timeline`과 `@cs/api`가 맡고, 이 패키지는 브라우저 절반(`lib/client.js`)만 있다. 타임라인 선택은 URL 해시 칸 `timeline`(`viewFields`)에 남는다.
+- **위쪽 프리뷰 플레이어**: 맨 위 활성 비디오 트랙의 `<video>`와 음소거되지 않은 사운드 트랙의 `<audio>`를 `requestAnimationFrame` 재생 헤드에 맞춰 함께 재생한다. 트랙 게인(`-40..0 dB`), 재생 속도(`0.5×`~`2×`), `±5s` 건너뛰기, 자막 오버레이, 전체화면.
+- **아래 멀티트랙 편집**: 필름스트립 클립과 Web Audio(`OfflineAudioContext`) 파형 사운드, 드래그 이동·스냅·트랙 간 이동, 양끝 트림, 재생 헤드 분할, 트랙 추가·삭제·이름·음소거·볼륨, 비디오 트랙 순서, 자막 편집 패널, 플레이스홀더(진행 중·실패), `stale`·`superseded` 배너(`그대로 쓰기`·`새 버전으로 교체`), `timeline.export` 진행 추적과 MP4·SRT 링크, 우측 `에셋` 탭·OS 파일 드롭, 키보드 단축키. 단일 클립·사운드와 빈 트랙의 삭제는 바로 하고(`Ctrl+Z`로 되돌린다), 타임라인 삭제·비어 있지 않은 트랙 삭제·자막 비우기는 `ConfirmDialog`를 거친다.
+- **다른 화면과의 연결**: 갤러리 상세의 `"타임라인에 넣기"`(비디오·오디오), 캔버스 타임라인 노드의 `"화면에서 열기"`, 채팅 카드·기록의 `timeline.*` 점프(완료된 `timeline.export`의 MP4는 갤러리 상세로).
+- **셸 수정**: 프로젝트 안의 화면 전환(`selectView`·`openView`)은 dsh 페이지가 실제로 열려 있을 때만 그 페이지를 닫는다(`ShellHost.leaveOpenPage`). 전에는 매번 `layout.selectPanel(null)`을 불러, 프로젝트의 채팅 세션이 아직 열리는 중에 탭을 바꾸면 dsh의 `openWorkspace`가 취소되어 채팅이 뜨지 않았다.
+
 ## dsh가 맡는 것과 우리가 만드는 것
 
 | dsh가 맡는다                                              | 우리가 만든다                                                        |

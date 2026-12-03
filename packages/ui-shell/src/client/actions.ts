@@ -259,6 +259,15 @@ export function createShellActions(
     return () => current() && store.getSnapshot().projectId === projectId;
   };
 
+  /**
+   * Leave a dsh page for a view switch inside the open project, without cancelling the project's
+   * chat session that may still be opening (`ShellHost.leaveOpenPage`).
+   */
+  const leaveOpenPage = (): void => {
+    if (host.leaveOpenPage !== undefined) host.leaveOpenPage();
+    else host.leavePage();
+  };
+
   /** Ask for a right-panel tab of the main session; follow.ts opens it, retrying while the seat binds. */
   const requestChat = (kind: string = CHAT_TAB_KIND): void => {
     store.set({
@@ -479,12 +488,12 @@ export function createShellActions(
     },
     selectView(viewId) {
       if (disposed || store.getSnapshot().projectId === null) return;
-      host.leavePage();
+      leaveOpenPage();
       store.set({ view: viewId, hashHistoryMode: "push" });
     },
     openView(viewId, target) {
       if (disposed || store.getSnapshot().projectId === null) return;
-      host.leavePage();
+      leaveOpenPage();
       if (host.isNarrowViewport()) host.collapseRightPanel();
       const seq = target === undefined ? 0 : ++viewReqSeq;
       store.set({

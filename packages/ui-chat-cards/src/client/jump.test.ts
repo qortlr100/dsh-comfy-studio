@@ -329,5 +329,49 @@ describe("ui-chat-cards jump resolution", () => {
       viewId: "cs-canvas",
       target: { nodeId: "n1" },
     });
+
+    const rClipAdd = makeRecord("rClipAdd", "timeline.clip_add", { timeline: "t1" });
+    rClipAdd.report = { clips: ["cl1"] };
+    const rSoundMove = makeRecord("rSoundMove", "timeline.sound_move", { sound: "sd1" });
+    const rExportRunning = {
+      ...makeRecord("rExpRun", "timeline.export", { timeline: "t1" }),
+      status: "running" as const,
+    };
+    const rExportDone = makeRecord("rExpDone", "timeline.export", { timeline: "t1" }, ["mp4"]);
+    const withTimeline = makeState([rClipAdd, rSoundMove, rExportRunning, rExportDone], {
+      asset: { items: { mp4: { id: "mp4" } } },
+      timeline: {
+        timelines: [
+          {
+            id: "t1",
+            name: "1화",
+            clips: [{ id: "cl1", asset: "v1" }],
+            sounds: [{ id: "sd1", asset: "a1" }],
+          },
+        ],
+      },
+    });
+    expect(recordJumpOf(rClipAdd, withTimeline)).toEqual({
+      viewId: "cs-timeline",
+      target: { timelineId: "t1", clipId: "cl1" },
+    });
+    expect(recordJumpOf(rSoundMove, withTimeline)).toEqual({
+      viewId: "cs-timeline",
+      target: { timelineId: "t1", soundId: "sd1" },
+    });
+    expect(recordJumpOf(rExportRunning, withTimeline)).toEqual({
+      viewId: "cs-timeline",
+      target: { timelineId: "t1" },
+    });
+    expect(recordJumpOf(rExportDone, withTimeline)).toEqual({
+      viewId: "cs-gallery",
+      target: { assetId: "mp4" },
+    });
+    expect(
+      proposalJumpOf(makeProposal("p7", "timeline.clip_remove", { clip: "cl1" }), withTimeline),
+    ).toEqual({
+      viewId: "cs-timeline",
+      target: { timelineId: "t1", clipId: "cl1" },
+    });
   });
 });

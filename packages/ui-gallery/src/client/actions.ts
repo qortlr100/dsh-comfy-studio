@@ -8,7 +8,7 @@ import { LOC_OPERATIONS } from "@cs/location/types";
 import { STYLE_OPERATIONS } from "@cs/style/types";
 import type { Observable, RunCall, ShellService } from "@cs/ui-shell/service";
 import type { AddReferenceInput, GalleryActions, UploadProgress } from "./contract.ts";
-import { WORKFLOW_VIEW_ID } from "./ids.ts";
+import { TIMELINE_VIEW_ID, WORKFLOW_VIEW_ID } from "./ids.ts";
 import { strings } from "./strings.ts";
 
 /** The part of the shell's service the gallery's actions use. */
@@ -260,6 +260,10 @@ export function createGalleryActions(shell: GalleryShell): GalleryActionKit {
     shell.openView(WORKFLOW_VIEW_ID, { workflowId, fieldId, assetId, tab: "run" });
   };
 
+  const insertIntoTimeline: GalleryActions["insertIntoTimeline"] = (assetId, kind) => {
+    shell.openView(TIMELINE_VIEW_ID, { insertAssetId: assetId, assetKind: kind });
+  };
+
   const addToReference: GalleryActions["addToReference"] = async (input: AddReferenceInput) => {
     const trimmedNote = input.note.trim();
     const call: RunCall =
@@ -311,6 +315,7 @@ export function createGalleryActions(shell: GalleryShell): GalleryActionKit {
       showChat: shell.showChat,
       cite,
       useInWorkflow,
+      insertIntoTimeline,
       addToReference,
     },
     uploads,
