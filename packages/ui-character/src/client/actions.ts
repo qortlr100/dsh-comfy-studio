@@ -1,15 +1,16 @@
-// What the character view does to the project: operation calls through the shell's service,
-// and two reads of other projects for the copy dialog. This module sees the service's face
-// only, so its tests run on a hand-made one. Spec: docs/archive/PLAN_3-6.md "캐릭터".
+// What the reference view does to the project: operation calls through the shell's service,
+// and two reads of other projects for the copy dialog. One set of actions per kind (kinds.ts).
+// This module sees the service's face only, so its tests run on a hand-made one.
+// Spec: docs/archive/PLAN_3-6.md "캐릭터", docs/archive/PLAN_7-4.md "③ 레퍼런스 화면".
 
-import { CHAR_LIMITS, CHAR_OPERATIONS } from "@cs/character/types";
 import type { RunCall, ShellService } from "@cs/ui-shell/service";
-import type { CharacterActions, RoleRow } from "./contract.ts";
-import { foreignCharacters, projectChoices } from "./model.ts";
+import type { RefActions, RoleRow } from "./contract.ts";
+import type { KindDescriptor } from "./kinds.ts";
+import { foreignItems, projectChoices } from "./model.ts";
 import { strings } from "./strings.ts";
 
 /** The part of the shell's service the view's actions use. */
-export type CharacterShell = Pick<ShellService, "api" | "project" | "reportFailure" | "cite">;
+export type ReferenceShell = Pick<ShellService, "api" | "project" | "reportFailure" | "cite">;
 
 /** The route that lists the projects. */
 const PROJECTS_ROUTE = "/api/cs/projects";
@@ -28,11 +29,17 @@ function chunks<T>(list: readonly T[], size: number): T[][] {
 }
 
 /**
- * Make the view's actions.
+ * Make the view's actions for one kind.
  * @param shell - the shell's service, or a fake of the part used.
+ * @param kind - the kind the actions change.
  * @returns the actions.
  */
-export function createCharacterActions(shell: CharacterShell): CharacterActions {
+export function createReferenceActions(shell: ReferenceShell, kind: KindDescriptor): RefActions {
+  const ops = kind.operations;
+  const said = kind.strings.intents;
+  /** The parameters that name an item. */
+  const named = (item: string): Record<string, unknown> => ({ [kind.idParam]: item });
+
   /**
    * Run calls one after the other and stop at the first failure.
    * @param calls - the calls, in order.
@@ -65,74 +72,74 @@ export function createCharacterActions(shell: CharacterShell): CharacterActions 
     create: (name, summary) =>
       runAll([
         {
-          operation: CHAR_OPERATIONS.create,
+          operation: ops.create,
           params: summary === "" ? { name } : { name, summary },
-          intent: strings.intents.create(name),
+          intent: said.create(name),
         },
       ]),
 
-    saveProfile: (character, name, changes) =>
+    saveProfile: (item, name, changes) =>
       runAll([
         {
-          operation: CHAR_OPERATIONS.update,
-          params: { character, changes },
-          intent: strings.intents.update(name),
+          operation: ops.update,
+          params: { ...named(item), changes },
+          intent: said.update(name),
         },
       ]),
 
-    setPortrait: (character, name, asset) =>
+    setPortrait: (item, name, asset) =>
       done([
         {
-          operation: CHAR_OPERATIONS.update,
-          params: { character },
+          operation: ops.update,
+          params: named(item),
           inputs: [{ role: "portrait", ref: asset }],
           intent: strings.intents.setPortrait(name),
         },
       ]),
 
-    clearPortrait: (character, name) =>
+    clearPortrait: (item, name) =>
       done([
         {
-          operation: CHAR_OPERATIONS.update,
-          params: { character, clear_portrait: true },
+          operation: ops.update,
+          params: { ...named(item), clear_portrait: true },
           intent: strings.intents.clearPortrait(name),
         },
       ]),
 
-    remove: (character, name) =>
+    remove: (item, name) =>
       done([
         {
-          operation: CHAR_OPERATIONS.delete,
-          params: { character },
-          intent: strings.intents.delete(name),
+          operation: ops.delete,
+          params: named(item),
+          intent: said.delete(name),
         },
       ]),
 
-    addReferences: (character, name, assets, role, note) =>
+    addReferences: (item, name, assets, role, note) =>
       done(
-        chunks(assets, CHAR_LIMITS.referencesPerCall).map((chunk) => ({
-          operation: CHAR_OPERATIONS.addReferences,
-          params: note === "" ? { character, role } : { character, role, note },
+        chunks(assets, kind.limits.referencesPerCall).map((chunk) => ({
+          operation: ops.addReferences,
+          params: note === "" ? { ...named(item), role } : { ...named(item), role, note },
           inputs: chunk.map((asset) => ({ role: "image", ref: asset })),
           intent: strings.intents.addReferences(name, chunk.length),
         })),
       ),
 
-    removeReference: (character, name, asset) =>
+    removeReference: (item, name, asset) =>
       done([
         {
-          operation: CHAR_OPERATIONS.removeReference,
-          params: { character },
+          operation: ops.removeReference,
+          params: named(item),
           inputs: [{ role: "image", ref: asset }],
           intent: strings.intents.removeReference(name),
         },
       ]),
 
-    setReference: (character, name, asset, change) =>
+    setReference: (item, name, asset, change) =>
       done([
         {
-          operation: CHAR_OPERATIONS.setReference,
-          params: { character, ...change },
+          operation: ops.setReference,
+          params: { ...named(item), ...change },
           inputs: [{ role: "image", ref: asset }],
           intent: strings.intents.setReference(name),
         },
@@ -141,7 +148,7 @@ export function createCharacterActions(shell: CharacterShell): CharacterActions 
     setRoles: (roles: readonly RoleRow[]) =>
       done([
         {
-          operation: CHAR_OPERATIONS.setRoles,
+          operation: ops.setRoles,
           params: {
             roles: roles.map((role) =>
               role.key === null ? { label: role.label } : { key: role.key, label: role.label },
@@ -151,15 +158,15 @@ export function createCharacterActions(shell: CharacterShell): CharacterActions 
         },
       ]),
 
-    copy: (project, character, name) =>
+    copy: (project, item, name) =>
       runAll([
         {
-          operation: CHAR_OPERATIONS.copy,
+          operation: ops.copy,
           params:
             name === null
-              ? { from_project: project, character }
-              : { from_project: project, character, name },
-          intent: strings.intents.copy,
+              ? { from_project: project, ...named(item) }
+              : { from_project: project, ...named(item), name },
+          intent: said.copy,
         },
       ]),
 
@@ -175,10 +182,10 @@ export function createCharacterActions(shell: CharacterShell): CharacterActions 
       }
     },
 
-    charactersOf: async (project) => {
+    itemsOf: async (project) => {
       try {
         const answer = await shell.api.get(STATE_ROUTE, { project });
-        const found = foreignCharacters(answer);
+        const found = foreignItems(kind, answer);
         if (found === null) throw new Error(strings.failures.unreadable);
         return found;
       } catch (error) {
@@ -188,7 +195,7 @@ export function createCharacterActions(shell: CharacterShell): CharacterActions 
     },
 
     cite: (id, name) => {
-      shell.cite({ kind: "character", id, label: name });
+      shell.cite({ kind: kind.citeKind, id, label: name });
     },
   };
 }

@@ -2,7 +2,13 @@
 // arrive as `unknown`; the actions keep only what has the shape the screen reads.
 
 import { COMFY_SERVER_KINDS, SECRET_SLOTS } from "@cs/comfy-servers/types";
-import type { ModelsResult, ServerView, TestResult } from "@cs/comfy-servers/types";
+import type {
+  ListedModelFamily,
+  ModelFamilyChoice,
+  ModelsResult,
+  ServerView,
+  TestResult,
+} from "@cs/comfy-servers/types";
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -70,15 +76,39 @@ export function isTestResult(value: unknown): value is TestResult {
   return value["ok"] === false && isString(value["message"]);
 }
 
+const EVIDENCES: readonly unknown[] = ["declared", "filename", "unknown", "conflict"];
+
+function isListedFamily(value: unknown): value is ListedModelFamily {
+  return (
+    isObject(value) &&
+    isString(value["file"]) &&
+    (value["family"] === null || isString(value["family"])) &&
+    EVIDENCES.includes(value["evidence"]) &&
+    (value["detected"] === null || isString(value["detected"]))
+  );
+}
+
+function isChoice(value: unknown): value is ModelFamilyChoice {
+  return isObject(value) && isString(value["id"]) && isString(value["name"]);
+}
+
 /**
  * @param value - an answer.
- * @returns whether it is a model listing's result.
+ * @returns whether it is a model listing's result. `families` and `choices` may be absent (a folder
+ *   without families, an older host); when present they must have their shape.
  */
 export function isModelsResult(value: unknown): value is ModelsResult {
   if (!isObject(value)) return false;
   if (value["supported"] === false) return true;
   if (value["supported"] !== true) return false;
-  if (value["ok"] === true) return isStringList(value["files"]);
+  if (value["ok"] === true) {
+    const { families, choices } = value;
+    return (
+      isStringList(value["files"]) &&
+      (families === undefined || (Array.isArray(families) && families.every(isListedFamily))) &&
+      (choices === undefined || (Array.isArray(choices) && choices.every(isChoice)))
+    );
+  }
   return value["ok"] === false && isString(value["message"]);
 }
 
@@ -97,3 +127,9 @@ export function foldersOf(value: unknown): string[] | null {
 export function isDeleted(value: unknown): boolean {
   return isObject(value) && value["ok"] === true;
 }
+
+/**
+ * @param value - an answer.
+ * @returns whether it is a family declaration's `{ ok: true }`.
+ */
+export const isDeclared = isDeleted;

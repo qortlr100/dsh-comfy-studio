@@ -6,11 +6,12 @@
 import { ComfyClient } from "@cs/comfy/client";
 import { Context } from "@deepseek-ai/cordis";
 import type { ConnectionFetchRoute } from "@deepseek-ai/dsh-client-connection";
-import { afterEach, describe, expect, it } from "vitest";
-import CsComfyServers, { serversDomain } from "./index.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import CsComfyServers, { familiesDomain, serversDomain } from "./index.ts";
 import { memoryCredentials, memoryTable } from "./testing/memory.ts";
 import { asError, defined, standIn } from "./testing/support.ts";
-import { SERVER_ROUTES, SERVERS_DOMAIN } from "./types.ts";
+import type { FamiliesRecord } from "./schemas.ts";
+import { FAMILIES_DOMAIN, SERVER_ROUTES, SERVERS_DOMAIN } from "./types.ts";
 import { ServerError } from "./errors.ts";
 
 const contexts: Context[] = [];
@@ -19,24 +20,31 @@ afterEach(async () => {
   for (const context of contexts.splice(0)) await context.fiber.dispose();
 });
 
-async function start() {
+async function start(seed?: (families: ReturnType<typeof memoryTable<FamiliesRecord>>) => void) {
   const context = new Context();
   contexts.push(context);
   const table = memoryTable();
+  const familyTable = memoryTable<FamiliesRecord>();
+  seed?.(familyTable);
   const credentials = memoryCredentials();
   let open = 0;
   const routes = new Map<string, ConnectionFetchRoute>();
+  const tables: Record<string, [string, unknown]> = {
+    [SERVERS_DOMAIN]: ["servers", table],
+    [FAMILIES_DOMAIN]: ["families", familyTable],
+  };
   context.provide(
     "storageDomain",
     standIn({
       open: (spec: { name: string }) => {
-        if (spec.name !== SERVERS_DOMAIN) throw new Error(`unexpected domain ${spec.name}`);
+        const pair = tables[spec.name];
+        if (pair === undefined) throw new Error(`unexpected domain ${spec.name}`);
         open += 1;
         return Promise.resolve({
           name: spec.name,
           table: (name: string) => {
-            if (name !== "servers") throw new Error(`unexpected table ${name}`);
-            return table;
+            if (name !== pair[0]) throw new Error(`unexpected table ${name}`);
+            return pair[1];
           },
           close: () => {
             open -= 1;
@@ -70,21 +78,22 @@ async function start() {
     );
     return standIn<Record<string, unknown>>(await response.json());
   };
-  return { context, table, credentials, routes, service, post, isOpen: () => open > 0 };
+  return { context, table, familyTable, credentials, routes, service, post, open: () => open };
 }
 
 describe("csComfyServers", () => {
-  it("declares its domain under the contract's name", () => {
+  it("declares its domains under the contract's names", () => {
     expect(serversDomain.name).toBe(SERVERS_DOMAIN);
+    expect(familiesDomain.name).toBe(FAMILIES_DOMAIN);
   });
 
-  it("opens the domain, registers every route, and closes on dispose", async () => {
-    const { context, routes, isOpen } = await start();
-    expect(isOpen()).toBe(true);
+  it("opens the domains, registers every route, and closes on dispose", async () => {
+    const { context, routes, open } = await start();
+    expect(open()).toBe(2);
     expect([...routes.keys()].toSorted()).toEqual(Object.values(SERVER_ROUTES).toSorted());
     await context.fiber.dispose();
     contexts.length = 0;
-    expect(isOpen()).toBe(false);
+    expect(open()).toBe(0);
     expect(routes.size).toBe(0);
   });
 
@@ -157,5 +166,39 @@ describe("csComfyServers", () => {
         (error: unknown) => error,
       );
     expect(asError(missing, ServerError).code).toBe("unknown_server");
+  });
+
+  it("reads and writes a server's declared families, and deletes them with the server", async () => {
+    const { service, post, familyTable } = await start();
+    const saved = await post(SERVER_ROUTES.save, {
+      draft: { name: "Desk", kind: "local", base_url: "http://gpu:8188" },
+    });
+    const id = standIn<{ id: string }>(saved["server"]).id;
+    expect(await service().declaredFamily(id, "loras", "a.safetensors")).toBeNull();
+    await service().declareFamily(id, "loras", "a.safetensors", "sdxl");
+    expect(await service().declaredFamily(id, "loras", "a.safetensors")).toBe("sdxl");
+    const refused = await service()
+      .declareFamily("nosuchserv", "loras", "a.safetensors", "sdxl")
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(asError(refused, ServerError).code).toBe("unknown_server");
+    await service().declareFamily(id, "loras", "b.safetensors", "sd15");
+    expect(familyTable.records.has(id)).toBe(true);
+    await post(SERVER_ROUTES.delete, { id });
+    expect(familyTable.records.has(id)).toBe(false);
+    expect(await service().declaredFamily(id, "loras", "a.safetensors")).toBeNull();
+  });
+
+  it("removes at start the declarations of servers that are gone", async () => {
+    const { familyTable } = await start((families) => {
+      families.records.set("gone000001", {
+        declared: [{ folder: "loras", file: "a.safetensors", family: "sdxl" }],
+      });
+    });
+    await vi.waitFor(() => {
+      expect(familyTable.records.size).toBe(0);
+    });
   });
 });

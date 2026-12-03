@@ -5,16 +5,21 @@
 
 import { IconChevronLeftOutlineRegular } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { InjectFace, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
+import { IMAGE_OPERATIONS } from "@cs/image/types";
+import { SPEECH_OPERATIONS } from "@cs/speech/types";
 import { EmptyState, IconButton, Spinner, cx } from "@cs/ui-kit";
 import type {} from "@cs/ui-shell/center-view";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { Batch, BatchFilter, GenerationInjected } from "./contract.ts";
 import { DetailPane } from "./DetailPane.tsx";
+import { fileName, imageChoices, imageItems, lineageOf, speechChoices } from "./forms.ts";
 import styles from "./GenerationView.module.css";
+import { ImageDialog } from "./ImageDialog.tsx";
 import { VIEW_ID } from "./ids.ts";
 import { ListPane } from "./ListPane.tsx";
 import { batchesOf, filterBatches, rerunBlockOf, workflowsOf } from "./model.ts";
+import { SpeechDialog } from "./SpeechDialog.tsx";
 import { strings } from "./strings.ts";
 
 export type GenerationViewProps = PropsRuntime<"cs.center.view"> & InjectFace<GenerationInjected>;
@@ -35,10 +40,15 @@ function GenerationBody({
   useProject,
   useProgress,
   useCatalog,
+  useOperations,
 }: GenerationViewProps) {
   const feed = useProject((value) => value);
   const progress = useProgress((value) => value);
   const catalog = useCatalog((value) => value);
+  // The two request buttons exist only while their operation is registered (a provider serves
+  // the primitive).
+  const operations = useOperations((value) => value);
+  const [dialog, setDialog] = useState<"speech" | "image" | null>(null);
   const [filter, setFilter] = useState<BatchFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Batches with a run again out, and the sentences that refused the last one of a batch. They
@@ -52,6 +62,14 @@ function GenerationBody({
   const batches = useMemo(() => batchesOf(state), [state]);
   const visible = useMemo(() => filterBatches(batches, filter), [batches, filter]);
   const workflows = useMemo(() => workflowsOf(state), [state]);
+  const openers = useMemo(() => {
+    const names = new Set(operations.map((operation) => operation.name));
+    const found: ("speech" | "image")[] = [];
+    if (names.has(SPEECH_OPERATIONS.synthesize)) found.push("speech");
+    if (names.has(IMAGE_OPERATIONS.generate)) found.push("image");
+    return found;
+  }, [operations]);
+  const lineage = useMemo(() => lineageOf(state), [state]);
 
   const [handledReqSeq, setHandledReqSeq] = useState<number | null>(null);
   const reqRecordId =
@@ -102,6 +120,12 @@ function GenerationBody({
     void run();
   };
 
+  // A request just started: show its batch. It is chosen as soon as the state has the record.
+  const started = (record: string): void => {
+    setFilter("all");
+    setSelectedId(record);
+  };
+
   const root = (content: ReactNode) => (
     <div
       className={cx(styles.root, selected !== null && styles.withDetail)}
@@ -125,8 +149,12 @@ function GenerationBody({
   }
 
   const fieldLabels: Record<string, string> = {};
-  const workflow = selected === null ? undefined : workflows[selected.workflow];
-  for (const field of workflow?.fields ?? []) fieldLabels[field.id] = field.label;
+  if (selected !== null && selected.kind !== "workflow") {
+    Object.assign(fieldLabels, strings.valueLabels);
+  } else {
+    const workflow = selected === null ? undefined : workflows[selected.workflow];
+    for (const field of workflow?.fields ?? []) fieldLabels[field.id] = field.label;
+  }
 
   return root(
     <>
@@ -140,6 +168,8 @@ function GenerationBody({
           selectedId={selected?.id ?? null}
           onSelect={setSelectedId}
           actions={actions}
+          openers={openers}
+          onOpen={setDialog}
         />
       </aside>
       <section className={styles.detail}>
@@ -177,6 +207,33 @@ function GenerationBody({
           </>
         )}
       </section>
+      {dialog === "speech" && (
+        <SpeechDialog
+          choices={speechChoices(catalog)}
+          loadingCatalog={catalog === null}
+          characters={lineage.characters}
+          actions={actions}
+          onStarted={started}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog === "image" && (
+        <ImageDialog
+          choices={imageChoices(catalog)}
+          loadingCatalog={catalog === null}
+          lineage={lineage}
+          imageItems={imageItems(state, false)}
+          maskItems={imageItems(state, true)}
+          nameOf={(id) => fileName(state, id)}
+          actions={actions}
+          onStarted={started}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      )}
     </>,
   );
 }

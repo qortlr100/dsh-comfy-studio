@@ -21,7 +21,9 @@ export function projectId(value: string): ProjectId {
  * @param slices - which settings slices the state holds: absent keys leave the slice out.
  * @returns a state with an empty history and those slices.
  */
-export function stateWith(slices: { gen?: boolean; blender?: boolean } = {}): WireState {
+export function stateWith(
+  slices: { gen?: boolean; blender?: boolean; speech?: boolean; image?: boolean } = {},
+): WireState {
   const head = "r0";
   if (!isRecordId(head)) throw new Error("unreachable");
   return {
@@ -34,6 +36,10 @@ export function stateWith(slices: { gen?: boolean; blender?: boolean } = {}): Wi
       ...(slices.blender === undefined
         ? {}
         : { blender: { settings: { agent_run: slices.blender } } }),
+      ...(slices.speech === undefined
+        ? {}
+        : { speech: { settings: { agent_run: slices.speech } } }),
+      ...(slices.image === undefined ? {} : { image: { settings: { agent_run: slices.image } } }),
     },
     progress: {},
     assets: [],

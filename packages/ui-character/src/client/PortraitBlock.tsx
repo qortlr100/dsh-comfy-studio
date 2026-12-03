@@ -1,27 +1,26 @@
-// The portrait of one character: the image, a button to change it through the media picker, and
-// one to clear it.
+// The portrait of one item: the image, a button to change it through the media picker, and one
+// to clear it.
 
 import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
 import { MediaPickerDialog, MediaThumb, Section } from "@cs/ui-kit";
 import type { MediaPickerItem } from "@cs/ui-kit";
-import type { CharacterItem } from "@cs/character/types";
 import { useState } from "react";
-import type { AssetView, CharacterActions } from "./contract.ts";
+import type { AssetView, RefActions, RefItem } from "./contract.ts";
 import styles from "./Detail.module.css";
 import { strings } from "./strings.ts";
 
 export interface PortraitBlockProps {
-  item: CharacterItem;
-  /** The portrait's file; null when the character has none or the state does not list it. */
+  item: RefItem;
+  /** The portrait's file; null when the item has none or the state does not list it. */
   portrait: AssetView | null;
   /** The images the user can pick from. */
   choices: readonly MediaPickerItem[];
-  actions: CharacterActions;
+  actions: RefActions;
 }
 
 /**
  * Draw the portrait section.
- * @param props - the character, its portrait file, the pickable images and the actions.
+ * @param props - the item, its portrait file, the pickable images and the actions.
  * @returns the section.
  */
 export function PortraitBlock({ item, portrait, choices, actions }: PortraitBlockProps) {
@@ -59,7 +58,7 @@ export function PortraitBlock({ item, portrait, choices, actions }: PortraitBloc
       }
     >
       {has ? (
-        <div className={styles.portrait} data-cs-char-portrait={String(item.portrait)}>
+        <div className={styles.portrait} data-cs-char-portrait={item.portrait ?? ""}>
           <MediaThumb
             kind="image"
             src={portrait?.thumbUrl ?? null}

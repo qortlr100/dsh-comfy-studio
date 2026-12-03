@@ -33,20 +33,66 @@ const WORKFLOW_EDIT_OPS: ReadonlySet<string> = new Set([
   "workflow.sync_shared",
 ]);
 
-const CHAR_CREATE_OPS: ReadonlySet<string> = new Set([
-  "char.create",
-  "char.copy",
-  "char.import_shared",
-]);
+/** A reference kind the reference view (`cs-character`) shows in its own sub-tab. */
+interface ReferenceKind {
+  /** The component key: the prefix of its operations and the key of its state slice. */
+  readonly component: string;
+  /** The parameter that names an item in its operations. */
+  readonly param: string;
+  /** The key of the focus request that selects an item of the kind. */
+  readonly targetKey: string;
+  /** The sub-tab (the `ref` focus key) of the kind. */
+  readonly ref: string;
+  /** Operations whose record is the new item. */
+  readonly create: ReadonlySet<string>;
+  /** Operations that change the item their parameter names. */
+  readonly edit: ReadonlySet<string>;
+}
 
-const CHAR_EDIT_OPS: ReadonlySet<string> = new Set([
-  "char.update",
-  "char.set_portrait",
-  "char.add_references",
-  "char.remove_reference",
-  "char.set_reference",
-  "char.sync_shared",
-]);
+/**
+ * @param component - the component key.
+ * @param param - the parameter that names an item.
+ * @param targetKey - the focus request key.
+ * @param ref - the sub-tab.
+ * @returns the kind with the operation sets the three reference components share.
+ */
+function referenceKind(
+  component: string,
+  param: string,
+  targetKey: string,
+  ref: string,
+): ReferenceKind {
+  return {
+    component,
+    param,
+    targetKey,
+    ref,
+    create: new Set([`${component}.create`, `${component}.copy`, `${component}.import_shared`]),
+    edit: new Set([
+      `${component}.update`,
+      `${component}.set_portrait`,
+      `${component}.add_references`,
+      `${component}.remove_reference`,
+      `${component}.set_reference`,
+      `${component}.sync_shared`,
+    ]),
+  };
+}
+
+/** Characters, locations and styles: one view, a sub-tab each. */
+const REFERENCE_KINDS: readonly ReferenceKind[] = [
+  referenceKind("char", "character", "characterId", "character"),
+  referenceKind("loc", "location", "locationId", "location"),
+  referenceKind("style", "style", "styleId", "style"),
+];
+
+/**
+ * @param operation - an operation name.
+ * @returns the reference kind whose component owns it; undefined for another component.
+ */
+function referenceKindOf(operation: string): ReferenceKind | undefined {
+  return REFERENCE_KINDS.find((kind) => operation.startsWith(`${kind.component}.`));
+}
 
 const DOC_CREATE_OPS: ReadonlySet<string> = new Set(["doc.create", "doc.add_link", "doc.import"]);
 
@@ -270,17 +316,24 @@ export function rowJumpOf(record: ProjectRecord, state: WireState | null): ViewJ
     const id = raw === null ? null : resolveNamedItem(state, "workflow", raw);
     return id === null ? null : { viewId: WORKFLOW_VIEW_ID, target: { workflowId: id } };
   }
-  if (CHAR_CREATE_OPS.has(operation)) {
-    const id = resolveNamedItem(state, "char", record.id);
-    return id === null ? null : { viewId: CHARACTER_VIEW_ID, target: { characterId: id } };
-  }
-  if (CHAR_EDIT_OPS.has(operation)) {
-    const raw = paramString(params, "character");
-    const id = raw === null ? null : resolveNamedItem(state, "char", raw);
-    return id === null ? null : { viewId: CHARACTER_VIEW_ID, target: { characterId: id } };
-  }
-  if (operation === "char.set_roles") {
-    return { viewId: CHARACTER_VIEW_ID, target: {} };
+  const reference = referenceKindOf(operation);
+  if (reference !== undefined) {
+    if (reference.create.has(operation)) {
+      const id = resolveNamedItem(state, reference.component, record.id);
+      return id === null
+        ? null
+        : { viewId: CHARACTER_VIEW_ID, target: { [reference.targetKey]: id } };
+    }
+    if (reference.edit.has(operation)) {
+      const raw = paramString(params, reference.param);
+      const id = raw === null ? null : resolveNamedItem(state, reference.component, raw);
+      return id === null
+        ? null
+        : { viewId: CHARACTER_VIEW_ID, target: { [reference.targetKey]: id } };
+    }
+    if (operation === `${reference.component}.set_roles`) {
+      return { viewId: CHARACTER_VIEW_ID, target: { ref: reference.ref } };
+    }
   }
   if (DOC_CREATE_OPS.has(operation)) {
     const id = resolveNamedItem(state, "doc", record.id);

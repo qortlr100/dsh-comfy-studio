@@ -12,10 +12,24 @@ export const strings = {
     blenderLabel: "에이전트가 묻지 않고 렌더한다",
     blenderHint:
       "꺼져 있으면 에이전트의 Blender 렌더는 제안으로 남고, 채팅에서 승인해야 실행된다. 켜면 바로 돌아간다.",
-    genIntent: (on: boolean) =>
-      on ? "에이전트 생성을 묻지 않고 실행하게 함" : "에이전트 생성을 제안으로 돌림",
-    blenderIntent: (on: boolean) =>
-      on ? "에이전트 렌더를 묻지 않고 실행하게 함" : "에이전트 렌더를 제안으로 돌림",
+    speechLabel: "에이전트가 묻지 않고 음성 합성",
+    speechHint:
+      "꺼져 있으면 에이전트의 음성 합성은 제안으로 남고, 채팅에서 승인해야 실행된다. 켜면 바로 돌아간다.",
+    imageLabel: "에이전트가 묻지 않고 외부 이미지 생성",
+    imageHint:
+      "꺼져 있으면 에이전트의 외부 이미지 생성은 제안으로 남고, 채팅에서 승인해야 실행된다. 켜면 바로 돌아간다.",
+    intents: {
+      gen: (on: boolean): string =>
+        on ? "에이전트 생성을 묻지 않고 실행하게 함" : "에이전트 생성을 제안으로 돌림",
+      blender: (on: boolean): string =>
+        on ? "에이전트 렌더를 묻지 않고 실행하게 함" : "에이전트 렌더를 제안으로 돌림",
+      speech: (on: boolean): string =>
+        on ? "에이전트 음성 합성을 묻지 않고 실행하게 함" : "에이전트 음성 합성을 제안으로 돌림",
+      image: (on: boolean): string =>
+        on
+          ? "에이전트 외부 이미지 생성을 묻지 않고 실행하게 함"
+          : "에이전트 외부 이미지 생성을 제안으로 돌림",
+    },
   },
   export: {
     title: "내보내기와 백업",

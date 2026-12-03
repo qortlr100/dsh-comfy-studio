@@ -102,3 +102,11 @@
   display: block;
   width: 40px;
 }
+
+.openers {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 12px 0;
+}

@@ -6,6 +6,7 @@
 import { IconChevronLeftOutlineRegular } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { InjectFace, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import { EmptyState, IconButton, Spinner, cx } from "@cs/ui-kit";
+import { LibraryDialog } from "@cs/ui-library";
 import type {} from "@cs/ui-shell/center-view";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
@@ -36,6 +37,7 @@ import {
   isDraftStale,
   isMedia,
   keepDraft,
+  libraryItemsOf,
   pendingSaves,
   pickerItems,
   rebaseDraft,
@@ -88,7 +90,14 @@ export function WorkflowView(props: WorkflowViewProps) {
   return <WorkflowBody key={props.projectId} {...props} />;
 }
 
-function WorkflowBody({ projectId, request, actions, useProject, useCatalog }: WorkflowViewProps) {
+function WorkflowBody({
+  projectId,
+  request,
+  actions,
+  library,
+  useProject,
+  useCatalog,
+}: WorkflowViewProps) {
   const feed = useProject((value) => value);
   const catalog = useCatalog((value) => value);
   const [query, setQuery] = useState("");
@@ -103,7 +112,7 @@ function WorkflowBody({ projectId, request, actions, useProject, useCatalog }: W
   /** The workflows with a save out, and the ones with a run out. */
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
-  const [dialog, setDialog] = useState<"copy" | "run" | "saved" | null>(null);
+  const [dialog, setDialog] = useState<"copy" | "run" | "saved" | "library" | null>(null);
   const [importing, setImporting] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -111,6 +120,7 @@ function WorkflowBody({ projectId, request, actions, useProject, useCatalog }: W
   const state = feed.projectId === projectId ? feed.state : null;
   const slice = useMemo(() => workflowSliceOf(state), [state]);
   const workflows = useMemo(() => workflowsOf(slice), [slice]);
+  const libraryItems = useMemo(() => libraryItemsOf(slice), [slice]);
   const visible = useMemo(() => filterWorkflows(workflows, query), [workflows, query]);
   const choices = useMemo(() => targetChoices(catalog), [catalog]);
   const views = useMemo(() => assetViews(state), [state]);
@@ -351,6 +361,9 @@ function WorkflowBody({ projectId, request, actions, useProject, useCatalog }: W
           onCopy={() => {
             setDialog("copy");
           }}
+          onLibrary={() => {
+            setDialog("library");
+          }}
         />
       </aside>
       <section className={styles.detail}>
@@ -424,6 +437,18 @@ function WorkflowBody({ projectId, request, actions, useProject, useCatalog }: W
           choices={choices}
           loadingCatalog={catalog === null}
           actions={actions}
+          onImported={setSelectedId}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog === "library" && (
+        <LibraryDialog
+          kind="workflow"
+          items={libraryItems}
+          projectId={projectId}
+          actions={library}
           onImported={setSelectedId}
           onClose={() => {
             setDialog(null);

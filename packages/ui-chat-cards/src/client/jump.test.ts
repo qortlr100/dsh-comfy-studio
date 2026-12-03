@@ -374,4 +374,59 @@ describe("ui-chat-cards jump resolution", () => {
       target: { timelineId: "t1", clipId: "cl1" },
     });
   });
+
+  it("opens locations and styles in their own sub-tab of the reference view", () => {
+    const rLocCreate = makeRecord("l1", "loc.create");
+    const rLocEdit = makeRecord("r-loc-edit", "loc.add_references", { location: "옥상" });
+    const rLocRoles = makeRecord("r-loc-roles", "loc.set_roles", {});
+    const rStyleImport = makeRecord("s1", "style.import_shared", { shared_id: "sh1" });
+    const rStyleEdit = makeRecord("r-style-edit", "style.update", { style: "s1" });
+    const rStyleGone = makeRecord("r-style-gone", "style.update", { style: "deleted" });
+    const rCharRoles = makeRecord("r-char-roles", "char.set_roles", {});
+    const state = makeState(
+      [rLocCreate, rLocEdit, rLocRoles, rStyleImport, rStyleEdit, rStyleGone, rCharRoles],
+      {
+        char: { items: { c1: { id: "c1", name: "서연" } } },
+        loc: { items: { l1: { id: "l1", name: "옥상" } } },
+        style: { items: { s1: { id: "s1", name: "누아르" } } },
+      },
+    );
+    expect(recordJumpOf(rLocCreate, state)).toEqual({
+      viewId: "cs-character",
+      target: { locationId: "l1" },
+    });
+    expect(recordJumpOf(rLocEdit, state)).toEqual({
+      viewId: "cs-character",
+      target: { locationId: "l1" },
+    });
+    expect(recordJumpOf(rLocRoles, state)).toEqual({
+      viewId: "cs-character",
+      target: { ref: "location" },
+    });
+    expect(recordJumpOf(rStyleImport, state)).toEqual({
+      viewId: "cs-character",
+      target: { styleId: "s1" },
+    });
+    expect(recordJumpOf(rStyleEdit, state)).toEqual({
+      viewId: "cs-character",
+      target: { styleId: "s1" },
+    });
+    expect(recordJumpOf(rStyleGone, state)).toBeNull();
+    expect(recordJumpOf(rCharRoles, state)).toEqual({
+      viewId: "cs-character",
+      target: { ref: "character" },
+    });
+
+    expect(proposalJumpOf(makeProposal("p1", "loc.update", { location: "옥상" }), state)).toEqual({
+      viewId: "cs-character",
+      target: { locationId: "l1" },
+    });
+    expect(proposalJumpOf(makeProposal("p2", "style.delete", { style: "s1" }), state)).toEqual({
+      viewId: "cs-character",
+      target: { styleId: "s1" },
+    });
+    expect(
+      proposalJumpOf(makeProposal("p3", "loc.delete", { location: "gone" }), state),
+    ).toBeNull();
+  });
 });

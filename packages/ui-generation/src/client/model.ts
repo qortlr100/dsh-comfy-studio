@@ -11,11 +11,14 @@ import type {} from "@cs/document/types";
 import type {} from "@cs/location/types";
 import type {} from "@cs/style/types";
 import type { FieldValue } from "@cs/generation/types";
+import { IMAGE_OPERATIONS } from "@cs/image/types";
+import { SPEECH_OPERATIONS } from "@cs/speech/types";
 import type { ProjectRecord, RecordProgress } from "@cs/project/types";
 import type { WorkflowItem, WorkflowTarget } from "@cs/workflow/types";
 import type {
   Batch,
   BatchFilter,
+  BatchKind,
   BatchMedia,
   BatchOutput,
   BatchRun,
@@ -25,8 +28,15 @@ import type {
   RerunCall,
 } from "./contract.ts";
 
-/** The operation whose records are batches. */
+/** The operation whose records are workflow batches. */
 export const GEN_RUN = "gen.run";
+
+/** The operations whose records are batches, and the kind of batch each makes. */
+const BATCH_KIND_OF: Readonly<Record<string, BatchKind>> = {
+  [GEN_RUN]: "workflow",
+  [SPEECH_OPERATIONS.synthesize]: "speech",
+  [IMAGE_OPERATIONS.generate]: "image",
+};
 
 /**
  * The longest string of a record's params that a state reply carries whole (`WIRE_PARAM_CHARS` of
@@ -440,7 +450,7 @@ function outputOf(id: string, source: OutputSource): BatchOutput {
  * @param source - the lookups for the outputs.
  * @returns the batch.
  */
-function batchOf(record: ProjectRecord, source: OutputSource): Batch {
+function workflowBatchOf(record: ProjectRecord, source: OutputSource): Batch {
   const report = readReport(record.report);
   const params = record.params;
   const workflow = typeof params["workflow"] === "string" ? params["workflow"] : "";
@@ -467,6 +477,8 @@ function batchOf(record: ProjectRecord, source: OutputSource): Batch {
   const rerun = rerunOf(record, target, source);
   return {
     id: record.id,
+    kind: "workflow",
+    text: null,
     label: labelOf(params),
     workflow,
     // The report names the workflow as it was when the batch ran; before it exists the project's
@@ -493,6 +505,100 @@ function batchOf(record: ProjectRecord, source: OutputSource): Batch {
   };
 }
 
+/** The value keys a speech batch shows, in order: the param (and the report key when it differs). */
+const SPEECH_VALUES: readonly { key: string; param: string; report: string }[] = [
+  { key: "text", param: "text", report: "" },
+  { key: "voice", param: "voice", report: "voice" },
+  { key: "speed", param: "speed", report: "speed" },
+  { key: "format", param: "format", report: "format" },
+];
+
+/** The value keys an image batch shows, in order. */
+const IMAGE_VALUES: readonly { key: string; param: string; report: string }[] = [
+  { key: "prompt", param: "prompt", report: "" },
+  { key: "model", param: "model", report: "model" },
+  { key: "size", param: "size", report: "size" },
+  { key: "quality", param: "quality", report: "quality" },
+  { key: "background", param: "background", report: "background" },
+  { key: "format", param: "output_format", report: "format" },
+  { key: "count", param: "count", report: "count" },
+];
+
+/**
+ * Read one `speech.synthesize` or `image.generate` record as a batch: its outputs are the record's own, and the
+ * values it ran with are the report's, else the request's.
+ * @param record - the record.
+ * @param kind - `speech` or `image`.
+ * @param source - the lookups for the outputs.
+ * @returns the batch.
+ */
+function mediaBatchOf(
+  record: ProjectRecord,
+  kind: "speech" | "image",
+  source: OutputSource,
+): Batch {
+  const params = record.params;
+  const report: Record<string, unknown> = record.report ?? {};
+  const columns = kind === "speech" ? SPEECH_VALUES : IMAGE_VALUES;
+  const values: Record<string, FieldValue> = {};
+  for (const column of columns) {
+    const fromReport = column.report === "" ? undefined : report[column.report];
+    const value = fromReport ?? params[column.param];
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      values[column.key] = value;
+    }
+  }
+  const textParam = params[kind === "speech" ? "text" : "prompt"];
+  const outputs = record.outputs.map((id) => outputOf(String(id), source));
+  const runs: BatchRun[] =
+    outputs.length > 0 ? [{ index: 1, seeds: {}, outputs, error: null }] : [];
+  const media: BatchMedia[] = record.inputs
+    .filter((input) => input.role === "images" || input.role === "mask")
+    .map((input) => {
+      const asset = input.resolved_asset === null ? null : String(input.resolved_asset);
+      return {
+        field: input.role,
+        asset: asset ?? "",
+        output: asset === null ? null : outputOf(asset, source),
+      };
+    });
+  const count = kind === "image" && typeof params["count"] === "number" ? params["count"] : 1;
+  return {
+    id: record.id,
+    kind,
+    text: typeof textParam === "string" ? textParam : null,
+    label: labelOf(params),
+    workflow: "",
+    workflowName: null,
+    target: targetOf(params["target"]) ?? targetOf(report["target"]),
+    status: statusOf(record, false),
+    count,
+    createdAt: record.created_at,
+    actor: record.actor,
+    errorMessage: record.error?.message ?? null,
+    stopped: false,
+    warnings: [],
+    runs,
+    outputs,
+    values,
+    requested: [],
+    media,
+    rerun: null,
+    rerunBlock: null,
+  };
+}
+
+/**
+ * Read one batch record.
+ * @param record - a record of one of the batch operations.
+ * @param kind - the kind of batch its operation makes.
+ * @param source - the lookups for the outputs.
+ * @returns the batch.
+ */
+function batchOf(record: ProjectRecord, kind: BatchKind, source: OutputSource): Batch {
+  return kind === "workflow" ? workflowBatchOf(record, source) : mediaBatchOf(record, kind, source);
+}
+
 /**
  * @param a - an ISO time.
  * @param b - an ISO time.
@@ -503,17 +609,19 @@ function newestFirst(a: Batch, b: Batch): number {
 }
 
 /**
- * Read the batches of a project.
+ * Read the batches of a project: the `gen.run`, `speech.synthesize` and `image.generate` records.
  * @param state - the project state; null before the first read.
  * @returns the batches, newest first.
  */
 export function batchesOf(state: WireState | null): Batch[] {
   if (state === null) return [];
   const source = sourceOf(state);
-  return state.components.proj.records
-    .filter((record) => record.operation === GEN_RUN)
-    .map((record) => batchOf(record, source))
-    .toSorted(newestFirst);
+  const batches: Batch[] = [];
+  for (const record of state.components.proj.records) {
+    const kind = record.operation === null ? undefined : BATCH_KIND_OF[record.operation];
+    if (kind !== undefined) batches.push(batchOf(record, kind, source));
+  }
+  return batches.toSorted(newestFirst);
 }
 
 /**
@@ -588,6 +696,8 @@ export function rerunBlockOf(
   workflows: Readonly<Record<string, WorkflowItem>>,
   catalog: readonly WireCatalogEntry[] | null,
 ): RerunBlock | null {
+  // Only a workflow batch runs again.
+  if (batch.kind !== "workflow") return null;
   if (batch.rerunBlock !== null) return batch.rerunBlock;
   const workflow = workflows[batch.workflow];
   if (workflow === undefined) return "workflow";

@@ -1,8 +1,13 @@
 /**
- * The read-only routes of the workflow component's lookups ({@link LOOKUP_ROUTES}), registered as dsh Connection Fetch
- * routes (only the signed-in owner reaches them; no agent tool reaches them). A view cannot call a read operation, so
- * these answer what the views need: the field candidates of a workflow, the runs a place remembers, the workflows saved on it, and a
- * workflow's readiness on a place. Each is a GET that changes nothing. The answers are the shapes of `lookup-wire.ts`.
+ * The routes of the workflow component's lookups ({@link LOOKUP_ROUTES}), registered as dsh Connection Fetch routes
+ * (only the signed-in owner reaches them; no agent tool reaches them). A view cannot call a read operation, so these
+ * answer what the views need: the field candidates of a workflow, the runs a place remembers, the workflows saved on
+ * it, and a workflow's readiness on a place. Each of those is a GET that changes nothing. The answers are the shapes of
+ * `lookup-wire.ts`.
+ *
+ * One route writes: the user declares the family of a model file of a place (`declareFamily`, stage 7-4). The
+ * declaration is the place's own (the catalog entry's `declareModelFamily`; the server registry keeps it), not a
+ * project record, and no agent tool writes one: it is the user's word on what a file is.
  *
  * A bad query answers 400 and an unknown project or workflow 404, with the error body every `/api/cs` route answers
  * (`{ error, code }`, which the shell's `csShell.api` turns into an `ApiFailure`). A place that cannot be chosen or
@@ -11,15 +16,18 @@
  * @module @cs/workflow/lookup-routes
  */
 import type { ConnectionFetchRoute } from "@deepseek-ai/dsh-client-connection";
+import { familyById, isFamilyModelFolder } from "@cs/comfy/model-families";
 import { listInputCandidates, type ObjectInfo } from "@cs/comfy/workflow";
 import { ProjectError } from "@cs/project";
 import type { AssetId, ProjectId, ProjectState, RecordId } from "@cs/project/types";
 import { brandString } from "@deepseek-ai/dsh-brand";
+import { z } from "zod";
 import { readGraph, storableField, trimField } from "./files.ts";
 import {
   LOOKUP_LIMITS,
   LOOKUP_ROUTES,
   type CandidatesAnswer,
+  type DeclareFamilyBody,
   type LookupTarget,
   type ReadinessAnswer,
   type ServerRunsAnswer,
@@ -27,11 +35,13 @@ import {
 } from "./lookup-wire.ts";
 import {
   LookupFailure,
+  placeText,
   savedWorkflowItems,
   serverRunItems,
   unsupportedText,
   type Lookups,
 } from "./lookups.ts";
+import { inline } from "./server-text.ts";
 import type { WorkflowItem, WorkflowSlice, WorkflowTarget } from "./types.ts";
 
 /** What the routes ask of the host. */
@@ -49,6 +59,12 @@ export interface LookupRouteDeps {
 
 /** The longest ID a query may give. */
 const ID_CHARS = 200;
+/** The longest model file name a declaration takes, in characters (code points); the server registry's limit. */
+const FILE_CHARS = 1_000;
+/** A control character (line breaks among them) or a Unicode line or paragraph separator. */
+const BREAK = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+/** The longest refusal of a place put into an answer. */
+const MESSAGE_CHARS = 500;
 
 /** A refusal with its status and code. */
 class RouteError extends Error {
@@ -302,6 +318,94 @@ async function readiness(deps: LookupRouteDeps, request: Request): Promise<Respo
   return json(answer);
 }
 
+/** The body of {@link LOOKUP_ROUTES.declareFamily}; the rules are checked by the route. */
+const declareBodySchema: z.ZodType<DeclareFamilyBody> = z.strictObject({
+  project: z.string(),
+  provider: z.string().optional(),
+  target: z.string().optional(),
+  folder: z.string(),
+  file: z.string(),
+  family: z.union([z.string(), z.null()]),
+});
+
+/**
+ * @param request - the request.
+ * @returns the declaration it carries, checked.
+ * @throws RouteError 400 `invalid_params` for a body that is not one, or a bad folder, file name or family.
+ */
+async function declarationOf(request: Request): Promise<DeclareFamilyBody> {
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    throw new RouteError(400, "The request body must be a JSON object.", "invalid_params");
+  }
+  const parsed = declareBodySchema.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where =
+      issue === undefined || issue.path.length === 0 ? "" : ` at ${issue.path.join(".")}`;
+    throw new RouteError(400, `The request body is not valid${where}.`, "invalid_params");
+  }
+  const body = parsed.data;
+  const query = new URLSearchParams();
+  query.set("project", body.project);
+  if (body.provider !== undefined) query.set("provider", body.provider);
+  if (body.target !== undefined) query.set("target", body.target);
+  // The same checks as a query's: present, not empty, not too long, provider and target together.
+  required(query, "project");
+  targetOf(query);
+  if (!isFamilyModelFolder(body.folder)) {
+    throw new RouteError(
+      400,
+      "Only a file of checkpoints, diffusion_models or loras has a family.",
+      "invalid_params",
+    );
+  }
+  if (body.file === "" || Array.from(body.file).length > FILE_CHARS || BREAK.test(body.file)) {
+    throw new RouteError(
+      400,
+      `The file name must be one line of 1 to ${String(FILE_CHARS)} characters.`,
+      "invalid_params",
+    );
+  }
+  if (body.family !== null && familyById(body.family) === undefined) {
+    throw new RouteError(400, "There is no such model family.", "invalid_params");
+  }
+  return body;
+}
+
+/** `POST` {@link LOOKUP_ROUTES.declareFamily}. */
+async function declareFamily(deps: LookupRouteDeps, request: Request): Promise<Response> {
+  const body = await declarationOf(request);
+  deps.stateOf(brandString<ProjectId>(body.project));
+  const target =
+    body.provider === undefined || body.target === undefined
+      ? null
+      : { provider: body.provider, target: body.target };
+  const choice = deps.lookups.choose(target);
+  if (choice.entry === null) throw new RouteError(409, choice.message, "not_declarable");
+  const declare = choice.entry.declareModelFamily?.bind(choice.entry);
+  if (declare === undefined) {
+    throw new RouteError(
+      409,
+      `The place to run ${placeText(choice.target)} keeps no declared model families.`,
+      "not_declarable",
+    );
+  }
+  try {
+    await declare(body.folder, body.file, body.family);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new RouteError(
+      409,
+      inline(`The model family could not be declared: ${message}`, MESSAGE_CHARS),
+      "declare_failed",
+    );
+  }
+  return json({ ok: true });
+}
+
 /**
  * @param deps - what the routes need.
  * @returns the Fetch routes of {@link LOOKUP_ROUTES}, for the Connection to register.
@@ -342,6 +446,12 @@ export function lookupRoutes(deps: LookupRouteDeps): ConnectionFetchRoute[] {
       methods: ["GET"],
       requestBody: "buffered",
       fetch: guarded((request) => readiness(deps, request)),
+    },
+    {
+      path: LOOKUP_ROUTES.declareFamily,
+      methods: ["POST"],
+      requestBody: "buffered",
+      fetch: guarded((request) => declareFamily(deps, request)),
     },
   ];
 }

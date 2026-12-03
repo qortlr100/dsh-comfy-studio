@@ -43,18 +43,27 @@ describe("createManageActions", () => {
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ operation: "gen.settings", params: { agent_run: true } });
     expect(runs[0]?.intent).toBeTruthy();
-    expect(busy.getSnapshot()).toEqual({ gen: true, blender: false });
+    expect(busy.getSnapshot()).toEqual({ gen: true, blender: false, speech: false, image: false });
     // A second flip while the first is out is ignored.
     expect(await actions.setAgentRun("gen", false)).toBe(false);
     expect(runs).toHaveLength(1);
     pending[0]?.resolve();
     expect(await done).toBe(true);
-    expect(busy.getSnapshot()).toEqual({ gen: false, blender: false });
+    expect(busy.getSnapshot()).toEqual({ gen: false, blender: false, speech: false, image: false });
 
     const render = actions.setAgentRun("blender", true);
     expect(runs[1]).toMatchObject({ operation: "blender.settings", params: { agent_run: true } });
     pending[1]?.resolve();
     expect(await render).toBe(true);
+    const speech = actions.setAgentRun("speech", true);
+    expect(runs[2]).toMatchObject({ operation: "speech.settings", params: { agent_run: true } });
+    pending[2]?.resolve();
+    expect(await speech).toBe(true);
+    const image = actions.setAgentRun("image", false);
+    expect(runs[3]).toMatchObject({ operation: "image.settings", params: { agent_run: false } });
+    expect(runs[3]?.intent).toBeTruthy();
+    pending[3]?.resolve();
+    expect(await image).toBe(true);
   });
 
   it("reports a refusal, releases the switch and resolves false", async () => {

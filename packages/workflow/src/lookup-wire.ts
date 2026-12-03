@@ -30,9 +30,9 @@ export const LOOKUP_OPERATIONS = {
 } as const;
 
 /**
- * The read-only routes a view calls (GET, the signed-in owner only). A bad query answers 400 and an unknown project
- * or workflow 404, both with the body every `/api/cs` route answers (`{ error, code }`). A place that cannot be chosen
- * or read is an answer (200), not a refusal.
+ * The routes a view calls (the signed-in owner only). The reads are GETs: a bad query answers 400 and an unknown
+ * project or workflow 404, both with the body every `/api/cs` route answers (`{ error, code }`), and a place that
+ * cannot be chosen or read is an answer (200), not a refusal. `declareFamily` is the one POST.
  */
 export const LOOKUP_ROUTES = {
   /** `?project=<id>&workflow=<id>` → {@link CandidatesAnswer}. */
@@ -43,6 +43,14 @@ export const LOOKUP_ROUTES = {
   readiness: "/api/cs/workflow/readiness",
   /** `?project=<id>[&provider=<p>&target=<t>]` → {@link ServerSavedAnswer}. */
   serverSaved: "/api/cs/workflow/server-saved",
+  /**
+   * `POST` {@link DeclareFamilyBody} → `{ ok: true }`: the user declares the family of one model file of a place to run
+   * (`family: null` removes the declaration). The place is the one `provider` and `target` name, else the only one.
+   * Refusals answer `{ error, code }`: 400 `invalid_params` for a bad body, folder, file name or family; 404
+   * `unknown_project`; 409 `not_declarable` when no place can be chosen or the place keeps no declarations; 409
+   * `declare_failed` when the place refuses the declaration (the message says why: a limit, a removed server).
+   */
+  declareFamily: "/api/cs/workflow/model-family",
 } as const;
 
 /** The limits of the lookups. */
@@ -153,6 +161,13 @@ export type FamilyEvidence = "declared" | "metadata" | "filename" | "unknown" | 
 
 /** A model file of a graph with the family it belongs to. */
 export interface ModelFileFamily extends ModelFileUse {
+  /** The model folder the loader reads the file from (`checkpoints`, `diffusion_models`, `loras`). */
+  folder: string;
+  /**
+   * True when `file` is the file's real name. A name with a line break or a very long one is cut for display, and a
+   * declaration made from a cut name would never match, so a view offers to declare only intact files.
+   */
+  intact: boolean;
   /** The family's id (`@cs/comfy/model-families`); null when it is not known. */
   family: string | null;
   /** The family's name for people; null when it is not known. */
@@ -173,6 +188,32 @@ export interface ReadinessReport {
   /** Family warnings: values that do not suit the family of a model the graph loads. They never block a run. */
   warnings: string[];
   families: ModelFileFamily[];
+  /** True when the place keeps the user's declared families, so a view can offer to declare one. */
+  declarable: boolean;
+  /** Every family the user can declare, in the library's order, when `declarable`; empty otherwise. */
+  family_choices: FamilyChoice[];
+}
+
+/** A model family the user can declare. */
+export interface FamilyChoice {
+  /** The family's ID (`@cs/comfy/model-families`). */
+  id: string;
+  /** Its name for people. */
+  name: string;
+}
+
+/** The body of {@link LOOKUP_ROUTES.declareFamily}. */
+export interface DeclareFamilyBody {
+  project: string;
+  /** The place to run; both or neither. Neither means the only place. */
+  provider?: string;
+  target?: string;
+  /** `checkpoints`, `diffusion_models` or `loras`. */
+  folder: string;
+  /** The file name as the readiness answer gives it. */
+  file: string;
+  /** A family ID of {@link ReadinessReport.family_choices}; null removes the declaration. */
+  family: string | null;
 }
 
 /** The answer of {@link LOOKUP_ROUTES.readiness}. */

@@ -1,22 +1,23 @@
-// The dialog that copies a character from another project: pick the project, read its
-// characters, pick one, and (optionally) give the copy another name.
+// The dialog that copies an item of one kind from another project: pick the project, read its
+// items of the kind, pick one, and (optionally) give the copy another name.
 
 import { Button, Input, Modal } from "@deepseek-ai/dsh-client-ui-primitives";
 import { Field, Select, Spinner } from "@cs/ui-kit";
 import type { SelectOption } from "@cs/ui-kit";
-import { CHAR_LIMITS } from "@cs/character/types";
 import { useEffect, useRef, useState } from "react";
-import type { CharacterActions, ForeignCharacter, ProjectChoice } from "./contract.ts";
+import type { ForeignItem, ProjectChoice, RefActions } from "./contract.ts";
 import styles from "./Dialogs.module.css";
+import type { KindDescriptor } from "./kinds.ts";
 import { lengthOf, nameKey } from "./model.ts";
 import { strings } from "./strings.ts";
 
 export interface CopyDialogProps {
-  actions: Pick<CharacterActions, "projects" | "charactersOf">;
-  /** The names the open project's characters have now. */
+  kind: KindDescriptor;
+  actions: Pick<RefActions, "projects" | "itemsOf">;
+  /** The names the open project's items of the kind have now. */
   takenNames: readonly string[];
   /** Called to copy; `name` is null to keep the original name. Resolves with whether it worked. */
-  onSubmit: (project: string, character: string, name: string | null) => Promise<boolean>;
+  onSubmit: (project: string, item: string, name: string | null) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -25,14 +26,15 @@ type Load<T> = { phase: "loading" } | { phase: "failed" } | { phase: "ready"; va
 
 /**
  * Draw the dialog. Mount it while it is open: it reads the project list when it mounts.
- * @param props - the reads, the taken names and the callbacks.
+ * @param props - the kind, the reads, the taken names and the callbacks.
  * @returns the dialog.
  */
-export function CopyDialog({ actions, takenNames, onSubmit, onClose }: CopyDialogProps) {
+export function CopyDialog({ kind, actions, takenNames, onSubmit, onClose }: CopyDialogProps) {
+  const said = kind.strings.copy;
   const [projects, setProjects] = useState<Load<ProjectChoice[]>>({ phase: "loading" });
   const [project, setProject] = useState<string | null>(null);
-  const [characters, setCharacters] = useState<Load<ForeignCharacter[]> | null>(null);
-  const [character, setCharacter] = useState<string | null>(null);
+  const [items, setItems] = useState<Load<ForeignItem[]> | null>(null);
+  const [item, setItem] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   // The newest project read wins when the user picks again before the first answer.
@@ -54,14 +56,14 @@ export function CopyDialog({ actions, takenNames, onSubmit, onClose }: CopyDialo
 
   const pickProject = (id: string): void => {
     setProject(id);
-    setCharacter(null);
-    setCharacters({ phase: "loading" });
+    setItem(null);
+    setItems({ phase: "loading" });
     reading.current += 1;
     const mine = reading.current;
     const read = async (): Promise<void> => {
-      const found = await actions.charactersOf(id);
+      const found = await actions.itemsOf(id);
       if (reading.current !== mine) return;
-      setCharacters(found === null ? { phase: "failed" } : { phase: "ready", value: found });
+      setItems(found === null ? { phase: "failed" } : { phase: "ready", value: found });
     };
     void read();
   };
@@ -70,22 +72,22 @@ export function CopyDialog({ actions, takenNames, onSubmit, onClose }: CopyDialo
     projects.phase === "ready"
       ? projects.value.map((choice) => ({ value: choice.id, label: choice.title }))
       : [];
-  const characterList = characters !== null && characters.phase === "ready" ? characters.value : [];
-  const characterOptions: SelectOption[] = characterList.map((entry) => ({
+  const itemList = items !== null && items.phase === "ready" ? items.value : [];
+  const itemOptions: SelectOption[] = itemList.map((entry) => ({
     value: entry.id,
     label: entry.name,
     ...(entry.summary === "" ? {} : { description: entry.summary }),
   }));
-  const chosen = characterList.find((entry) => entry.id === character);
+  const chosen = itemList.find((entry) => entry.id === item);
   const trimmed = name.normalize("NFC").trim();
   const finalName = trimmed === "" ? (chosen?.name ?? "") : trimmed;
   const nameError =
     chosen === undefined
       ? null
-      : lengthOf(finalName) > CHAR_LIMITS.nameChars
-        ? strings.profile.errorTooLong(CHAR_LIMITS.nameChars)
+      : lengthOf(finalName) > kind.limits.nameChars
+        ? strings.profile.errorTooLong(kind.limits.nameChars)
         : takenNames.some((other) => nameKey(other) === nameKey(finalName))
-          ? strings.profile.errorNameTaken
+          ? kind.strings.errorNameTaken
           : null;
   const ready = project !== null && chosen !== undefined && nameError === null;
 
@@ -149,27 +151,27 @@ export function CopyDialog({ actions, takenNames, onSubmit, onClose }: CopyDialo
             />
           )}
         </Field>
-        {characters !== null && (
-          <Field label={strings.copyDialog.character}>
-            {characters.phase === "loading" ? (
+        {items !== null && (
+          <Field label={said.item}>
+            {items.phase === "loading" ? (
               <Spinner size={16} label={strings.copyDialog.loading} />
-            ) : characters.phase === "failed" ? (
+            ) : items.phase === "failed" ? (
               <p className={styles.error} role="alert">
-                {strings.copyDialog.failedCharacters}
+                {said.failedItems}
               </p>
-            ) : characters.value.length === 0 ? (
+            ) : items.value.length === 0 ? (
               <p className={styles.hint} data-cs-char-copy-no-characters="">
-                {strings.copyDialog.noCharacters}
+                {said.noItems}
               </p>
             ) : (
               <Select
                 fullWidth
-                value={character}
-                options={characterOptions}
-                placeholder={strings.copyDialog.characterPlaceholder}
-                aria-label={strings.copyDialog.character}
+                value={item}
+                options={itemOptions}
+                placeholder={said.itemPlaceholder}
+                aria-label={said.item}
                 data-cs-char-copy-character=""
-                onChange={setCharacter}
+                onChange={setItem}
               />
             )}
           </Field>

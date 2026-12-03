@@ -297,6 +297,15 @@ describe("canvas graph builder", () => {
       cite: { kind: "document", id: "r-doc", label: "1화 대본" },
       screen: { viewId: "cs-document", target: { documentId: "r-doc" } },
     });
+    // Locations and styles open in their sub-tab of the reference view (`cs-character`).
+    expect(targetForNode({ ...docNode, kind: "location", itemId: "l1", title: "옥상" })).toEqual({
+      cite: { kind: "location", id: "l1", label: "옥상" },
+      screen: { viewId: "cs-character", target: { locationId: "l1" } },
+    });
+    expect(targetForNode({ ...docNode, kind: "style", itemId: "s1", title: "누아르" })).toEqual({
+      cite: { kind: "style", id: "s1", label: "누아르" },
+      screen: { viewId: "cs-character", target: { styleId: "s1" } },
+    });
     expect(targetForNode(tlNode)).toEqual({
       cite: {
         kind: "timeline",

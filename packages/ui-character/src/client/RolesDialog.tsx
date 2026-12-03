@@ -11,16 +11,17 @@ import {
   Modal,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import { IconButton } from "@cs/ui-kit";
-import { CHAR_LIMITS } from "@cs/character/types";
-import type { CharacterRole } from "@cs/character/types";
 import { useState } from "react";
-import type { RoleRow } from "./contract.ts";
+import type { RefRole, RoleRow } from "./contract.ts";
 import styles from "./Dialogs.module.css";
+import type { KindLimits } from "./kinds.ts";
 import { lengthOf, unseenRoles } from "./model.ts";
 import { strings } from "./strings.ts";
 
 export interface RolesDialogProps {
-  roles: readonly CharacterRole[];
+  roles: readonly RefRole[];
+  /** The limits of the roles' kind. */
+  limits: KindLimits;
   /** Called with the whole new list; resolves with whether it worked. */
   onSubmit: (roles: readonly RoleRow[]) => Promise<boolean>;
   onClose: () => void;
@@ -33,23 +34,24 @@ interface EditorRow extends RoleRow {
 
 /**
  * @param row - a row of the editor.
+ * @param limits - the limits of the roles' kind.
  * @returns the reason its label is refused, or null.
  */
-function rowError(row: RoleRow): string | null {
+function rowError(row: RoleRow, limits: KindLimits): string | null {
   const label = row.label.trim();
   if (label === "") return strings.rolesDialog.errorEmpty;
-  if (lengthOf(label) > CHAR_LIMITS.roleLabelChars) {
-    return strings.rolesDialog.errorTooLong(CHAR_LIMITS.roleLabelChars);
+  if (lengthOf(label) > limits.roleLabelChars) {
+    return strings.rolesDialog.errorTooLong(limits.roleLabelChars);
   }
   return null;
 }
 
 /**
  * Draw the dialog. Mount it while it is open: it starts afresh each time.
- * @param props - the current roles and the callbacks.
+ * @param props - the current roles, their limits and the callbacks.
  * @returns the dialog.
  */
-export function RolesDialog({ roles, onSubmit, onClose }: RolesDialogProps) {
+export function RolesDialog({ roles, limits, onSubmit, onClose }: RolesDialogProps) {
   const [nextUid, setNextUid] = useState(roles.length);
   const [rows, setRows] = useState<EditorRow[]>(
     roles.map((role, uid) => ({ key: role.key, label: role.label, uid })),
@@ -83,9 +85,9 @@ export function RolesDialog({ roles, onSubmit, onClose }: RolesDialogProps) {
       return next;
     });
   };
-  const tooMany = rows.length > CHAR_LIMITS.roles;
+  const tooMany = rows.length > limits.roles;
   const none = rows.length === 0;
-  const invalid = tooMany || none || rows.some((row) => rowError(row) !== null);
+  const invalid = tooMany || none || rows.some((row) => rowError(row, limits) !== null);
 
   const submit = (): void => {
     if (invalid || busy) return;
@@ -132,7 +134,7 @@ export function RolesDialog({ roles, onSubmit, onClose }: RolesDialogProps) {
         )}
         <ul className={styles.roleList}>
           {rows.map((row, index) => {
-            const error = rowError(row);
+            const error = rowError(row, limits);
             return (
               <li key={row.uid} className={styles.roleRow} data-cs-char-role-row="">
                 <Input
@@ -184,7 +186,7 @@ export function RolesDialog({ roles, onSubmit, onClose }: RolesDialogProps) {
         </ul>
         {tooMany && (
           <p className={styles.error} role="alert">
-            {strings.rolesDialog.errorTooMany(CHAR_LIMITS.roles)}
+            {strings.rolesDialog.errorTooMany(limits.roles)}
           </p>
         )}
         {none && (

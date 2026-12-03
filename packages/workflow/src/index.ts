@@ -211,8 +211,8 @@ export default class CsWorkflow extends Service {
    * @param graphs - graphs.
    * @param target - the place they would run on; null for the only place, if there is one.
    * @param signal - ends the metadata reads early.
-   * @returns the family rules of their model files, told with the place's metadata when it gives it and else by
-   *   file name. Never rejects.
+   * @returns the family rules of their model files, told by the user's declaration on the place, else with the
+   *   place's metadata when it gives it, else by file name. Never rejects.
    */
   private async familyResolver(
     graphs: readonly ApiGraph[],
@@ -227,8 +227,9 @@ export default class CsWorkflow extends Service {
    * The values of a graph that do not suit the model family of its base model (size grid, CFG range, a negative
    * prompt the family ignores, …), for a run to report. Warnings only: they never stop a run.
    * @param graph - the graph a run submits.
-   * @param target - the place it runs on; null for the only place, if there is one. Without a place (or one that
-   *   gives no metadata) families are told by file name.
+   * @param target - the place it runs on; null for the only place, if there is one. A file the user declared a
+   *   family for on the place has that family; without a place (or one that gives no metadata) the others are told
+   *   by file name.
    * @param signal - ends the metadata reads early.
    * @returns one line per warning, `node <id>.<input>: <sentence>`; empty for none. Never rejects; gives up on the
    *   metadata after `LOOKUP_LIMITS.familyWaitMs`.

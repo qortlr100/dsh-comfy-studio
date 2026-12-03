@@ -43,7 +43,7 @@ export interface RunSectionProps {
   running: boolean;
   onRun: (request: RunRequest) => void;
   /** The read of the readiness line and opening a started batch. */
-  actions: Pick<WorkflowActions, "readiness" | "openBatch">;
+  actions: Pick<WorkflowActions, "readiness" | "declareFamily" | "openBatch">;
 }
 
 /**

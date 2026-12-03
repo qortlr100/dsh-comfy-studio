@@ -6,16 +6,20 @@
 // or an answer that is not understood shows nothing.
 // Test handles: `data-cs-wf-readiness` with `data-cs-wf-readiness-state="checking|ready|missing|unverifiable|failed"`,
 // `-headline`, `-toggle`, `-details` (with `-missing-node`, `-missing-model`, `-unverifiable-model` items),
-// `-warnings` with one `-warning` per line, `-families` with one `-family` per file.
+// `-warnings` with one `-warning` per line, `-families` with one `-family` per file (a place that keeps no
+// declarations). On a place that does, the opened details hold the family section: `data-cs-readiness-families`
+// with one `data-cs-readiness-family="<file>"` per file, its `data-cs-readiness-family-evidence="<evidence>"`,
+// and for a file whose name is whole `data-cs-readiness-family-select` (the picker: "자동" and the families);
+// `data-cs-readiness-family-error` shows a refused pick.
 
-import { Spinner } from "@cs/ui-kit";
+import { Select, Spinner } from "@cs/ui-kit";
 import { useEffect, useState } from "react";
 import type { LookupResult, TargetKey, WorkflowActions } from "./contract.ts";
-import { createLatest, readinessView } from "./lookups.ts";
-import type { ReadinessView } from "./lookups.ts";
+import { AUTO_FAMILY, createLatest, readinessView } from "./lookups.ts";
+import type { FamilyRowView, ReadinessView } from "./lookups.ts";
 import styles from "./ReadinessLine.module.css";
 import { strings } from "./strings.ts";
-import type { ReadinessAnswer } from "@cs/workflow/lookup-wire";
+import type { LookupTarget, ReadinessAnswer } from "@cs/workflow/lookup-wire";
 
 export interface ReadinessLineProps {
   /** The workflow's id. */
@@ -24,7 +28,7 @@ export interface ReadinessLineProps {
   version: string;
   /** The place the run would go to; null when none is chosen (nothing is read then). */
   target: TargetKey | null;
-  actions: Pick<WorkflowActions, "readiness">;
+  actions: Pick<WorkflowActions, "readiness" | "declareFamily">;
 }
 
 /** An answer with what it was asked for. */
@@ -54,6 +58,11 @@ export function ReadinessLine({ workflow, version, target, actions }: ReadinessL
   const [settled, setSettled] = useState<Settled | null>(null);
   const [open, setOpen] = useState(false);
   const [latest] = useState(createLatest);
+  /** Bumped after a declaration: the answer is read again, with the old one still on screen. */
+  const [reload, setReload] = useState(0);
+  /** The file (`folder/file`) whose pick is out or being read back; its picker is locked. */
+  const [declaring, setDeclaring] = useState<string | null>(null);
+  const [declareError, setDeclareError] = useState<string | null>(null);
 
   useEffect(() => {
     if (provider === null || place === null) return undefined;
@@ -61,13 +70,39 @@ export function ReadinessLine({ workflow, version, target, actions }: ReadinessL
     const read = async (): Promise<void> => {
       const result = await actions.readiness(workflow, { provider, target: place });
       // A later request (or a leave) has begun a newer ticket: this answer is stale.
-      if (latest.current(ticket)) setSettled({ key, result });
+      if (latest.current(ticket)) {
+        setSettled({ key, result });
+        // The read after a declaration lands: the row is free again.
+        if (reload > 0) setDeclaring(null);
+      }
     };
     void read();
     return () => {
       latest.begin();
     };
-  }, [actions, workflow, provider, place, key, latest]);
+  }, [actions, workflow, provider, place, key, latest, reload]);
+
+  const declare = async (
+    answerTarget: LookupTarget,
+    row: FamilyRowView,
+    family: string | null,
+  ): Promise<void> => {
+    setDeclaring(row.key);
+    setDeclareError(null);
+    const outcome = await actions.declareFamily({
+      target: { provider: answerTarget.provider, target: answerTarget.target },
+      folder: row.folder,
+      file: row.file,
+      family,
+    });
+    if (outcome.kind === "done") {
+      // The lock stays until the answer read back lands (the effect clears it).
+      setReload((now) => now + 1);
+    } else {
+      setDeclaring(null);
+      setDeclareError(outcome.message);
+    }
+  };
 
   if (target === null) return null;
   if (settled === null || settled.key !== key) {
@@ -84,6 +119,7 @@ export function ReadinessLine({ workflow, version, target, actions }: ReadinessL
   }
   const { result } = settled;
   if (!result.ok && result.message === null) return null;
+  const answerTarget = result.ok && result.value.target !== null ? result.value.target : null;
   const view: ReadinessView = result.ok
     ? readinessView(result.value)
     : { kind: "failed", message: result.message ?? "" };
@@ -186,6 +222,61 @@ export function ReadinessLine({ workflow, version, target, actions }: ReadinessL
                   </li>
                 ))}
               </ul>
+            </section>
+          )}
+          {view.declarable && view.familyRows.length > 0 && answerTarget !== null && (
+            <section data-cs-readiness-families="">
+              <h4 className={styles.listTitle}>{strings.readiness.familiesTitle}</h4>
+              <p className={styles.quiet}>{strings.readiness.familiesHint}</p>
+              <ul className={styles.familyList}>
+                {view.familyRows.map((row) => (
+                  <li
+                    key={row.key}
+                    className={styles.familyRow}
+                    data-cs-readiness-family={row.file}
+                  >
+                    <span className={styles.familyFile}>{row.file}</span>
+                    <span className={styles.quiet}>
+                      {" → "}
+                      {row.name ?? strings.readiness.unknownName}
+                      {" · "}
+                      <span data-cs-readiness-family-evidence={row.evidence}>
+                        {strings.readiness.evidence[row.evidence]}
+                      </span>
+                    </span>
+                    {row.intact ? (
+                      <Select
+                        size="sm"
+                        value={row.selected}
+                        options={[
+                          { value: AUTO_FAMILY, label: strings.readiness.auto },
+                          ...view.choices.map((choice) => ({
+                            value: choice.id,
+                            label: choice.name,
+                          })),
+                        ]}
+                        disabled={declaring !== null}
+                        aria-label={strings.readiness.familyPick(row.file)}
+                        data-cs-readiness-family-select=""
+                        onChange={(value) => {
+                          if (value === row.selected) return;
+                          void declare(answerTarget, row, value === AUTO_FAMILY ? null : value);
+                        }}
+                      />
+                    ) : (
+                      <span className={styles.quiet}>{strings.readiness.notIntact}</span>
+                    )}
+                    {declaring === row.key && (
+                      <span className={styles.quiet}>{strings.readiness.saving}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {declareError !== null && (
+                <p className={styles.error} role="alert" data-cs-readiness-family-error="">
+                  {declareError}
+                </p>
+              )}
             </section>
           )}
         </div>

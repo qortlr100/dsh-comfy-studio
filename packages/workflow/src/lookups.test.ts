@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { fakeGraphEntry } from "@cs/catalog/testing/fake-provider";
+import { MODEL_FAMILIES } from "@cs/comfy/model-families";
 import { brandString } from "@deepseek-ai/dsh-brand";
 import type { AssetId, RecordId } from "@cs/project/types";
 import { describe, expect, it, vi } from "vitest";
@@ -124,13 +125,48 @@ describe("Lookups", () => {
       {
         node: "4",
         input: "ckpt_name",
+        folder: "checkpoints",
         file: "cs-test-flux1-made-up.safetensors",
+        intact: true,
         family: "flux1",
         family_name: "FLUX.1",
         evidence: "filename",
       },
     ]);
     expect(report.warnings.some((line) => line.startsWith("node 3.cfg: "))).toBe(true);
+    // The fake place keeps no declarations.
+    expect(report.declarable).toBe(false);
+    expect(report.family_choices).toEqual([]);
+  });
+
+  it("tells a declared family in readiness, and offers every family where the place takes declarations", async () => {
+    const entry = lookupPlace("local", true);
+    const meta = vi.fn(() => Promise.resolve(null));
+    entry.modelFileMetadata = meta;
+    await entry.declareModelFamily?.("checkpoints", "cs-test-flux1-made-up.safetensors", "sdxl");
+    const graph = sampleGraph();
+    graph["4"] = {
+      class_type: "CheckpointLoaderSimple",
+      inputs: { ckpt_name: "cs-test-flux1-made-up.safetensors" },
+    };
+    const lookups = new Lookups(() => [entry]);
+    const report = await lookups.readiness(entry, graph);
+    expect(report.families).toEqual([
+      expect.objectContaining({
+        folder: "checkpoints",
+        family: "sdxl",
+        family_name: "SDXL",
+        evidence: "declared",
+      }),
+    ]);
+    expect(meta).not.toHaveBeenCalled();
+    expect(report.declarable).toBe(true);
+    expect(report.family_choices).toEqual(
+      MODEL_FAMILIES.map((family) => ({ id: family.id, name: family.name })),
+    );
+    // A declaration is read anew each time: none is kept.
+    await entry.declareModelFamily?.("checkpoints", "cs-test-flux1-made-up.safetensors", null);
+    expect((await lookups.readiness(entry, graph)).families[0]?.evidence).toBe("filename");
   });
 });
 

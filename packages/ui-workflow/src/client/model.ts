@@ -7,6 +7,7 @@ import { kindOfMime } from "@cs/asset/types";
 import type { ParamType, WorkflowParam } from "@cs/comfy/workflow";
 import { GEN_LIMITS } from "@cs/generation/types";
 import type { MediaPickerItem } from "@cs/ui-kit";
+import type { LibraryProjectItem } from "@cs/ui-library";
 import { WORKFLOW_LIMITS } from "@cs/workflow/types";
 import type { WorkflowSlice } from "@cs/workflow/types";
 import type {
@@ -111,6 +112,24 @@ export function workflowsOf(slice: WorkflowSlice | null): WorkflowEntry[] {
   return entries.toSorted(
     (a, b) => compareText(b.updatedAt, a.updatedAt) || compareText(b.id, a.id),
   );
+}
+
+/**
+ * @param slice - the workflow slice; null before the first read.
+ * @returns every workflow as the shared library dialog reads it: its link to a shared item.
+ */
+export function libraryItemsOf(slice: WorkflowSlice | null): LibraryProjectItem[] {
+  if (slice === null) return [];
+  const entries = Object.values(slice.items).map((item) => ({
+    id: String(item.id),
+    name: item.name,
+    sharedId: item.shared_id ?? null,
+    sharedRev: item.shared_rev ?? null,
+    updatedAt: item.updated_at,
+  }));
+  return entries
+    .toSorted((a, b) => compareText(b.updatedAt, a.updatedAt) || compareText(b.id, a.id))
+    .map(({ id, name, sharedId, sharedRev }) => ({ id, name, sharedId, sharedRev }));
 }
 
 /**

@@ -14,23 +14,37 @@
  * contract's fields, and every text in an answer (a failure's sentence, a version, a device or
  * file name) passes the scrubber (`scrub.ts`) with every secret value of the call.
  *
+ * In a folder that has families, a listing that worked also tells each file's family from the
+ * user's declarations and the file name (`families.ts`; no metadata is read here), and the family
+ * route stores or removes a declaration. Neither reaches the server.
+ *
  * The design is `docs/archive/PLAN_4-1.md`.
  *
  * @module @cs/comfy-servers/routes
  */
 import type { ConnectionFetchRoute } from "@deepseek-ai/dsh-client-connection";
+import { isFamilyModelFolder } from "@cs/comfy/model-families";
 import { MODEL_LOADER_FOLDERS } from "@cs/comfy/model-loaders";
 import type { z } from "zod";
 import type { BackendFactory, ServerConnection } from "./backend.ts";
 import { ServerError, STATUS_OF } from "./errors.ts";
+import { familyChoices, listedFamilies, type ModelFamilyStore } from "./families.ts";
 import type { ServerRegistry } from "./registry.ts";
-import { deleteBodySchema, idQuerySchema, saveBodySchema, testBodySchema } from "./schemas.ts";
+import {
+  deleteBodySchema,
+  familyBodySchema,
+  idQuerySchema,
+  saveBodySchema,
+  testBodySchema,
+} from "./schemas.ts";
 import { rawMessageOf, scrubMessage, scrubText, secretForms } from "./scrub.ts";
 import { SERVER_ROUTES, type ModelsResult, type TestResult } from "./types.ts";
 
 /** What the routes ask of the host. */
 export interface RouteDeps {
   registry: Pick<ServerRegistry, "list" | "save" | "remove" | "connection" | "draftConnection">;
+  /** The declared model families: read by the model listing, written by the family route. */
+  families: Pick<ModelFamilyStore, "declarations" | "declare">;
   /** Builds a server's backend; `createBackend` in the plugin, a fake in the tests. */
   createBackend: BackendFactory;
   /** The longest a connection test or a model listing waits for the server, in milliseconds. */
@@ -308,8 +322,25 @@ export function serverRoutes(deps: RouteDeps): ConnectionFetchRoute[] {
           "The query parameter 'folder' must be one of the model folders the folders route lists.",
         );
       const connection = await registry.connection(id.data);
-      return runModels(deps, connection, folder, secretsOf(connection, []), request.signal);
+      const result = await runModels(
+        deps,
+        connection,
+        folder,
+        secretsOf(connection, []),
+        request.signal,
+      );
+      if (!result.supported || !result.ok || !isFamilyModelFolder(folder)) return result;
+      return {
+        ...result,
+        families: listedFamilies(result.files, deps.families.declarations(id.data, folder)),
+        choices: familyChoices(),
+      };
     }),
     route(SERVER_ROUTES.folders, ["GET"], () => ({ folders: MODEL_FOLDERS })),
+    route(SERVER_ROUTES.family, ["POST"], async (request) => {
+      const { data } = await bodyOf(request, familyBodySchema);
+      await deps.families.declare(data.id, data.folder, data.file, data.family);
+      return { ok: true };
+    }),
   ];
 }

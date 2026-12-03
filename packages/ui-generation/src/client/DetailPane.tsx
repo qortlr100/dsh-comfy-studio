@@ -23,7 +23,7 @@ import { useState } from "react";
 import { useBusy } from "./busy.ts";
 import type { Batch, BatchStatus, GenerationActions, RerunBlock } from "./contract.ts";
 import styles from "./DetailPane.module.css";
-import { targetText, titleOf } from "./ListPane.tsx";
+import { KindBadge, targetText, titleOf } from "./ListPane.tsx";
 import { isUnfinished, progressLineOf, waitingOutputs } from "./model.ts";
 import { OutputTile } from "./OutputTile.tsx";
 import { ProgressText } from "./ProgressText.tsx";
@@ -115,8 +115,9 @@ export function DetailPane({
   const unfinished = isUnfinished(batch);
   const line = unfinished ? progressLineOf(progress) : null;
 
+  const isWorkflow = batch.kind === "workflow";
   const workflowValue =
-    batch.workflowName === null ? (
+    batch.workflowName === null || !isWorkflow ? (
       ""
     ) : (
       <button
@@ -133,7 +134,10 @@ export function DetailPane({
 
   const facts: DataListItem[] = [
     ...(workflowValue === "" ? [] : [{ label: strings.detail.workflow, value: workflowValue }]),
-    { label: strings.detail.target, value: targetText(batch) || strings.detail.noTarget },
+    {
+      label: strings.detail.target,
+      value: targetText(batch) || (isWorkflow ? strings.detail.noTarget : "-"),
+    },
     {
       label: strings.detail.started,
       value: `${formatDateTime(batch.createdAt)} (${formatRelativeTime(batch.createdAt)})`,
@@ -151,9 +155,11 @@ export function DetailPane({
       className={styles.root}
       data-cs-gen-detail={batch.id}
       data-cs-gen-detail-status={batch.status}
+      data-cs-gen-detail-batch-kind={batch.kind}
     >
       <div className={styles.header}>
         <h3 className={styles.title}>{titleOf(batch)}</h3>
+        <KindBadge kind={batch.kind} handle="data-cs-gen-detail-kind" />
         <span data-cs-gen-detail-tag="">
           <Tag tone={STATUS_TONE[batch.status]}>{strings.status[batch.status]}</Tag>
         </span>
@@ -241,14 +247,16 @@ export function DetailPane({
           <div className={styles.runs}>
             {batch.runs.map((run) => (
               <div key={run.index} className={styles.run} data-cs-gen-detail-run={run.index}>
-                <div className={styles.runHead}>
-                  <span className={styles.runTitle}>{strings.detail.run(run.index)}</span>
-                  {seedText(run.seeds) !== "" && (
-                    <span className={styles.seeds} data-cs-gen-detail-seeds="">
-                      {strings.detail.seeds} {seedText(run.seeds)}
-                    </span>
-                  )}
-                </div>
+                {isWorkflow && (
+                  <div className={styles.runHead}>
+                    <span className={styles.runTitle}>{strings.detail.run(run.index)}</span>
+                    {seedText(run.seeds) !== "" && (
+                      <span className={styles.seeds} data-cs-gen-detail-seeds="">
+                        {strings.detail.seeds} {seedText(run.seeds)}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {run.error !== null && (
                   <p className={styles.runError} data-cs-gen-detail-run-error="">
                     {strings.detail.runFailed}: {run.error.message}
@@ -311,29 +319,31 @@ export function DetailPane({
         )}
       </Section>
 
-      <div className={styles.footer}>
-        <Button
-          variant="outline"
-          disabled={block !== null || rerunning}
-          data-cs-gen-detail-rerun=""
-          onClick={onRerun}
-        >
-          {rerunning ? strings.detail.rerunning : strings.detail.rerun}
-        </Button>
-        {block !== null && (
-          <p className={styles.note} data-cs-gen-detail-rerun-note="">
-            {strings.detail.rerunBlocked[block]}
-          </p>
-        )}
-        {problems.length > 0 && (
-          <div className={styles.error} role="alert" data-cs-gen-detail-rerun-problems="">
-            <strong>{strings.detail.rerunProblems}</strong>
-            {problems.map((problem) => (
-              <span key={problem}>{problem}</span>
-            ))}
-          </div>
-        )}
-      </div>
+      {isWorkflow && (
+        <div className={styles.footer}>
+          <Button
+            variant="outline"
+            disabled={block !== null || rerunning}
+            data-cs-gen-detail-rerun=""
+            onClick={onRerun}
+          >
+            {rerunning ? strings.detail.rerunning : strings.detail.rerun}
+          </Button>
+          {block !== null && (
+            <p className={styles.note} data-cs-gen-detail-rerun-note="">
+              {strings.detail.rerunBlocked[block]}
+            </p>
+          )}
+          {problems.length > 0 && (
+            <div className={styles.error} role="alert" data-cs-gen-detail-rerun-problems="">
+              <strong>{strings.detail.rerunProblems}</strong>
+              {problems.map((problem) => (
+                <span key={problem}>{problem}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

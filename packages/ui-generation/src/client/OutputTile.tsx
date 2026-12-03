@@ -45,7 +45,7 @@ export function OutputTile({ output, onReview, onOpenGallery }: OutputTileProps)
   const close = useCallback(() => {
     setOpen(false);
   }, []);
-  const playable = output.kind === "video" || output.kind === "audio";
+  const playable = output.kind === "video";
   return (
     <div
       className={styles.root}
@@ -63,6 +63,15 @@ export function OutputTile({ output, onReview, onOpenGallery }: OutputTileProps)
           setOpen(true);
         }}
       />
+      {output.kind === "audio" && output.url !== "" && (
+        <audio
+          className={styles.audio}
+          controls
+          preload="none"
+          src={output.url}
+          data-cs-gen-output-audio=""
+        />
+      )}
       <div className={styles.buttons}>
         {output.review !== "adopted" && output.review !== null && (
           <Button
@@ -106,11 +115,7 @@ export function OutputTile({ output, onReview, onOpenGallery }: OutputTileProps)
       )}
       {open && playable && (
         <div className={styles.player} data-cs-gen-output-player="">
-          {output.kind === "video" ? (
-            <video className={styles.media} controls preload="metadata" src={output.url} />
-          ) : (
-            <audio className={styles.audio} controls preload="none" src={output.url} />
-          )}
+          <video className={styles.media} controls preload="metadata" src={output.url} />
           <Button variant="outline" size="sm" onClick={close}>
             {strings.output.close}
           </Button>

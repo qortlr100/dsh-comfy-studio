@@ -71,6 +71,8 @@ function ManageBody({
   const state = feed.projectId === projectId ? feed.state : null;
   const gen = agentRunOf(state, "gen", operations);
   const blender = agentRunOf(state, "blender", operations);
+  const speech = agentRunOf(state, "speech", operations);
+  const image = agentRunOf(state, "image", operations);
 
   return (
     <div
@@ -108,6 +110,30 @@ function ManageBody({
                   busy={busy.blender}
                   onChange={(on) => {
                     actions.setAgentRun("blender", on).catch(() => undefined);
+                  }}
+                />
+              )}
+              {speech !== null && (
+                <SettingRow
+                  setting="speech"
+                  label={strings.agent.speechLabel}
+                  hint={strings.agent.speechHint}
+                  on={speech}
+                  busy={busy.speech}
+                  onChange={(on) => {
+                    actions.setAgentRun("speech", on).catch(() => undefined);
+                  }}
+                />
+              )}
+              {image !== null && (
+                <SettingRow
+                  setting="image"
+                  label={strings.agent.imageLabel}
+                  hint={strings.agent.imageHint}
+                  on={image}
+                  busy={busy.image}
+                  onChange={(on) => {
+                    actions.setAgentRun("image", on).catch(() => undefined);
                   }}
                 />
               )}

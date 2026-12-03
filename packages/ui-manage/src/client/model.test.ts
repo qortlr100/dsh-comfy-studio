@@ -47,6 +47,37 @@ describe("agentRunOf", () => {
   });
 });
 
+describe("agentRunOf: speech and image", () => {
+  const WITH_BOTH: readonly OperationInfo[] = [
+    ...GEN_ONLY,
+    { name: "speech.settings", label: null, agent: "none" },
+    { name: "speech.synthesize", label: null, agent: "by_state" },
+    { name: "image.settings", label: null, agent: "none" },
+    { name: "image.generate", label: null, agent: "by_state" },
+  ];
+
+  it("reads the switch when the slice and the run operation are both there", () => {
+    const state = stateWith({ speech: true, image: false });
+    expect(agentRunOf(state, "speech", WITH_BOTH)).toBe(true);
+    expect(agentRunOf(state, "image", WITH_BOTH)).toBe(false);
+  });
+
+  it("offers no switch without the slice or without the run operation", () => {
+    expect(agentRunOf(stateWith(), "speech", WITH_BOTH)).toBeNull();
+    expect(agentRunOf(stateWith(), "image", WITH_BOTH)).toBeNull();
+    // The settings operation alone is not enough: no provider serves the primitive.
+    const settingsOnly: readonly OperationInfo[] = [
+      ...GEN_ONLY,
+      { name: "speech.settings", label: null, agent: "none" },
+      { name: "image.settings", label: null, agent: "none" },
+    ];
+    const state = stateWith({ speech: true, image: true });
+    expect(agentRunOf(state, "speech", settingsOnly)).toBeNull();
+    expect(agentRunOf(state, "image", settingsOnly)).toBeNull();
+    expect(agentRunOf(null, "speech", WITH_BOTH)).toBeNull();
+  });
+});
+
 describe("storage answers", () => {
   it("accepts the shapes the routes answer and refuses others", () => {
     expect(isStorageStatus({ configured: false, target: null, jobs: [] })).toBe(true);

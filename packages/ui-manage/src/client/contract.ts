@@ -6,13 +6,15 @@
 import type { MirrorJob, StorageCheck, StorageStatus } from "@cs/storage/types";
 import type { Observable, OperationInfo, ProjectFeed } from "@cs/ui-shell/service";
 
-/** The settings the view switches: the agent's generation and its Blender render. */
-export type AgentSetting = "gen" | "blender";
+/** The settings the view switches: the agent's generation, Blender render, speech synthesis and external image generation. */
+export type AgentSetting = "gen" | "blender" | "speech" | "image";
 
 /** Which setting writes are under way. One object per change. */
 export interface SettingsBusy {
   readonly gen: boolean;
   readonly blender: boolean;
+  readonly speech: boolean;
+  readonly image: boolean;
 }
 
 /** The storage section's state. One object per change. */

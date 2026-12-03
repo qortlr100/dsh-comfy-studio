@@ -132,10 +132,54 @@ export type TestResult =
       message: string;
     };
 
-/** What the model listing of one folder answers. */
+/**
+ * The storage domain of the model families the user declared (`$DSH_HOME/storages/<domain>/`):
+ * one record per server, keyed by its ID, `{ declared: Array<{ folder, file, family }> }`. It
+ * holds no secret.
+ */
+export const FAMILIES_DOMAIN = "cs_comfy_model_families";
+
+export const FAMILY_LIMITS = {
+  /** The most declared files one server holds. */
+  perServer: 2000,
+} as const;
+
+/** A family the user can pick. */
+export interface ModelFamilyChoice {
+  /** The family's ID (`@cs/comfy/model-families`). */
+  id: string;
+  /** Its name for people. */
+  name: string;
+}
+
+/** How the settings listing told a file's family (no metadata is read there). */
+export type ListedFamilyEvidence = "declared" | "filename" | "unknown" | "conflict";
+
+/** One listed file of a folder that has families, with its family. */
+export interface ListedModelFamily {
+  file: string;
+  /** The family in force: the declared one, else the one the file name tells; null when unknown. */
+  family: string | null;
+  evidence: ListedFamilyEvidence;
+  /** What the file name alone tells, whatever is declared; null when unknown or a conflict. */
+  detected: string | null;
+}
+
+/**
+ * What the model listing of one folder answers. In a folder that has families (`checkpoints`,
+ * `diffusion_models`, `loras`), a listing that worked also gives `families` (one per file, in the
+ * order of `files`) and `choices` (every family the user can declare); in any other folder both
+ * are left out.
+ */
 export type ModelsResult =
   | { supported: false }
-  | { supported: true; ok: true; files: string[] }
+  | {
+      supported: true;
+      ok: true;
+      files: string[];
+      families?: ListedModelFamily[];
+      choices?: ModelFamilyChoice[];
+    }
   | { supported: true; ok: false; message: string };
 
 /** The routes of the registry. All need the dsh login; none is reachable by the agent. */
@@ -156,6 +200,13 @@ export const SERVER_ROUTES = {
   models: "/api/cs/comfy-server/models",
   /** `GET` → `{ folders: string[] }`: the model folders a listing can be asked for. */
   folders: "/api/cs/comfy-server/folders",
+  /**
+   * `POST { id: ServerId, folder: string, file: string, family: string | null }` → `{ ok: true }`.
+   * Declares the family of one model file of the server (`null` removes the declaration). A folder
+   * without families, an unknown family or a bad file name is `invalid_request`; a new declaration
+   * on a server that holds `FAMILY_LIMITS.perServer` already is `too_many_families`.
+   */
+  family: "/api/cs/comfy-server/family",
 } as const;
 
 /** The codes a refused request answers with, next to its HTTP status and one sentence. */
@@ -164,5 +215,6 @@ export type ServerErrorCode =
   | "unknown_server"
   | "name_taken"
   | "too_many_servers"
+  | "too_many_families"
   | "secret_missing"
   | "storage_failed";

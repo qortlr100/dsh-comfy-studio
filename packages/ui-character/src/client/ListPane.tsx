@@ -1,5 +1,6 @@
-// The list column: a search box, the two ways to get a new character, and one row per character
-// with its portrait, name and one-line summary.
+// The list column of one kind: a search box, the ways to get a new item (make one, copy one from
+// another project, the shared library), and one row per item with its portrait, name and
+// one-line summary.
 
 import {
   Button,
@@ -9,14 +10,17 @@ import {
   Tag,
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import { Card, EmptyState, MediaThumb } from "@cs/ui-kit";
-import type { CharacterRow } from "./contract.ts";
+import type { ItemRow } from "./contract.ts";
 import styles from "./ListPane.module.css";
+import type { KindStrings } from "./strings.ts";
 import { strings } from "./strings.ts";
 
 export interface ListPaneProps {
+  /** The words of the kind listed. */
+  strings: KindStrings;
   /** The rows that match the search. */
-  rows: readonly CharacterRow[];
-  /** How many characters the project has, whatever the search says. */
+  rows: readonly ItemRow[];
+  /** How many items of the kind the project has, whatever the search says. */
   total: number;
   query: string;
   onQuery: (query: string) => void;
@@ -24,6 +28,8 @@ export interface ListPaneProps {
   onSelect: (id: string) => void;
   onCreate: () => void;
   onCopy: () => void;
+  /** Open the shared library dialog. */
+  onLibrary: () => void;
 }
 
 /**
@@ -32,6 +38,7 @@ export interface ListPaneProps {
  * @returns the column.
  */
 export function ListPane({
+  strings: said,
   rows,
   total,
   query,
@@ -40,6 +47,7 @@ export function ListPane({
   onSelect,
   onCreate,
   onCopy,
+  onLibrary,
 }: ListPaneProps) {
   return (
     <div className={styles.root} data-cs-char-list="">
@@ -49,7 +57,7 @@ export function ListPane({
           type="search"
           value={query}
           placeholder={strings.list.searchPlaceholder}
-          aria-label={strings.list.searchLabel}
+          aria-label={said.list.searchLabel}
           data-cs-char-search=""
           onChange={(event) => {
             onQuery(event.target.value);
@@ -63,24 +71,27 @@ export function ListPane({
             data-cs-char-new=""
             onClick={onCreate}
           >
-            {strings.list.create}
+            {said.list.create}
           </Button>
           <Button size="sm" variant="outline" data-cs-char-copy="" onClick={onCopy}>
             {strings.list.copy}
           </Button>
+          <Button size="sm" variant="outline" data-cs-ref-library="" onClick={onLibrary}>
+            {strings.list.library}
+          </Button>
         </div>
       </div>
-      <div className={styles.rows} role="list" aria-label={strings.list.label}>
+      <div className={styles.rows} role="list" aria-label={said.list.label}>
         {total === 0 ? (
           <EmptyState
             variant="inline"
-            title={strings.states.emptyTitle}
-            description={strings.states.emptyDescription}
+            title={said.states.emptyTitle}
+            description={said.states.emptyDescription}
           />
         ) : rows.length === 0 ? (
           <EmptyState
             variant="inline"
-            title={strings.states.noMatchTitle}
+            title={said.states.noMatchTitle}
             description={strings.states.noMatchDescription}
           />
         ) : (

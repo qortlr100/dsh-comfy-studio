@@ -6,6 +6,8 @@ import type { WireState } from "@cs/api/wire";
 import { BLENDER_OPERATIONS } from "@cs/blender/types";
 import { EXPORT_ROUTES } from "@cs/export/types";
 import { GEN_OPERATIONS } from "@cs/generation/types";
+import { IMAGE_OPERATIONS } from "@cs/image/types";
+import { SPEECH_OPERATIONS } from "@cs/speech/types";
 import type { MirrorJob, StorageCheck, StorageStatus } from "@cs/storage/types";
 import type { OperationInfo } from "@cs/ui-shell/service";
 import type { AgentSetting } from "./contract.ts";
@@ -14,7 +16,15 @@ import type { AgentSetting } from "./contract.ts";
 export const SETTING_OPERATIONS: Record<AgentSetting, string> = {
   gen: GEN_OPERATIONS.settings,
   blender: BLENDER_OPERATIONS.settings,
+  speech: SPEECH_OPERATIONS.settings,
+  image: IMAGE_OPERATIONS.settings,
 };
+
+/** The operation that has to be registered for a setting that is only sometimes offered. */
+const RUN_OPERATIONS = {
+  speech: SPEECH_OPERATIONS.synthesize,
+  image: IMAGE_OPERATIONS.generate,
+} as const;
 
 /**
  * @param projectId - a project id.
@@ -37,9 +47,10 @@ export function backupUrl(projectId: string): string {
  * @param state - the project's state; null before the first read lands.
  * @param setting - which setting.
  * @param operations - the operations the server registers.
- * @returns null while there is no state, or when the component is optional (Blender) and is not
- *   there: no slice, or no `blender.settings` operation; otherwise the switch's value. The generation slice may be absent before
- *   its first call, which reads as off.
+ * @returns null while there is no state, or when the component is optional (Blender, speech, image) and is
+ *   not there: no slice, or the operation behind the switch is not registered (`blender.settings`; for speech and
+ *   image the run operation, which exists only while a provider serves the primitive); otherwise the switch's value.
+ *   The generation slice may be absent before its first call, which reads as off.
  */
 export function agentRunOf(
   state: WireState | null,
@@ -50,9 +61,17 @@ export function agentRunOf(
   if (setting === "gen") return state.components.gen?.settings.agent_run === true;
   // The Blender component keeps its slice whether or not a worker is configured, but its
   // operations exist only with one: a switch with no operation behind it is not offered.
-  const slice = state.components.blender;
-  const registered = operations.some((info) => info.name === SETTING_OPERATIONS.blender);
-  return slice === undefined || !registered ? null : slice.settings.agent_run;
+  const has = (name: string): boolean => operations.some((info) => info.name === name);
+  if (setting === "blender") {
+    const slice = state.components.blender;
+    return slice === undefined || !has(SETTING_OPERATIONS.blender)
+      ? null
+      : slice.settings.agent_run;
+  }
+  // Speech and image keep their slices whether or not a provider is configured, but their run
+  // operations exist only with one: a switch for a run that cannot happen is not offered.
+  const slice = setting === "speech" ? state.components.speech : state.components.image;
+  return slice === undefined || !has(RUN_OPERATIONS[setting]) ? null : slice.settings.agent_run;
 }
 
 /**

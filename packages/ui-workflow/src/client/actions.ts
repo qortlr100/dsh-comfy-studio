@@ -18,7 +18,7 @@ import {
   savedName,
 } from "./lookups.ts";
 import { foreignWorkflows, projectChoices } from "./model.ts";
-import { strings } from "./strings.ts";
+import { declareErrorSentence, strings } from "./strings.ts";
 
 /** The part of the shell's service the view's actions use. */
 export type WorkflowShell = Pick<
@@ -248,6 +248,31 @@ export function createWorkflowActions(shell: WorkflowShell): WorkflowActions {
       parseReadiness,
     );
 
+  const declareFamily: WorkflowActions["declareFamily"] = async (request) => {
+    const project = shell.project.getSnapshot().projectId;
+    if (project === null) return { kind: "failed", message: strings.failures.noProject };
+    try {
+      await shell.api.post(LOOKUP_ROUTES.declareFamily, {
+        project,
+        provider: request.target.provider,
+        target: request.target.target,
+        folder: request.folder,
+        file: request.file,
+        family: request.family,
+      });
+      return { kind: "done" };
+    } catch (error) {
+      const code =
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        typeof error.code === "string"
+          ? error.code
+          : null;
+      return { kind: "failed", message: declareErrorSentence(code) };
+    }
+  };
+
   const importRun: WorkflowActions["importRun"] = (params) =>
     run({
       operation: LOOKUP_OPERATIONS.importRun,
@@ -290,6 +315,7 @@ export function createWorkflowActions(shell: WorkflowShell): WorkflowActions {
     candidates,
     serverRuns,
     readiness,
+    declareFamily,
     importRun,
     serverSaved,
     importSaved,

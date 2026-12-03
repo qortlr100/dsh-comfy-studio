@@ -12,6 +12,7 @@ import type { ShellService } from "@cs/ui-shell/service";
 import type { ActionBusy, Failure, FormOp, Outcome, ServerActions } from "./contract.ts";
 import {
   foldersOf,
+  isDeclared,
   isDeleted,
   isModelsResult,
   isTestResult,
@@ -149,6 +150,18 @@ export function createServerActions(shell: ServerShell): ServerActions {
         const result = await shell.globalApi.get(SERVER_ROUTES.models, { id, folder });
         if (!isModelsResult(result)) throw new MalformedAnswer();
         return result;
+      }),
+
+    declareFamily: (id: string, folder: string, file: string, family: string | null) =>
+      attempt(async () => {
+        const answer = await shell.globalApi.post(SERVER_ROUTES.family, {
+          id,
+          folder,
+          file,
+          family,
+        });
+        if (!isDeclared(answer)) throw new MalformedAnswer();
+        return true as const;
       }),
 
     busy: {

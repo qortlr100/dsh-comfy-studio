@@ -1143,19 +1143,15 @@ export function targetForNode(
     };
   }
   if (node.kind === CANVAS_NODE_KINDS.location && node.itemId !== null) {
-    const preview = node.assets[0];
     return {
       cite: { kind: "location", id: node.itemId, label: node.title },
-      screen:
-        preview === undefined ? null : { viewId: GALLERY_VIEW_ID, target: { assetId: preview } },
+      screen: { viewId: CHARACTER_VIEW_ID, target: { locationId: node.itemId } },
     };
   }
   if (node.kind === CANVAS_NODE_KINDS.style && node.itemId !== null) {
-    const preview = node.assets[0];
     return {
       cite: { kind: "style", id: node.itemId, label: node.title },
-      screen:
-        preview === undefined ? null : { viewId: GALLERY_VIEW_ID, target: { assetId: preview } },
+      screen: { viewId: CHARACTER_VIEW_ID, target: { styleId: node.itemId } },
     };
   }
   if (node.kind === CANVAS_NODE_KINDS.asset && node.node.asset !== undefined) {

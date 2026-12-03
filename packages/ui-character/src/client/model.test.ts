@@ -1,31 +1,72 @@
 import type { ProjectAsset, WireState } from "@cs/api/wire";
 import type { CharSlice, CharacterItem } from "@cs/character/types";
+import type { LocSlice, LocationItem } from "@cs/location/types";
 import type { AssetId, ProjectId, Proposal, RecordId } from "@cs/project/types";
+import type { StyleItem, StyleSlice } from "@cs/style/types";
 import { describe, expect, it } from "vitest";
-import type { KnownRecords } from "./model.ts";
+import type { ProfileChanges, ProfileDraft, RefItem } from "./contract.ts";
+import { KINDS } from "./kinds.ts";
+import type { KnownRecords, PendingSave } from "./model.ts";
 import {
-  addPending,
-  applyChanges,
-  baseAfterSave,
-  foreignFields,
   NOTE_FIELD,
+  addPending as addPendingOf,
+  applyChanges as applyChangesOf,
+  assetViews,
+  availableKinds,
+  baseAfterSave as baseAfterSaveOf,
+  changesOf as changesOfKind,
+  draftErrors as draftErrorsOf,
+  draftOf as draftOfKind,
+  focusOf,
+  foreignFields as foreignFieldsOf,
+  foreignItems,
+  itemRows,
+  libraryItems,
   noteFieldAfter,
   noteToSend,
-  pendingShown,
-  stateKnows,
-  unseenRoles,
-  assetViews,
-  changesOf,
-  charSliceOf,
-  characterRows,
-  draftErrors,
-  draftOf,
-  foreignCharacters,
+  pendingShown as pendingShownOf,
   pickerItems,
   projectChoices,
-  proposedCharacters,
+  proposedItems,
+  refSliceOf,
   roleGroups,
+  stateKnows,
+  unseenRoles,
 } from "./model.ts";
+
+const C = KINDS.character;
+const L = KINDS.location;
+const S = KINDS.style;
+
+// The character cases below were written before the view had kinds; these bind the kind.
+const draftOf = (item: RefItem): ProfileDraft => draftOfKind(C, item);
+const changesOf = (item: RefItem, draft: ProfileDraft): ProfileChanges =>
+  changesOfKind(C, item, draft);
+const applyChanges = (draft: ProfileDraft, changes: ProfileChanges): ProfileDraft =>
+  applyChangesOf(C, draft, changes);
+const baseAfterSave = (base: RefItem, sent: ProfileChanges) => baseAfterSaveOf(C, base, sent);
+const addPending = (base: RefItem, pending: PendingSave | null, sent: ProfileChanges) =>
+  addPendingOf(C, base, pending, sent);
+const pendingShown = (item: RefItem, pending: PendingSave): boolean =>
+  pendingShownOf(C, item, pending);
+const foreignFields = (base: RefItem, item: RefItem, pending: PendingSave | null) =>
+  foreignFieldsOf(C, base, item, pending);
+const draftErrors = (draft: ProfileDraft, slice: CharSlice | LocSlice, self: string) =>
+  draftErrorsOf(C, draft, slice, self);
+const charSliceOf = (state: Parameters<typeof refSliceOf>[1]) => refSliceOf(C, state);
+
+/** A draft with some fields set: the name, text fields by key, or a tag list. */
+function edited(
+  draft: ProfileDraft,
+  patch: {
+    name?: string;
+    text?: Record<string, string>;
+    prompt_tags?: string[];
+    negative_tags?: string[];
+  },
+): ProfileDraft {
+  return { ...draft, ...patch, text: { ...draft.text, ...patch.text } };
+}
 
 // Brands are compile-time only; these guards let the fixtures carry them without a cast.
 function isId(value: string): value is AssetId & RecordId & ProjectId {
@@ -99,6 +140,8 @@ function stateOf(
     assets?: ProjectAsset[];
     proposals?: Proposal[];
     library?: Record<string, "adopted" | "pending" | "held">;
+    loc?: LocSlice;
+    style?: StyleSlice;
   } = {},
 ): WireState {
   const proposals: Record<RecordId, Proposal> = {};
@@ -123,7 +166,12 @@ function stateOf(
     project: { id: brand("p"), title: "P", created_at: "2026-01-01T00:00:00.000Z", path: "/p" },
     head: brand("r0"),
     tip: brand("r0"),
-    components: slice === null ? base : Object.assign(base, { char: slice }),
+    components: Object.assign(
+      base,
+      slice === null ? {} : { char: slice },
+      options.loc === undefined ? {} : { loc: options.loc },
+      options.style === undefined ? {} : { style: options.style },
+    ),
     progress: {},
     assets: options.assets ?? [],
   };
@@ -156,27 +204,27 @@ describe("assetViews and pickerItems", () => {
   });
 });
 
-describe("characterRows", () => {
+describe("itemRows", () => {
   const slice = sliceOf([
     character("c1", "Zed", { summary: "a knight", prompt_tags: ["armor"] }),
     character("c2", "Ann", { summary: "a baker" }),
   ]);
   it("sorts by name and marks the characters with a proposal", () => {
-    const rows = characterRows(slice, new Map(), new Set(["c2"]), "");
+    const rows = itemRows(slice, new Map(), new Set(["c2"]), "");
     expect(rows.map((row) => [row.name, row.proposal])).toEqual([
       ["Ann", true],
       ["Zed", false],
     ]);
   });
   it("matches every word against the name, the summary and the tags, ignoring case", () => {
-    expect(characterRows(slice, new Map(), new Set(), "KNIGHT armor").map((row) => row.id)).toEqual(
-      ["c1"],
-    );
-    expect(characterRows(slice, new Map(), new Set(), "baker zed")).toEqual([]);
+    expect(itemRows(slice, new Map(), new Set(), "KNIGHT armor").map((row) => row.id)).toEqual([
+      "c1",
+    ]);
+    expect(itemRows(slice, new Map(), new Set(), "baker zed")).toEqual([]);
   });
 });
 
-describe("proposedCharacters", () => {
+describe("proposedItems", () => {
   it("finds pending char.update proposals by id or name, and the only character when unnamed", () => {
     const slice = sliceOf([character("c1", "Ann"), character("c2", "Bob")]);
     const state = stateOf(slice, {
@@ -186,13 +234,13 @@ describe("proposedCharacters", () => {
         proposal("p3", "char.delete", { character: "c1" }),
       ],
     });
-    expect([...proposedCharacters(state, slice)].toSorted()).toEqual(["c1", "c2"]);
+    expect([...proposedItems(C, state, slice)].toSorted()).toEqual(["c1", "c2"]);
     const alone = sliceOf([character("c1", "Ann")]);
     const unnamed = stateOf(alone, { proposals: [proposal("p4", "char.update", {})] });
-    expect([...proposedCharacters(unnamed, alone)]).toEqual(["c1"]);
+    expect([...proposedItems(C, unnamed, alone)]).toEqual(["c1"]);
     const decided = proposal("p5", "char.update", { character: "c1" });
     decided.status = "accepted";
-    expect(proposedCharacters(stateOf(alone, { proposals: [decided] }), alone).size).toBe(0);
+    expect(proposedItems(C, stateOf(alone, { proposals: [decided] }), alone).size).toBe(0);
   });
 });
 
@@ -201,41 +249,48 @@ describe("the profile draft", () => {
 
   it("has no changes when nothing was edited, or only white space around a value", () => {
     expect(changesOf(item, draftOf(item))).toEqual({});
-    expect(changesOf(item, { ...draftOf(item), summary: "  baker " })).toEqual({});
+    expect(changesOf(item, edited(draftOf(item), { text: { summary: "  baker " } }))).toEqual({});
     expect(changesOf(item, { ...draftOf(item), prompt_tags: [" a", "b", "a", ""] })).toEqual({});
   });
 
   it("lists only the fields that changed, in the form the server keeps", () => {
-    const draft = { ...draftOf(item), name: " Anna ", notes: "x", negative_tags: ["bad", "bad"] };
+    const draft = edited(draftOf(item), {
+      name: " Anna ",
+      text: { notes: "x" },
+      negative_tags: ["bad", "bad"],
+    });
     expect(changesOf(item, draft)).toEqual({ name: "Anna", notes: "x", negative_tags: ["bad"] });
   });
 
   it("applies changes onto a draft without touching the other fields", () => {
     const draft = applyChanges(draftOf(item), { name: "Anna", notes: "n", negative_tags: ["x"] });
-    expect(draft).toEqual({ ...draftOf(item), name: "Anna", notes: "n", negative_tags: ["x"] });
+    expect(draft).toEqual(
+      edited(draftOf(item), { name: "Anna", text: { notes: "n" }, negative_tags: ["x"] }),
+    );
   });
 
   it("names the fields that break a rule", () => {
     const slice = sliceOf([item, character("c2", "Bob")]);
     expect(draftErrors(draftOf(item), slice, "c1")).toEqual({});
-    const draft = {
-      ...draftOf(item),
+    const draft = edited(draftOf(item), {
       name: " bob ",
-      summary: "x".repeat(201),
+      text: { summary: "x".repeat(201) },
       prompt_tags: ["y".repeat(61)],
       negative_tags: Array.from({ length: 61 }, (_, index) => `t${String(index)}`),
-    };
+    });
     expect(Object.keys(draftErrors(draft, slice, "c1")).toSorted()).toEqual([
       "name",
       "negative_tags",
       "prompt_tags",
       "summary",
     ]);
-    expect(Object.keys(draftErrors({ ...draftOf(item), name: " " }, slice, "c1"))).toEqual([
+    expect(Object.keys(draftErrors(edited(draftOf(item), { name: " " }), slice, "c1"))).toEqual([
       "name",
     ]);
     // Counted in code points, like the server: 200 emoji are 200 characters, not 400.
-    expect(draftErrors({ ...draftOf(item), summary: "😀".repeat(200) }, slice, "c1")).toEqual({});
+    expect(
+      draftErrors(edited(draftOf(item), { text: { summary: "😀".repeat(200) } }), slice, "c1"),
+    ).toEqual({});
   });
 });
 
@@ -436,12 +491,178 @@ describe("the other projects' answers", () => {
         },
       },
     };
-    expect(foreignCharacters(answer)).toEqual([
+    expect(foreignItems(C, answer)).toEqual([
       { id: "c1", name: "Ann", summary: "" },
       { id: "c2", name: "Zed", summary: "s" },
     ]);
-    expect(foreignCharacters({ components: {} })).toEqual([]);
-    expect(foreignCharacters({ components: { char: 3 } })).toBeNull();
-    expect(foreignCharacters("x")).toBeNull();
+    expect(foreignItems(C, { components: {} })).toEqual([]);
+    expect(foreignItems(C, { components: { char: 3 } })).toBeNull();
+    expect(foreignItems(C, "x")).toBeNull();
+  });
+});
+
+function location(id: string, name: string, extra: Partial<LocationItem> = {}): LocationItem {
+  return {
+    id: brand(id),
+    name,
+    summary: "",
+    space: "",
+    era_time: "",
+    lighting: "",
+    props: "",
+    atmosphere: "",
+    restrictions: "",
+    notes: "",
+    prompt_tags: [],
+    negative_tags: [],
+    portrait: null,
+    references: [],
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+    ...extra,
+  };
+}
+
+function style(id: string, name: string, extra: Partial<StyleItem> = {}): StyleItem {
+  return {
+    id: brand(id),
+    name,
+    summary: "",
+    visual_style: "",
+    color_palette: "",
+    camera_lens: "",
+    texture_grain: "",
+    lighting_mood: "",
+    restrictions: "",
+    notes: "",
+    prompt_tags: [],
+    negative_tags: [],
+    portrait: null,
+    references: [],
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+    ...extra,
+  };
+}
+
+function locSliceOf(items: LocationItem[]): LocSlice {
+  const byId: LocSlice["items"] = {};
+  for (const item of items) byId[item.id] = item;
+  return { items: byId, roles: [{ key: "wide", label: "전경·와이드" }] };
+}
+
+function styleSliceOf(items: StyleItem[]): StyleSlice {
+  const byId: StyleSlice["items"] = {};
+  for (const item of items) byId[item.id] = item;
+  return { items: byId, roles: [{ key: "look", label: "전체 룩" }] };
+}
+
+describe("the kinds", () => {
+  it("lists the sub-tabs of the components the project has, in their order", () => {
+    expect(availableKinds(null)).toEqual([]);
+    expect(availableKinds(stateOf(sliceOf([])))).toEqual(["character"]);
+    const all = stateOf(sliceOf([]), { loc: locSliceOf([]), style: styleSliceOf([]) });
+    expect(availableKinds(all)).toEqual(["character", "location", "style"]);
+    expect(availableKinds(stateOf(null, { style: styleSliceOf([]) }))).toEqual(["style"]);
+  });
+
+  it("reads each kind's own slice", () => {
+    const loc = locSliceOf([location("l1", "Roof")]);
+    const state = stateOf(sliceOf([character("c1", "Ann")]), { loc });
+    expect(refSliceOf(L, state)).toBe(loc);
+    expect(refSliceOf(S, state)).toBeNull();
+    expect(Object.keys(refSliceOf(C, state)?.items ?? {})).toEqual(["c1"]);
+  });
+
+  it("reads a focus request: an item of a kind, or a sub-tab", () => {
+    expect(focusOf({ characterId: "c1" })).toEqual({ kind: "character", id: "c1" });
+    expect(focusOf({ locationId: "l1" })).toEqual({ kind: "location", id: "l1" });
+    expect(focusOf({ styleId: "s1" })).toEqual({ kind: "style", id: "s1" });
+    expect(focusOf({ ref: "style" })).toEqual({ kind: "style", id: null });
+    expect(focusOf({ locationId: "" })).toBeNull();
+    expect(focusOf({ ref: "nope" })).toBeNull();
+    expect(focusOf({})).toBeNull();
+  });
+});
+
+describe("locations and styles", () => {
+  it("finds pending loc.update and style.update proposals by their own parameter only", () => {
+    const loc = locSliceOf([location("l1", "Roof"), location("l2", "Cafe")]);
+    const sty = styleSliceOf([style("s1", "Noir")]);
+    const state = stateOf(sliceOf([character("l1", "Same id")]), {
+      loc,
+      style: sty,
+      proposals: [
+        proposal("p1", "loc.update", { location: " cafe " }),
+        proposal("p2", "char.update", { character: "l1" }),
+        proposal("p3", "style.update", { style: "s1" }),
+        proposal("p4", "loc.delete", { location: "l1" }),
+      ],
+    });
+    expect([...proposedItems(L, state, loc)]).toEqual(["l2"]);
+    expect([...proposedItems(S, state, sty)]).toEqual(["s1"]);
+  });
+
+  it("drafts, diffs and checks the kind's own text fields", () => {
+    const item = location("l1", "Roof", { space: "flat", summary: "top" });
+    const draft = draftOfKind(L, item);
+    expect(Object.keys(draft.text)).toEqual([
+      "summary",
+      "space",
+      "era_time",
+      "lighting",
+      "props",
+      "atmosphere",
+      "restrictions",
+      "notes",
+    ]);
+    expect(changesOfKind(L, item, draft)).toEqual({});
+    const next = edited(draft, { text: { space: " wide flat ", atmosphere: "calm" } });
+    expect(changesOfKind(L, item, next)).toEqual({ space: "wide flat", atmosphere: "calm" });
+    const slice = locSliceOf([item, location("l2", "Cafe")]);
+    const errors = draftErrorsOf(
+      L,
+      edited(draft, { name: "CAFE", text: { atmosphere: "x".repeat(4001) } }),
+      slice,
+      "l1",
+    );
+    expect(errors).toEqual({
+      name: "같은 이름의 장소가 이미 있습니다.",
+      atmosphere: "4000자를 넘을 수 없습니다.",
+    });
+  });
+
+  it("keeps a style's own save apart from a change made elsewhere", () => {
+    const before = style("s1", "Noir", { color_palette: "grey" });
+    const sent = { color_palette: "teal" };
+    const base = baseAfterSaveOf(S, before, sent);
+    expect(Reflect.get(base, "color_palette")).toBe("teal");
+    const pending = addPendingOf(S, before, null, sent);
+    expect(foreignFieldsOf(S, base, before, pending)).toEqual([]);
+    expect(pendingShownOf(S, style("s1", "Noir", { color_palette: "teal" }), pending)).toBe(true);
+    const theirs = style("s1", "Noir", { color_palette: "grey", lighting_mood: "hard" });
+    expect(foreignFieldsOf(S, base, theirs, pending)).toEqual(["lighting_mood"]);
+  });
+
+  it("reads another project's items of the kind, and none without the component", () => {
+    const answer = {
+      components: {
+        char: { items: { c1: { id: "c1", name: "Ann" } }, roles: [] },
+        loc: { items: { l1: { id: "l1", name: "Roof", summary: "top" } }, roles: [] },
+      },
+    };
+    expect(foreignItems(L, answer)).toEqual([{ id: "l1", name: "Roof", summary: "top" }]);
+    expect(foreignItems(S, answer)).toEqual([]);
+  });
+
+  it("lists the items for the shared library dialog with their link", () => {
+    const slice = locSliceOf([
+      location("l2", "Roof", { shared_id: "sh1", shared_rev: 3 }),
+      location("l1", "Cafe"),
+    ]);
+    expect(libraryItems(slice)).toEqual([
+      { id: "l1", name: "Cafe", sharedId: null, sharedRev: null },
+      { id: "l2", name: "Roof", sharedId: "sh1", sharedRev: 3 },
+    ]);
   });
 });

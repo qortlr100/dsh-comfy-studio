@@ -39,6 +39,7 @@ function standInRegistry(initial: ServerView[]) {
   let most = 0;
   let calls = 0;
   let gate: Promise<void> | null = null;
+  const declared = new Map<string, string>();
   const registry = {
     async list(): Promise<ServerView[]> {
       calls += 1;
@@ -61,10 +62,19 @@ function standInRegistry(initial: ServerView[]) {
       const server = defined(servers.find((candidate) => candidate.id === id));
       return Promise.resolve({ server, backend, scrub: (text: string) => text });
     },
+    declaredFamily(id: string, folder: string, file: string): Promise<string | null> {
+      return Promise.resolve(declared.get(JSON.stringify([id, folder, file])) ?? null);
+    },
+    declareFamily(id: string, folder: string, file: string, family: string | null): Promise<void> {
+      if (family === null) declared.delete(JSON.stringify([id, folder, file]));
+      else declared.set(JSON.stringify([id, folder, file]), family);
+      return Promise.resolve();
+    },
   };
   return {
     registry,
     backend,
+    declared,
     /** Replace the list and tell the listeners. */
     change(next: ServerView[]): void {
       servers = next;
@@ -109,6 +119,12 @@ describe("the Comfy provider plugin", () => {
       f.context.csCatalog.get({ primitive: "graph", provider: "comfy", target: "aaaaaaaaaa" }),
     );
     expect(entry.description).toContain('"Server aaaaaaaaaa"');
+    // The declared families go to the registry under the entry's server.
+    await entry.declareModelFamily?.("loras", "a.safetensors", "sdxl");
+    expect([...f.registry.declared.keys()]).toEqual([
+      JSON.stringify(["aaaaaaaaaa", "loras", "a.safetensors"]),
+    ]);
+    expect(await entry.declaredModelFamily?.("loras", "a.safetensors")).toBe("sdxl");
   });
 
   it("adds, removes and replaces entries as the registry changes", async () => {

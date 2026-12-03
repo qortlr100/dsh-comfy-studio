@@ -4,10 +4,12 @@
  * rules and every family value are the library's (`@cs/comfy/model-families`); this module only gathers the files and
  * their metadata. The design is `docs/archive/PLAN_4-4.md`.
  *
- * A file's family is told in the order the library fixes: what the user declared (no storage for that exists yet, so
- * that step is always empty), then the file's metadata when the place to run gives it, then the file name. Reading
- * metadata never blocks: at most `maxFiles` files are asked, all within one wait, and a file whose metadata does not
- * come is told by its name.
+ * A file's family is told in the order the library fixes: what the user declared for the file on the place to run
+ * (`GraphLookups.declaredModelFamily`, stored by the server registry; stage 7-4), then the file's metadata when the
+ * place gives it, then the file name. The declarations of every file are read first, and a declared file's metadata
+ * is not asked for. Reading never blocks: the declarations and then at most `maxFiles` metadata reads share one wait,
+ * a declaration that fails or does not come counts as none, and a file whose metadata does not come is told by its
+ * name.
  *
  * @module @cs/workflow/families
  */
@@ -82,16 +84,24 @@ export interface FamilyFindings {
   resolver: FamilyResolver;
   /** The model files of a graph with their families, in node ID order. */
   itemsOf(graph: ApiGraph): GraphModelFamily[];
-  /** `none`: no metadata was asked for; `all`: every file asked answered in time; `some`: not every one did. */
+  /**
+   * `none`: no metadata was asked for although a file is not declared; `all`: every file that is not declared was asked
+   * and answered in time (also when every file is declared); `some`: not every one was or did.
+   */
   metadata: "none" | "all" | "some";
 }
 
-/** How {@link tellFamilies} reads metadata. */
+/** How {@link tellFamilies} reads declarations and metadata. */
 export interface TellOptions {
   /** The most distinct files whose metadata is asked for. */
   maxFiles: number;
-  /** The longest all reads together may take, in milliseconds. */
+  /** The longest all reads together (declarations and metadata) may take, in milliseconds. */
   waitMs: number;
+  /**
+   * Reads the family the user declared for a model file of the place to run; absent or null when the place keeps no
+   * declarations, and then no file is declared. Not cached: a declaration the user just made counts at once.
+   */
+  readDeclared?: ((folder: string, file: string) => Promise<string | null>) | null;
   /** Ends the wait early. */
   signal?: AbortSignal;
 }
@@ -131,12 +141,13 @@ async function settle(reads: readonly Promise<unknown>[], options: TellOptions):
 }
 
 /**
- * Tell the family of every base model and LoRA some graphs load. Never throws: a read that fails or does not answer
- * in time leaves that file to its name.
+ * Tell the family of every base model and LoRA some graphs load. Never throws: a declaration read that fails or does
+ * not answer in time counts as none, and a metadata read that fails or does not answer in time leaves that file to its
+ * name.
  * @param graphs - the graphs.
  * @param readMetadata - reads a model file's safetensors metadata from the place to run; null when the place gives
- *   none, and then every file is told by its name.
- * @param options - how many files to ask about and how long to wait.
+ *   none, and then every file that is not declared is told by its name.
+ * @param options - how many files to ask about, how long to wait, and the reader of the user's declarations.
  * @returns the findings.
  */
 export async function tellFamilies(
@@ -144,6 +155,7 @@ export async function tellFamilies(
   readMetadata: ((folder: string, file: string) => Promise<Record<string, string> | null>) | null,
   options: TellOptions,
 ): Promise<FamilyFindings> {
+  const started = Date.now();
   const distinct = new Map<string, { folder: string; file: string }>();
   for (const graph of graphs) {
     for (const use of familyFileUses(graph)) {
@@ -151,8 +163,29 @@ export async function tellFamilies(
       if (!distinct.has(key)) distinct.set(key, { folder: use.folder, file: use.file });
     }
   }
+
+  const declared = new Map<string, string>();
+  const readDeclared = options.readDeclared ?? null;
+  if (readDeclared !== null) {
+    const reads = [...distinct].map(([key, { folder, file }]) =>
+      Promise.resolve()
+        .then(() => readDeclared(folder, file))
+        .then(
+          (family) =>
+            typeof family === "string" && familyById(family) !== undefined
+              ? declared.set(key, family)
+              : undefined,
+          () => undefined,
+        ),
+    );
+    await settle(reads, options);
+  }
+  // A declaration that comes after the wait is not used: the map is read once, here.
+  const declaredNow = new Map(declared);
+
+  const undeclared = [...distinct].filter(([key]) => !declaredNow.has(key));
   const answers = new Map<string, Record<string, string> | null>();
-  const asked = readMetadata === null ? [] : [...distinct].slice(0, Math.max(0, options.maxFiles));
+  const asked = readMetadata === null ? [] : undeclared.slice(0, Math.max(0, options.maxFiles));
   const reads = asked.map(([key, { folder, file }]) =>
     Promise.resolve()
       .then(() => readMetadata?.(folder, file) ?? null)
@@ -161,17 +194,22 @@ export async function tellFamilies(
         () => undefined,
       ),
   );
-  await settle(reads, options);
+  await settle(reads, { ...options, waitMs: Math.max(0, options.waitMs - (Date.now() - started)) });
+  const answered = new Map(answers);
 
   const known = new Map<string, FileFamily>();
-  /** @returns what is known of a file: from its metadata when that came, else from its name. */
+  /** @returns what is known of a file: its declaration, else its metadata when that came, else its name. */
   const familyOf = (folder: string, file: string): FileFamily => {
     const key = fileKey(folder, file);
     const hit = known.get(key);
     if (hit !== undefined) return hit;
-    const raw = answers.get(key);
+    const raw = answered.get(key);
     const parsed = parseModelMetadata(raw === undefined ? null : raw);
-    const detected = detectFamily({ file, metadata: parsed.metadata });
+    const detected = detectFamily({
+      file,
+      metadata: parsed.metadata,
+      declared: declaredNow.get(key) ?? null,
+    });
     const found: FileFamily = {
       ...detected,
       triggerWords: folder === "loras" ? parsed.triggerWords : [],
@@ -197,11 +235,13 @@ export async function tellFamilies(
         };
       }),
     metadata:
-      readMetadata === null || asked.length === 0
-        ? "none"
-        : answers.size === asked.length && asked.length === distinct.size
-          ? "all"
-          : "some",
+      distinct.size > 0 && undeclared.length === 0
+        ? "all"
+        : readMetadata === null || asked.length === 0
+          ? "none"
+          : answered.size === asked.length && asked.length === undeclared.length
+            ? "all"
+            : "some",
   };
 }
 
@@ -210,14 +250,19 @@ export async function tellFamilies(
  * @returns the files as the wire lists them (`ModelFileFamily`): the file name on one line, cut short.
  */
 export function modelFileFamilies(items: readonly GraphModelFamily[]): ModelFileFamily[] {
-  return items.map((item) => ({
-    node: item.nodeId,
-    input: item.input,
-    file: inline(item.file),
-    family: item.familyId,
-    family_name: familyById(item.familyId)?.name ?? null,
-    evidence: item.evidence,
-  }));
+  return items.map((item) => {
+    const file = inline(item.file);
+    return {
+      node: item.nodeId,
+      input: item.input,
+      folder: item.folder,
+      file,
+      intact: file === item.file,
+      family: item.familyId,
+      family_name: familyById(item.familyId)?.name ?? null,
+      evidence: item.evidence,
+    };
+  });
 }
 
 /**

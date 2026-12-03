@@ -198,6 +198,24 @@ export interface GraphLookups {
    * @throws Error when the server cannot be reached or the path leaves the library.
    */
   readSavedWorkflow?(path: string): Promise<JsonValue | null>;
+  /**
+   * The family the user declared for one model file of this place (the first step of the order `@cs/comfy/model-families`
+   * tells a family by). It never reaches the server and holds no secret.
+   * @param folder - a model folder (`checkpoints`, `diffusion_models`, `loras`).
+   * @param file - a model file in it, as `listModelFiles` names it.
+   * @returns the declared family's ID, or null when none is declared.
+   */
+  declaredModelFamily?(folder: string, file: string): Promise<string | null>;
+  /**
+   * Declare the family of one model file of this place, or remove the declaration. Only the user declares: no agent tool
+   * calls this. It never reaches the server and holds no secret.
+   * @param folder - a model folder that has families (`checkpoints`, `diffusion_models`, `loras`).
+   * @param file - a model file in it: one line, as `listModelFiles` names it.
+   * @param family - a family ID of `@cs/comfy/model-families`; null removes the declaration.
+   * @throws Error when the folder has no families, the family is unknown, the file name is not one line or too long, or
+   *   the place holds too many declarations already.
+   */
+  declareModelFamily?(folder: string, file: string, family: string | null): Promise<void>;
 }
 
 /** What a run needs from its caller. */

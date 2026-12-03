@@ -1,6 +1,6 @@
 // The list column: the search box, the ways to bring a workflow in (a file, another project, a
 // run a server remembers), and every workflow with its node and field counts, its default place
-// and, for a variant, its parent. Test handles: `data-cs-wf-import`, `-copy`, `-import-run`.
+// and, for a variant, its parent. Test handles: `data-cs-wf-import`, `-copy`, `-import-run`, `-library`.
 
 import { Button, IconSearchOutlineRegular, Input } from "@deepseek-ai/dsh-client-ui-primitives";
 import { EmptyState, Spinner, cx } from "@cs/ui-kit";
@@ -26,6 +26,7 @@ export interface ListPaneProps {
   onImportRun: () => void;
   onImportSaved: () => void;
   onCopy: () => void;
+  onLibrary: () => void;
 }
 
 /**
@@ -46,6 +47,7 @@ export function ListPane({
   onImportRun,
   onImportSaved,
   onCopy,
+  onLibrary,
 }: ListPaneProps) {
   return (
     <div className={styles.root}>
@@ -81,6 +83,9 @@ export function ListPane({
           </Button>
           <Button variant="outline" size="sm" data-cs-wf-copy="" onClick={onCopy}>
             {strings.list.copyFrom}
+          </Button>
+          <Button variant="outline" size="sm" data-cs-wf-library="" onClick={onLibrary}>
+            {strings.list.library}
           </Button>
         </div>
       </div>

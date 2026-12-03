@@ -18,7 +18,12 @@ export function apply(ctx: Context): void {
   const shell = ctx.csShell;
   const injected: GenerationInjected = {
     actions: createGenerationActions(shell),
-    hooks: { project: shell.project, progress: shell.progress, catalog: shell.catalog },
+    hooks: {
+      project: shell.project,
+      progress: shell.progress,
+      catalog: shell.catalog,
+      operations: shell.operations,
+    },
   };
   ctx.slots.inject(CENTER_VIEW_SLOT, () =>
     ctx.slots.register(

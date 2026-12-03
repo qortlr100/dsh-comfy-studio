@@ -1,7 +1,14 @@
 import type { ProjectRecord } from "@cs/project/types";
 import type { CitationInput, ProjectFeed, RunCall } from "@cs/ui-shell/service";
 import { describe, expect, it } from "vitest";
-import { createCharacterActions, type CharacterShell } from "./actions.ts";
+import { createReferenceActions, type ReferenceShell } from "./actions.ts";
+import { KINDS } from "./kinds.ts";
+import type { KindDescriptor } from "./kinds.ts";
+
+/** The character actions, as the cases below were first written for. */
+function createCharacterActions(shell: ReferenceShell) {
+  return createReferenceActions(shell, KINDS.character);
+}
 
 function isRecordId(value: string): value is ProjectRecord["id"] {
   return value !== "";
@@ -55,7 +62,7 @@ function fakeShell(
   };
   /** When set, each accepted run is followed by the user opening this project (null: going home). */
   let openAfterRunId: string | null | undefined;
-  const shell: CharacterShell = {
+  const shell: ReferenceShell = {
     project: { getSnapshot: () => feed, subscribe: () => () => undefined },
     api: {
       run(call) {
@@ -188,7 +195,7 @@ describe("copy, delete and the reads of other projects", () => {
     ]);
   });
 
-  it("projects lists the others and charactersOf reads a state", async () => {
+  it("projects lists the others and itemsOf reads a state", async () => {
     const { shell, gets } = fakeShell({
       answers: {
         "/api/cs/projects": [
@@ -200,9 +207,7 @@ describe("copy, delete and the reads of other projects", () => {
     });
     const actions = createCharacterActions(shell);
     await expect(actions.projects()).resolves.toEqual([{ id: "p2", title: "Other" }]);
-    await expect(actions.charactersOf("p2")).resolves.toEqual([
-      { id: "c1", name: "Ann", summary: "" },
-    ]);
+    await expect(actions.itemsOf("p2")).resolves.toEqual([{ id: "c1", name: "Ann", summary: "" }]);
     expect(gets[1]).toEqual({ path: "/api/cs/state", query: { project: "p2" } });
   });
 
@@ -210,7 +215,7 @@ describe("copy, delete and the reads of other projects", () => {
     const { shell, failures } = fakeShell({ answers: { "/api/cs/projects": { nope: 1 } } });
     const actions = createCharacterActions(shell);
     await expect(actions.projects()).resolves.toBeNull();
-    await expect(actions.charactersOf("p2")).resolves.toBeNull();
+    await expect(actions.itemsOf("p2")).resolves.toBeNull();
     expect(failures).toHaveLength(2);
   });
 });
@@ -237,5 +242,73 @@ describe("failures", () => {
     const { shell, cited } = fakeShell();
     createCharacterActions(shell).cite("c1", "서연");
     expect(cited).toEqual([{ kind: "character", id: "c1", label: "서연" }]);
+  });
+});
+
+describe("locations and styles", () => {
+  const cases: [KindDescriptor, string, string][] = [
+    [KINDS.location, "loc", "location"],
+    [KINDS.style, "style", "style"],
+  ];
+
+  it.each(cases)(
+    "%s: every call names the item by the kind's own parameter",
+    async (kind, prefix, param) => {
+      const { shell, runs } = fakeShell();
+      const actions = createReferenceActions(shell, kind);
+      await actions.create("Roof", "");
+      await actions.saveProfile("i1", "Roof", { summary: "top" });
+      await actions.setPortrait("i1", "Roof", "a1");
+      await actions.clearPortrait("i1", "Roof");
+      await actions.remove("i1", "Roof");
+      await actions.removeReference("i1", "Roof", "a1");
+      await actions.setReference("i1", "Roof", "a1", { note: "n" });
+      await actions.setRoles([{ key: null, label: "새 역할" }]);
+      await actions.copy("p2", "i9", null);
+      expect(runs.map((call) => [call.operation, call.params])).toEqual([
+        [`${prefix}.create`, { name: "Roof" }],
+        [`${prefix}.update`, { [param]: "i1", changes: { summary: "top" } }],
+        [`${prefix}.update`, { [param]: "i1" }],
+        [`${prefix}.update`, { [param]: "i1", clear_portrait: true }],
+        [`${prefix}.delete`, { [param]: "i1" }],
+        [`${prefix}.remove_reference`, { [param]: "i1" }],
+        [`${prefix}.set_reference`, { [param]: "i1", note: "n" }],
+        [`${prefix}.set_roles`, { roles: [{ label: "새 역할" }] }],
+        [`${prefix}.copy`, { from_project: "p2", [param]: "i9" }],
+      ]);
+    },
+  );
+
+  it.each(cases)(
+    "%s: chunks references by twelve and cites its own kind",
+    async (kind, prefix, param) => {
+      const { shell, runs, cited } = fakeShell();
+      const actions = createReferenceActions(shell, kind);
+      const assets = Array.from({ length: 13 }, (_, index) => `a${String(index)}`);
+      await expect(actions.addReferences("i1", "Roof", assets, "wide", "")).resolves.toBe(true);
+      expect(runs.map((call) => [call.operation, call.params, call.inputs?.length])).toEqual([
+        [`${prefix}.add_references`, { [param]: "i1", role: "wide" }, 12],
+        [`${prefix}.add_references`, { [param]: "i1", role: "wide" }, 1],
+      ]);
+      actions.cite("i1", "Roof");
+      expect(cited).toEqual([{ kind: kind.citeKind, id: "i1", label: "Roof" }]);
+      expect(kind.citeKind).toBe(param);
+    },
+  );
+
+  it("reads another project's locations from its state", async () => {
+    const { shell } = fakeShell({
+      answers: {
+        "/api/cs/state": {
+          components: {
+            char: { items: { c1: { id: "c1", name: "Ann" } } },
+            loc: { items: { l1: { id: "l1", name: "Roof" } } },
+          },
+        },
+      },
+    });
+    await expect(createReferenceActions(shell, KINDS.location).itemsOf("p2")).resolves.toEqual([
+      { id: "l1", name: "Roof", summary: "" },
+    ]);
   });
 });

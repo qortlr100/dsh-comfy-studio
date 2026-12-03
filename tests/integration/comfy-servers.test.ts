@@ -105,6 +105,7 @@ function routesOf(page: Page, answers: string[]) {
     models: (id: string, folder: string) =>
       call<Record<string, unknown>>("GET", `${SERVER_ROUTES.models}?id=${id}&folder=${folder}`),
     folders: () => call<{ folders: string[] }>("GET", SERVER_ROUTES.folders),
+    family: (body: unknown) => call<Record<string, unknown>>("POST", SERVER_ROUTES.family, body),
   };
 }
 
@@ -144,10 +145,38 @@ test("servers are saved, tested, listed and deleted through the routes; a key st
           version: VERSION,
           devices: [DEVICE],
         });
-        expect((await routes.models(desk.id, "loras")).body).toEqual({
-          supported: true,
-          ok: true,
-          files: LORAS,
+        // The loras folder has families: one entry per file, in the files' order, and the choices.
+        const listed = (await routes.models(desk.id, "loras")).body;
+        expect(listed).toMatchObject({ supported: true, ok: true, files: LORAS });
+        const choices = listed["choices"];
+        expect(Array.isArray(choices) && choices.length > 0).toBe(true);
+        expect(listed["families"]).toEqual(
+          LORAS.map((file) => ({
+            file,
+            family: expect.toBeOneOf([null, expect.any(String)]),
+            evidence: expect.toBeOneOf(["filename", "unknown", "conflict"]),
+            detected: expect.toBeOneOf([null, expect.any(String)]),
+          })),
+        );
+        // Declaring a family shows in the listing as `declared`; null clears it.
+        const pick: unknown = Array.isArray(choices) ? choices[0] : null;
+        const familyId =
+          typeof pick === "object" && pick !== null && "id" in pick ? String(pick.id) : "";
+        const declared = LORAS[0] ?? "";
+        const declare = (family: string | null) =>
+          routes.family({ id: desk.id, folder: "loras", file: declared, family });
+        expect((await declare(familyId)).body).toEqual({ ok: true });
+        const afterDeclare: unknown = (await routes.models(desk.id, "loras")).body["families"];
+        expect(Array.isArray(afterDeclare) ? afterDeclare[0] : null).toMatchObject({
+          file: declared,
+          family: familyId,
+          evidence: "declared",
+        });
+        expect((await declare(null)).body).toEqual({ ok: true });
+        const afterClear: unknown = (await routes.models(desk.id, "loras")).body["families"];
+        expect(Array.isArray(afterClear) ? afterClear[0] : null).toMatchObject({
+          file: declared,
+          evidence: expect.not.stringMatching(/^declared$/),
         });
 
         // The server now wants a key: the test fails until the key is saved, then passes with it.

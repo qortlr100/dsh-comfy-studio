@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { FormState } from "./contract.ts";
 import { runpodView, serverView } from "./fixtures.ts";
 import {
+  AUTO_FAMILY,
   addressProblem,
   buildDraft,
   changeKind,
   checkForm,
   defaultFolder,
   emptyForm,
+  familyRows,
   filterFiles,
   formOf,
   hasProblems,
@@ -268,5 +270,46 @@ describe("rows and the model view", () => {
     expect(defaultFolder(["loras", "checkpoints"])).toBe("checkpoints");
     expect(defaultFolder(["loras", "vae"])).toBe("loras");
     expect(defaultFolder([])).toBeNull();
+  });
+});
+
+describe("familyRows", () => {
+  const choices = [
+    { id: "flux1", name: "FLUX.1" },
+    { id: "sdxl", name: "SDXL" },
+  ];
+
+  it("is empty without family entries (a folder without families, an older host)", () => {
+    expect(familyRows(undefined, undefined).size).toBe(0);
+    expect(familyRows(undefined, choices).size).toBe(0);
+  });
+
+  it("names the family in force and selects only a declared one", () => {
+    const rows = familyRows(
+      [
+        { file: "a", family: "flux1", evidence: "declared", detected: null },
+        { file: "b", family: "sdxl", evidence: "filename", detected: "sdxl" },
+        { file: "c", family: null, evidence: "unknown", detected: null },
+        { file: "d", family: "flux1", evidence: "declared", detected: "sdxl" },
+        { file: "e", family: "zzz", evidence: "declared", detected: null },
+      ],
+      choices,
+    );
+    expect(rows.get("a")).toEqual({
+      name: "FLUX.1",
+      evidence: "declared",
+      selected: "flux1",
+      detectedName: null,
+    });
+    expect(rows.get("b")).toMatchObject({ name: "SDXL", selected: AUTO_FAMILY });
+    expect(rows.get("c")).toEqual({
+      name: null,
+      evidence: "unknown",
+      selected: AUTO_FAMILY,
+      detectedName: null,
+    });
+    expect(rows.get("d")).toMatchObject({ selected: "flux1", detectedName: "SDXL" });
+    // A family the choices no longer list shows its ID rather than nothing.
+    expect(rows.get("e")?.name).toBe("zzz");
   });
 });

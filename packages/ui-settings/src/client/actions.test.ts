@@ -184,8 +184,44 @@ describe("createServerActions", () => {
     const bad = actions.models("abcde12345", "loras");
     calls[2]?.resolve({ supported: true, ok: true, files: [1] });
     expect(await bad).toMatchObject({ status: "failed", failure: { code: "malformed" } });
+    const withFamilies = actions.models("abcde12345", "loras");
+    calls[3]?.resolve({
+      supported: true,
+      ok: true,
+      files: ["a.safetensors"],
+      families: [{ file: "a.safetensors", family: null, evidence: "unknown", detected: null }],
+      choices: [{ id: "flux1", name: "FLUX.1" }],
+    });
+    expect(await withFamilies).toMatchObject({ status: "ok" });
+    const badFamilies = actions.models("abcde12345", "loras");
+    calls[4]?.resolve({ supported: true, ok: true, files: ["a"], families: [{ file: "a" }] });
+    expect(await badFamilies).toMatchObject({ status: "failed", failure: { code: "malformed" } });
     const folders = actions.folders();
-    calls[3]?.resolve({ folders: ["checkpoints", "loras"] });
+    calls[5]?.resolve({ folders: ["checkpoints", "loras"] });
     expect(await folders).toEqual({ status: "ok", value: ["checkpoints", "loras"] });
+  });
+
+  it("posts a family declaration and checks the answer", async () => {
+    const { shell, calls } = gatedShell();
+    const actions = createServerActions(shell);
+    const done = actions.declareFamily("abcde12345", "loras", "a.safetensors", "flux1");
+    expect(calls[0]).toMatchObject({
+      method: "post",
+      path: SERVER_ROUTES.family,
+      payload: { id: "abcde12345", folder: "loras", file: "a.safetensors", family: "flux1" },
+    });
+    calls[0]?.resolve({ ok: true });
+    expect(await done).toEqual({ status: "ok", value: true });
+    const cleared = actions.declareFamily("abcde12345", "loras", "a.safetensors", null);
+    expect(calls[1]).toMatchObject({ payload: { family: null } });
+    calls[1]?.resolve({});
+    expect(await cleared).toMatchObject({ status: "failed", failure: { code: "malformed" } });
+    const refused = actions.declareFamily("abcde12345", "loras", "a.safetensors", "flux1");
+    calls[2]?.reject(apiFailure("too_many_families", "limit"));
+    expect(await refused).toMatchObject({
+      status: "failed",
+      failure: { code: "too_many_families", message: errorSentence("too_many_families") },
+    });
+    expect(errorSentence("too_many_families")).not.toBe(errorSentence("no_such_code"));
   });
 });
