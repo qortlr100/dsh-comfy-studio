@@ -13,7 +13,14 @@ import type { ContentBlock } from "@deepseek-ai/dsh-llm";
 import { defineTool, type ToolDefinition, type ToolRunContext } from "@deepseek-ai/dsh-tools";
 import { z } from "zod";
 import type { CallOrigin, ProposeOutcome, PresetStore } from "./store.ts";
-import { PRESET_LIMITS, PRESET_SKILL_PREFIX, PRESET_TOOLS } from "./types.ts";
+import {
+  PRESET_CONTEXT_LIMITS,
+  PRESET_KINDS,
+  PRESET_LIMITS,
+  PRESET_ROLES,
+  PRESET_SKILL_PREFIX,
+  PRESET_TOOLS,
+} from "./types.ts";
 
 /** What the tools call. */
 export interface PresetToolDeps {
@@ -79,6 +86,49 @@ const EDITS = {
   },
 } as const;
 
+/** The context tag parameters, shared by both tools. */
+const TAGS = {
+  families: {
+    type: "array",
+    items: { type: "string" },
+    description:
+      `Model family IDs the preset is about (at most ${String(PRESET_CONTEXT_LIMITS.perField)}), as the ` +
+      "workflow family guide names them. On an update this is the whole new list; an empty list removes the tag. " +
+      "A call with any tag is always a proposal.",
+  },
+  roles: {
+    type: "array",
+    items: { type: "string", enum: [...PRESET_ROLES] },
+    description:
+      "Roles the preset is for. On an update this is the whole new list; an empty list removes the tag. " +
+      "A call with any tag is always a proposal.",
+  },
+  kinds: {
+    type: "array",
+    items: { type: "string", enum: [...PRESET_KINDS] },
+    description:
+      "Kinds of work the preset is for. On an update this is the whole new list; an empty list removes the tag. " +
+      "A call with any tag is always a proposal.",
+  },
+} as const;
+
+/**
+ * The tag arguments of a call, copied so that a field not given stays out.
+ * @param args - the call's arguments.
+ * @returns the given tag lists.
+ */
+function tagsOf(args: {
+  families?: string[] | undefined;
+  roles?: string[] | undefined;
+  kinds?: string[] | undefined;
+}): { families?: string[]; roles?: string[]; kinds?: string[] } {
+  return {
+    ...(args.families === undefined ? {} : { families: args.families }),
+    ...(args.roles === undefined ? {} : { roles: args.roles }),
+    ...(args.kinds === undefined ? {} : { kinds: args.kinds }),
+  };
+}
+
 const NOTE = {
   type: "string",
   required: true,
@@ -90,8 +140,9 @@ export const UPDATE_DESCRIPTION =
   "Change one of the user's saved presets (rules and notes). The call normally writes a proposal that the user " +
   "accepts or rejects in the app; nothing changes until then, and the decision reaches you in a later step, so do " +
   "not repeat the call. Read the preset with the skill tool first and copy each old_text exactly. Prefer short " +
-  "edits placed where they belong over a whole new content. Record only what is confirmed and durable, never " +
-  "one-off circumstances. When the preset has auto-improve on, a call with edits only is applied at once.";
+  "edits over a whole new content. Record only what is confirmed and durable, never one-off circumstances. A call with edits only is applied at once when the " +
+  "preset has auto-improve on. Optional families, roles and kinds tag what it is for; a call with any tag is " +
+  "always a proposal.";
 
 /** The description of `cs_preset_create`. */
 export const CREATE_DESCRIPTION =
@@ -99,7 +150,8 @@ export const CREATE_DESCRIPTION =
   "proposal that the user accepts or rejects in the app; nothing exists until then, and the decision reaches you " +
   "in a later step, so do not repeat the call. Before creating one, check the skill list for a preset that covers " +
   "the topic and change that one with cs_preset_update instead. Record only what is confirmed and durable, never " +
-  "one-off circumstances. The description says when the preset applies.";
+  "one-off circumstances. The description says when the preset applies. " +
+  "Optional families, roles and kinds tag what the preset is for.";
 
 /**
  * The result of a call that the store answered.
@@ -233,6 +285,7 @@ export function presetTools(deps: PresetToolDeps): ToolDefinition[] {
           type: "string",
           description: "A new one-line description of when the preset applies.",
         },
+        ...TAGS,
         note: NOTE,
       },
       output,
@@ -245,6 +298,7 @@ export function presetTools(deps: PresetToolDeps): ToolDefinition[] {
             ...(args.content === undefined ? {} : { content: args.content }),
             ...(args.name === undefined ? {} : { name: args.name }),
             ...(args.description === undefined ? {} : { description: args.description }),
+            ...tagsOf(args),
           },
           originOf(deps, exec),
         );
@@ -267,6 +321,7 @@ export function presetTools(deps: PresetToolDeps): ToolDefinition[] {
           description:
             "Keep the whole text in every conversation's context; only for short notes. Default false.",
         },
+        ...TAGS,
         note: NOTE,
       },
       output,
@@ -278,6 +333,7 @@ export function presetTools(deps: PresetToolDeps): ToolDefinition[] {
             content: args.content,
             note: args.note,
             ...(args.inline === undefined ? {} : { inline: args.inline }),
+            ...tagsOf(args),
           },
           originOf(deps, exec),
         );

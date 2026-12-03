@@ -72,6 +72,28 @@ function fakeReader() {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("createPresetStore", () => {
+  it("reads the list answer with the families the editor offers, and the bare list of an older host", async () => {
+    const fake = fakeReader();
+    const store = createPresetStore(fake.reader);
+    const done = store.refresh();
+    await tick();
+    fake.answer(PRESET_ROUTES.list, {
+      presets: [info("a", "A")],
+      family_choices: [{ id: "sdxl", name: "SDXL" }, { nope: true }],
+    });
+    fake.answer(PRESET_ROUTES.proposals, []);
+    await done;
+    expect(store.getSnapshot().familyChoices).toEqual([{ id: "sdxl", name: "SDXL" }]);
+    expect(store.getSnapshot().presets?.map((preset) => preset.id)).toEqual(["a"]);
+    const older = createPresetStore(fake.reader);
+    const again = older.refresh();
+    await tick();
+    fake.answer(PRESET_ROUTES.list, [info("b", "B")]);
+    fake.answer(PRESET_ROUTES.proposals, []);
+    await again;
+    expect(older.getSnapshot()).toMatchObject({ phase: "ready", familyChoices: [] });
+  });
+
   it("reads the list and the proposals and tells its listeners", async () => {
     const fake = fakeReader();
     const store = createPresetStore(fake.reader);

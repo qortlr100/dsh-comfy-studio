@@ -2,9 +2,9 @@
 // the list rows, the proposals with what they would change, the editor's draft and its checks,
 // and what a chat's tool call or turn shows of its proposals. No React, no network.
 
-import { PRESET_LIMITS } from "@cs/preset/types";
+import { PRESET_CONTEXT_LIMITS, PRESET_LIMITS } from "@cs/preset/types";
 import type { Preset, PresetInfo, PresetProposal, PresetUpdateBody } from "@cs/preset/types";
-import type { PresetRow, ProposalChange, ProposalView } from "./contract.ts";
+import type { PresetRow, ProposalChange, ProposalView, TagChange } from "./contract.ts";
 import type { PresetToolMeta } from "./guards.ts";
 
 /** Decided proposals the view lists under the pending ones. */
@@ -52,23 +52,52 @@ export function presetRows(
     enabled: preset.enabled,
     inline: preset.inline,
     autoImprove: preset.auto_improve,
+    families: preset.families ?? [],
+    roles: preset.roles ?? [],
+    kinds: preset.kinds ?? [],
     chars: preset.chars,
     pending: pending.get(preset.id) ?? 0,
     updatedAt: preset.updated_at,
   }));
 }
 
+/** The tag fields, in the order they are drawn. */
+const TAG_FIELDS = ["families", "roles", "kinds"] as const;
+
 /**
  * @param proposal - a proposal.
+ * @param current - the preset it changes as the list has it now; given only for a pending update, so a decided
+ *   proposal does not show a "before" that is no longer the one it replaced.
+ * @returns the tag fields it sets, each with its list before when known.
+ */
+function tagChangesOf(proposal: PresetProposal, current: PresetInfo | undefined): TagChange[] {
+  const changes: TagChange[] = [];
+  for (const field of TAG_FIELDS) {
+    const after = proposal[field];
+    if (after === undefined) continue;
+    if (proposal.action === "create" && after.length === 0) continue;
+    changes.push({
+      field,
+      before: proposal.action === "update" && current !== undefined ? (current[field] ?? []) : null,
+      after,
+    });
+  }
+  return changes;
+}
+
+/**
+ * @param proposal - a proposal.
+ * @param current - the preset it changes as the list has it now, for a pending update; else undefined.
  * @returns what it would change (or changed).
  */
-export function changeOf(proposal: PresetProposal): ProposalChange {
+export function changeOf(proposal: PresetProposal, current?: PresetInfo): ProposalChange {
   return {
     edits: proposal.edits !== undefined && proposal.edits.length > 0 ? proposal.edits : null,
     content: proposal.content ?? null,
     name: proposal.name ?? null,
     description: proposal.description ?? null,
     inline: proposal.action === "create" ? (proposal.inline ?? false) : null,
+    tags: tagChangesOf(proposal, current),
   };
 }
 
@@ -91,7 +120,7 @@ export function proposalView(
     note: proposal.note,
     status: proposal.status,
     error: proposal.status === "failed" ? (proposal.error ?? null) : null,
-    change: changeOf(proposal),
+    change: changeOf(proposal, proposal.status === "pending" ? current : undefined),
     session: proposal.session,
     turn: proposal.turn,
     createdAt: proposal.created_at,
@@ -160,6 +189,28 @@ export interface PresetDraft {
   readonly enabled: boolean;
   readonly inline: boolean;
   readonly autoImprove: boolean;
+  /** The context tags the user picked; empty for none. */
+  readonly families: readonly string[];
+  readonly roles: readonly string[];
+  readonly kinds: readonly string[];
+}
+
+/**
+ * @param a - a list of tags.
+ * @param b - a list of tags.
+ * @returns whether both hold the same values, whatever their order.
+ */
+export function sameTags(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value) => b.includes(value));
+}
+
+/**
+ * @param list - the tags picked.
+ * @param value - one tag.
+ * @returns the list with the tag taken out when it was in, else with it added at the end.
+ */
+export function toggleTag(list: readonly string[], value: string): string[] {
+  return list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value];
 }
 
 /** The draft of a new preset: empty, switched on, read on demand, no automatic changes. */
@@ -170,6 +221,9 @@ export const NEW_DRAFT: PresetDraft = {
   enabled: true,
   inline: false,
   autoImprove: false,
+  families: [],
+  roles: [],
+  kinds: [],
 };
 
 /**
@@ -184,6 +238,9 @@ export function draftOf(preset: Preset): PresetDraft {
     enabled: preset.enabled,
     inline: preset.inline,
     autoImprove: preset.auto_improve,
+    families: preset.families ?? [],
+    roles: preset.roles ?? [],
+    kinds: preset.kinds ?? [],
   };
 }
 
@@ -204,6 +261,9 @@ export function draftAfterSave(sent: PresetDraft, now: PresetDraft, saved: Prese
     enabled: now.enabled === sent.enabled ? stored.enabled : now.enabled,
     inline: now.inline === sent.inline ? stored.inline : now.inline,
     autoImprove: now.autoImprove === sent.autoImprove ? stored.autoImprove : now.autoImprove,
+    families: sameTags(now.families, sent.families) ? stored.families : now.families,
+    roles: sameTags(now.roles, sent.roles) ? stored.roles : now.roles,
+    kinds: sameTags(now.kinds, sent.kinds) ? stored.kinds : now.kinds,
   };
 }
 
@@ -224,6 +284,10 @@ export function draftChanges(base: Preset, draft: PresetDraft): PresetChanges {
   if (draft.enabled !== base.enabled) changes.enabled = draft.enabled;
   if (draft.inline !== base.inline) changes.inline = draft.inline;
   if (draft.autoImprove !== base.auto_improve) changes.auto_improve = draft.autoImprove;
+  // A field sends its whole list; an empty one removes the tag.
+  if (!sameTags(draft.families, base.families ?? [])) changes.families = [...draft.families];
+  if (!sameTags(draft.roles, base.roles ?? [])) changes.roles = [...draft.roles];
+  if (!sameTags(draft.kinds, base.kinds ?? [])) changes.kinds = [...draft.kinds];
   return changes;
 }
 
@@ -255,13 +319,14 @@ export function absorbStored(state: EditState, stored: Preset): EditState {
 }
 
 /** Why a field of the draft cannot be saved. */
-export type DraftProblem = "required" | "tooLong" | "oneLine";
+export type DraftProblem = "required" | "tooLong" | "oneLine" | "tooMany";
 
 /** The problems of a draft, by field; a field without one is absent. */
 export interface DraftProblems {
   readonly name?: DraftProblem;
   readonly description?: DraftProblem;
   readonly content?: DraftProblem;
+  readonly families?: DraftProblem;
 }
 
 /** @returns whether the text holds a line break or another control character. */
@@ -290,6 +355,7 @@ export function draftProblems(draft: PresetDraft): DraftProblems {
   else if (description.length > PRESET_LIMITS.descriptionChars) problems.description = "tooLong";
   if (draft.content.trim() === "") problems.content = "required";
   else if (draft.content.length > PRESET_LIMITS.contentChars) problems.content = "tooLong";
+  if (draft.families.length > PRESET_CONTEXT_LIMITS.perField) problems.families = "tooMany";
   return problems;
 }
 

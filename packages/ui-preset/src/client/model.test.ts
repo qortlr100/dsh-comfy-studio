@@ -1,5 +1,5 @@
 import type { Preset, PresetInfo, PresetProposal } from "@cs/preset/types";
-import { PRESET_LIMITS } from "@cs/preset/types";
+import { PRESET_CONTEXT_LIMITS, PRESET_LIMITS } from "@cs/preset/types";
 import { describe, expect, it } from "vitest";
 import {
   FOLD_CHARS,
@@ -19,6 +19,8 @@ import {
   proposalSections,
   proposalView,
   proposalsOfTurn,
+  sameTags,
+  toggleTag,
   toolRowOf,
 } from "./model.ts";
 import { readPresetMeta } from "./guards.ts";
@@ -139,6 +141,7 @@ describe("proposalView and changeOf", () => {
       name: "Owl rules",
       description: "",
       inline: false,
+      tags: [],
     });
     // An accepted create names the preset it made.
     expect(
@@ -321,5 +324,73 @@ describe("proposalsOfTurn", () => {
       proposal("other-session", { session: "s2" }),
     ];
     expect(proposalsOfTurn(list, "s1", 1).map((entry) => entry.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("context tags", () => {
+  it("puts the tags of a preset in its row, and an old entry has none", () => {
+    const rows = presetRows(
+      [
+        info("a", "A", { kinds: ["shot"], roles: ["planner", "producer"], families: ["sdxl"] }),
+        info("b", "B"),
+      ],
+      [],
+    );
+    expect(rows[0]).toMatchObject({
+      kinds: ["shot"],
+      roles: ["planner", "producer"],
+      families: ["sdxl"],
+    });
+    expect(rows[1]).toMatchObject({ kinds: [], roles: [], families: [] });
+  });
+
+  it("sends only the tag fields the draft changes, whole, and an empty list removes", () => {
+    const base = preset({ kinds: ["shot"], roles: ["writer", "planner"] });
+    const same = { ...draftOf(base), roles: ["planner", "writer"] };
+    expect(draftChanges(base, same)).toEqual({});
+    expect(
+      draftChanges(base, { ...draftOf(base), kinds: [], families: ["sdxl", "flux1"] }),
+    ).toEqual({ kinds: [], families: ["sdxl", "flux1"] });
+    expect(sameTags(["a", "b"], ["b", "a"])).toBe(true);
+    expect(toggleTag(["a"], "b")).toEqual(["a", "b"]);
+    expect(toggleTag(["a", "b"], "a")).toEqual(["b"]);
+  });
+
+  it("keeps a tag the user changed while a save was out", () => {
+    const sent = { ...NEW_DRAFT, kinds: ["shot"] };
+    const now = { ...sent, kinds: ["shot", "audio"] };
+    expect(draftAfterSave(sent, now, preset({ kinds: ["shot"] })).kinds).toEqual(["shot", "audio"]);
+    expect(draftAfterSave(sent, sent, preset({ kinds: ["shot"] })).kinds).toEqual(["shot"]);
+  });
+
+  it("refuses more families than the limit", () => {
+    const many = Array.from(
+      { length: PRESET_CONTEXT_LIMITS.perField + 1 },
+      (_, index) => `f${String(index)}`,
+    );
+    expect(draftProblems({ ...NEW_DRAFT, name: "n", content: "c", families: many })).toEqual({
+      families: "tooMany",
+    });
+  });
+
+  it("shows a proposal's tag change with the list before only while it waits", () => {
+    const tagged = proposal("t1", {
+      kinds: ["character"],
+      roles: [],
+    });
+    delete tagged.edits;
+    const list = [info("a", "A", { kinds: ["shot"], roles: ["writer"] })];
+    expect(proposalView(tagged, list).change.tags).toEqual([
+      { field: "roles", before: ["writer"], after: [] },
+      { field: "kinds", before: ["shot"], after: ["character"] },
+    ]);
+    expect(proposalView({ ...tagged, status: "accepted" }, list).change.tags[0]?.before).toBeNull();
+    const create = proposal("t2", {
+      action: "create",
+      preset: null,
+      roles: ["director"],
+      kinds: [],
+    });
+    expect(changeOf(create).tags).toEqual([{ field: "roles", before: null, after: ["director"] }]);
   });
 });

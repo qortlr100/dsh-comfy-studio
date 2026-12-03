@@ -2,10 +2,12 @@
 // preset with its name, description, switches as tags and its pending proposals.
 // Test handles: `data-cs-preset-list`, `data-cs-preset-proposals-open`,
 // `data-cs-preset-pending-count`, `data-cs-preset-row="<id>"`,
-// `data-cs-preset-row-tag="enabled|disabled|inline|auto_improve|pending"`.
+// `data-cs-preset-row-tag="enabled|disabled|inline|auto_improve|pending"`, `data-cs-preset-tags`
+// (the context tags of a row that has any; each is `data-cs-preset-tag="families|roles|kinds:<value>"`).
 
 import { Tag } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { TagTone } from "@deepseek-ai/dsh-client-ui-primitives";
+import type { PresetFamilyChoice } from "@cs/preset/types";
 import { cx } from "@cs/ui-kit";
 import type { PresetRow } from "./contract.ts";
 import styles from "./PresetList.module.css";
@@ -20,6 +22,8 @@ export type Selection =
 
 export interface PresetListProps {
   rows: readonly PresetRow[];
+  /** The families' names, for the tags. */
+  familyChoices: readonly PresetFamilyChoice[];
   /** Every pending proposal, of any preset or a new one. */
   pendingTotal: number;
   selection: Selection;
@@ -40,8 +44,24 @@ function RowTag({ tag, tone, text }: { tag: string; tone: TagTone; text: string 
  * @param props - the rows, the pending total, the selection and its callback.
  * @returns the element.
  */
-export function PresetList({ rows, pendingTotal, selection, onSelect }: PresetListProps) {
+export function PresetList({
+  rows,
+  familyChoices,
+  pendingTotal,
+  selection,
+  onSelect,
+}: PresetListProps) {
   const l = strings.list;
+  const c = strings.context;
+  /** The context tags of a row, with their labels, kinds first (the order the agent's line has). */
+  const tagsOf = (row: PresetRow): Array<{ key: string; label: string }> => [
+    ...row.kinds.map((value) => ({ key: `kinds:${value}`, label: c.kindLabels[value] ?? value })),
+    ...row.roles.map((value) => ({ key: `roles:${value}`, label: c.roleLabels[value] ?? value })),
+    ...row.families.map((value) => ({
+      key: `families:${value}`,
+      label: familyChoices.find((choice) => choice.id === value)?.name ?? value,
+    })),
+  ];
   return (
     <nav className={styles.root} aria-label={l.label} data-cs-preset-list="">
       <button
@@ -82,6 +102,15 @@ export function PresetList({ rows, pendingTotal, selection, onSelect }: PresetLi
                 <span className={styles.name}>{row.name}</span>
                 {row.description !== "" && (
                   <span className={styles.description}>{row.description}</span>
+                )}
+                {tagsOf(row).length > 0 && (
+                  <span className={styles.tags} data-cs-preset-tags="">
+                    {tagsOf(row).map((tag) => (
+                      <span key={tag.key} className={styles.tag} data-cs-preset-tag={tag.key}>
+                        <Tag tone="neutral">{tag.label}</Tag>
+                      </span>
+                    ))}
+                  </span>
                 )}
                 <span className={styles.tags}>
                   {row.enabled ? (

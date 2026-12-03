@@ -7,6 +7,7 @@ const problems: Readonly<Record<DraftProblem, string>> = {
   required: "비워 둘 수 없습니다.",
   tooLong: "너무 깁니다.",
   oneLine: "한 줄로 적습니다.",
+  tooMany: "너무 많이 골랐습니다.",
 };
 
 /** A proposal's status, as a tag says it. */
@@ -26,6 +27,29 @@ const versionSource: Readonly<Record<PresetVersionSource, string>> = {
   restore: "되돌림",
 };
 
+/** @returns the names in quotes, joined. */
+function quoted(names: readonly string[]): string {
+  return names.map((name) => `‘${name}’`).join(", ");
+}
+
+/** The label of each role tag. */
+const roleLabels: Readonly<Record<string, string>> = {
+  director: "디렉터",
+  writer: "작가",
+  planner: "연출자",
+  producer: "제작 작업자",
+  reviewer: "검수자",
+};
+
+/** The label of each kind tag. */
+const kindLabels: Readonly<Record<string, string>> = {
+  character: "캐릭터",
+  location: "장소",
+  style: "화풍",
+  shot: "샷",
+  audio: "오디오",
+};
+
 export const strings = {
   viewLabel: "프리셋",
 
@@ -33,8 +57,15 @@ export const strings = {
     title: "프리셋",
     scope: "프리셋은 이 프로젝트만이 아니라 모든 프로젝트에 적용됩니다.",
     newPreset: "새 프리셋",
-    templates: "기본 메모 넣기",
-    templatesNone: "넣을 기본 메모가 없습니다. 이미 다 있습니다.",
+    templates: "기본 템플릿 추가",
+    templatesHelp:
+      "‘사용자 메모’와 ‘작업 메모’(늘 싣는 메모)와 드라마 레시피 셋(캐릭터 시트, 장소·세트 일관성, 연속 샷)이 생깁니다. 레시피는 필요할 때 에이전트가 읽는 스킬입니다. 같은 이름의 프리셋이 있으면 건너뜁니다.",
+    templatesResult: (created: readonly string[], skipped: readonly string[]): string => {
+      if (created.length === 0)
+        return `넣을 템플릿이 없습니다. 이미 다 있습니다: ${quoted(skipped)}.`;
+      const made = `${String(created.length)}개를 넣었습니다: ${quoted(created)}.`;
+      return skipped.length === 0 ? made : `${made} 건너뜀(이미 있음): ${quoted(skipped)}.`;
+    },
   },
 
   states: {
@@ -42,7 +73,7 @@ export const strings = {
     failedTitle: "프리셋을 읽지 못했습니다",
     emptyTitle: "아직 프리셋이 없습니다",
     emptyDescription:
-      "에이전트가 모든 프로젝트에서 따를 규칙과 메모를 적어 두세요. ‘새 프리셋’이나 ‘기본 메모 넣기’로 시작합니다.",
+      "에이전트가 모든 프로젝트에서 따를 규칙과 메모를 적어 두세요. ‘새 프리셋’이나 ‘기본 템플릿 추가’로 시작합니다.",
     pickTitle: "프리셋을 고르세요",
     pickDescription: "왼쪽에서 프리셋이나 제안을 고르면 여기에 보입니다.",
   },
@@ -58,6 +89,23 @@ export const strings = {
     autoImprove: "자동 개선",
     pending: (count: number): string => `제안 ${String(count)}`,
     chars: (count: number): string => `${count.toLocaleString("en-US")}자`,
+  },
+
+  /** The context tags: what a preset is for. Guidance for the agent; nothing is hidden by them. */
+  context: {
+    title: "맥락",
+    hint: "이 프리셋이 무엇을 위한 것인지 에이전트에게 알려 줍니다. 안내일 뿐이라 태그가 없는 에이전트에게도 프리셋은 보입니다.",
+    families: "모델 계열",
+    familiesHint: "고르지 않으면 모든 계열에 쓰입니다. 최대 12개.",
+    roles: "역할",
+    kinds: "종류",
+    roleLabels,
+    kindLabels,
+    tagsLabel: "태그",
+    before: "지금",
+    none: "없음",
+    changeLabel: (field: "families" | "roles" | "kinds"): string =>
+      field === "families" ? "모델 계열" : field === "roles" ? "역할" : "종류",
   },
 
   editor: {

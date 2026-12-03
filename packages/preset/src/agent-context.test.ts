@@ -14,6 +14,7 @@ import {
   presetSection,
   registerDecisionMessages,
   registerPresetSkills,
+  skillDescription,
   skillOf,
 } from "./agent-context.ts";
 import { PresetStore } from "./store.ts";
@@ -303,5 +304,49 @@ describe("the decisions at pre-step", () => {
     // A later step of the turn (after a tool call) has no claimed messages and still gets it.
     const later = await step(context, "s1", [], 2);
     expect(later.kind === "enter" ? later.messages.length : 0).toBe(1);
+  });
+});
+
+describe("context tags in what the agent reads", () => {
+  const tagged = preset({
+    kinds: ["character"],
+    roles: ["producer"],
+    families: ["sdxl", "flux1"],
+  });
+
+  it("ends the skill description with the structured line and leaves an untagged one as it was", () => {
+    expect(skillOf(tagged).description).toBe(
+      "Rules — Always For: kinds character; roles producer; families sdxl, flux1.",
+    );
+    expect(skillOf(preset()).description).toBe("Rules — Always");
+    expect(skillDescription(preset({ description: "", roles: ["writer"] }))).toBe(
+      "Rules For: roles writer.",
+    );
+  });
+
+  it("keeps the line when a long description is cut", () => {
+    const long = skillDescription({ ...tagged, description: "x".repeat(900) });
+    expect(long.length).toBeLessThanOrEqual(480);
+    expect(long.endsWith("For: kinds character; roles producer; families sdxl, flux1.")).toBe(true);
+  });
+
+  it("registers the skill again when only the tags change", () => {
+    const registered = new Map([
+      [tagged.id, planSkills(new Map(), [tagged]).register[0]?.signature ?? ""],
+    ]);
+    const retagged = { ...tagged, roles: ["reviewer" as const] };
+    expect(planSkills(registered, [tagged])).toEqual({ dispose: [], register: [] });
+    const plan = planSkills(registered, [retagged]);
+    expect(plan.dispose).toEqual([tagged.id]);
+    expect(plan.register).toHaveLength(1);
+  });
+
+  it("puts the line under the heading of an inline preset, with a lead-in only when a tag exists", () => {
+    const section = presetSection([{ ...tagged, inline: true }]);
+    expect(section).toContain(
+      `## Rules (preset-p000000001, rev 0a1b2c3d)\nFor: kinds character; roles producer; families sdxl, flux1.\n\n- one`,
+    );
+    expect(section).toContain("not a filter");
+    expect(presetSection([preset({ inline: true })])).not.toContain("For:");
   });
 });

@@ -175,13 +175,22 @@ describe("createPresetActions", () => {
     });
     expect(await fake.actions.remove("a")).toBe(true);
     expect(await fake.actions.restore("a", 3)).toEqual(PRESET);
-    expect(await fake.actions.addTemplates()).toBe(1);
+    expect(await fake.actions.addTemplates()).toEqual({ created: ["Fox rules"], skipped: [] });
     expect(fake.calls.map((call) => [call.path, call.arg])).toEqual([
       [PRESET_ROUTES.delete, { id: "a" }],
       [PRESET_ROUTES.restore, { id: "a", seq: 3 }],
       [PRESET_ROUTES.templates, {}],
     ]);
     expect(fake.refreshes()).toBe(3);
+  });
+
+  it("reads the templates answer of the host: made and skipped names", async () => {
+    const fake = fakeShell(() =>
+      Promise.resolve({ presets: [], created: ["A"], skipped: ["B", "C"] }),
+    );
+    expect(await fake.actions.addTemplates()).toEqual({ created: ["A"], skipped: ["B", "C"] });
+    const malformed = fakeShell(() => Promise.resolve({ created: "A" }));
+    expect(await malformed.actions.addTemplates()).toBeNull();
   });
 
   it("decides once at a time per proposal and reads again afterwards", async () => {

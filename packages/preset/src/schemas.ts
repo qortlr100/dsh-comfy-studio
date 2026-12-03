@@ -5,13 +5,20 @@
  * @module @cs/preset/schemas
  */
 import { z } from "zod";
-import type {
-  Preset,
-  PresetCreateBody,
-  PresetProposal,
-  PresetUpdateBody,
-  PresetVersion,
+import {
+  PRESET_KINDS,
+  PRESET_ROLES,
+  type Preset,
+  type PresetCreateBody,
+  type PresetProposal,
+  type PresetUpdateBody,
+  type PresetVersion,
 } from "./types.ts";
+
+const roles = z.array(z.enum(PRESET_ROLES));
+const kinds = z.array(z.enum(PRESET_KINDS));
+/** The tag lists a body gives: their values are checked by the store, which names the allowed ones. */
+const given = z.array(z.string());
 
 const edit = z.object({ old_text: z.string(), new_text: z.string() });
 
@@ -24,6 +31,9 @@ export const presetSchema: z.ZodType<Preset> = z.object({
   enabled: z.boolean(),
   inline: z.boolean(),
   auto_improve: z.boolean(),
+  families: z.array(z.string()).optional(),
+  roles: roles.optional(),
+  kinds: kinds.optional(),
   rev: z.string(),
   created_at: z.string(),
   updated_at: z.string(),
@@ -55,6 +65,9 @@ export const proposalSchema: z.ZodType<PresetProposal> = z.object({
   name: z.string().optional(),
   description: z.string().optional(),
   inline: z.boolean().optional(),
+  families: z.array(z.string()).optional(),
+  roles: roles.optional(),
+  kinds: kinds.optional(),
   base_rev: z.string().nullable(),
   status: z.enum(["pending", "accepted", "rejected", "failed", "auto"]),
   error: z.string().optional(),
@@ -74,6 +87,9 @@ export const createBodySchema: z.ZodType<PresetCreateBody> = z.strictObject({
   enabled: z.boolean().optional(),
   inline: z.boolean().optional(),
   auto_improve: z.boolean().optional(),
+  families: given.optional(),
+  roles: given.optional(),
+  kinds: given.optional(),
 });
 
 /** The body of `POST /api/cs/preset/update`. */
@@ -85,6 +101,9 @@ export const updateBodySchema: z.ZodType<PresetUpdateBody> = z.strictObject({
   enabled: z.boolean().optional(),
   inline: z.boolean().optional(),
   auto_improve: z.boolean().optional(),
+  families: given.optional(),
+  roles: given.optional(),
+  kinds: given.optional(),
 });
 
 /** The body of `POST /api/cs/preset/delete`. */

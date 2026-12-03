@@ -143,9 +143,14 @@ describe("csPreset", () => {
     expect(fixture.sections.get("cs:presets")).toMatchObject({ order: 4800, interpolate: false });
     const templates = await fixture.fetch(PRESET_ROUTES.templates, { method: "POST" });
     expect(templates.status).toBe(200);
-    const created = standIn<Preset[]>(templates.body);
-    expect(created).toHaveLength(2);
-    expect(fixture.skills.size).toBe(2);
+    const answer = standIn<{ presets: Preset[]; created: string[]; skipped: string[] }>(
+      templates.body,
+    );
+    const created = answer.presets;
+    expect(created).toHaveLength(5);
+    expect(answer.created).toHaveLength(5);
+    expect(answer.skipped).toEqual([]);
+    expect(fixture.skills.size).toBe(5);
     const text = defined(fixture.sections.get("cs:presets")).text;
     const rendered = typeof text === "string" ? text : text(standIn({}));
     expect(rendered).toContain(`## 사용자 메모 (preset-${defined(created[0]).id}`);
@@ -154,6 +159,34 @@ describe("csPreset", () => {
     expect(
       fixture.tools.size + fixture.skills.size + fixture.sections.size + fixture.routes.size,
     ).toBe(0);
+  });
+
+  it("takes the context tags in route bodies and refuses unknown values", async () => {
+    const fixture = await start();
+    const made = await fixture.fetch(PRESET_ROUTES.one, {
+      method: "POST",
+      body: { name: "T", content: "c", families: ["sdxl"], roles: ["writer"] },
+    });
+    expect(made.status).toBe(200);
+    expect(made.body).toMatchObject({ families: ["sdxl"], roles: ["writer"] });
+    const id = String(made.body["id"]);
+    const cleared = await fixture.fetch(PRESET_ROUTES.update, {
+      method: "POST",
+      body: { id, roles: [], kinds: ["shot"] },
+    });
+    expect(cleared.body).toMatchObject({ families: ["sdxl"], kinds: ["shot"] });
+    expect(cleared.body).not.toHaveProperty("roles");
+    const refused = await fixture.fetch(PRESET_ROUTES.update, {
+      method: "POST",
+      body: { id, families: ["nope"] },
+    });
+    expect(refused.status).toBe(400);
+    expect(String(refused.body["message"])).toContain("Unknown model family");
+    const again = await fixture.fetch(PRESET_ROUTES.templates, { method: "POST" });
+    await fixture.fetch(PRESET_ROUTES.templates, { method: "POST" });
+    const second = await fixture.fetch(PRESET_ROUTES.templates, { method: "POST" });
+    expect(again.body["created"]).toHaveLength(5);
+    expect(second.body).toMatchObject({ presets: [], created: [], skipped: expect.any(Array) });
   });
 
   it("applies an automatic change of a note in the caller's turn and re-registers its skill", async () => {
@@ -189,7 +222,11 @@ describe("csPreset", () => {
       content: "- one\n",
     });
     const list = await fixture.fetch(PRESET_ROUTES.list);
-    expect(list.body).toEqual([expect.objectContaining({ id, chars: 6 })]);
+    expect(list.body).toMatchObject({ presets: [expect.objectContaining({ id, chars: 6 })] });
+    expect(standIn<{ family_choices: unknown[] }>(list.body).family_choices).toContainEqual({
+      id: "sdxl",
+      name: expect.any(String),
+    });
     expect(JSON.stringify(list.body)).not.toContain("- one");
     expect((await fixture.fetch(`${PRESET_ROUTES.one}?id=missing`)).status).toBe(404);
     const invalid = await fixture.fetch(PRESET_ROUTES.one, { method: "POST", body: { name: "x" } });

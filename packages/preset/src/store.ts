@@ -18,6 +18,10 @@
  *   the turn has used fewer than {@link PRESET_LIMITS.autoPerTurn} automatic changes of that preset and, for an inline
  *   preset, the result is at most {@link PRESET_LIMITS.inlineAutoChars}; otherwise it falls back to a pending proposal.
  *
+ * - Context tags (`families`, `roles`, `kinds`, {@link ../context.ts}): guidance fields of the preset record, not part of
+ *   a version (a restore brings back name and content only; a tag-only change leaves no version). An agent's call
+ *   that carries any tag is always a proposal, so the auto-improve exception above never covers tags.
+ *
  * Writes that touch several records (a version, then the preset, then the proposal) are not atomic together. A crash
  * between them leaves an extra version, or an applied change whose proposal still waits. Accepting such a proposal
  * again does not apply it twice: the preset record that carries an accepted change (an update of any field, or the
@@ -33,6 +37,7 @@
  */
 import { createHash, randomInt } from "node:crypto";
 import { applyTextEdits, TextEditError } from "@cs/project/text-edits";
+import { cleanContext, ContextError, mergeContext, sameContext } from "./context.ts";
 import { PRESET_TEMPLATES } from "./strings.ts";
 import {
   PRESET_LIMITS,
@@ -41,6 +46,8 @@ import {
   type PresetCreateBody,
   type PresetEdit,
   type PresetErrorCode,
+  type PresetKind,
+  type PresetRole,
   type PresetInfo,
   type PresetProposal,
   type PresetProposalStatus,
@@ -116,6 +123,10 @@ export interface UpdateProposalInput {
   content?: string;
   name?: string;
   description?: string;
+  /** Context tags: the whole new list of a field; an empty list removes the field. */
+  families?: string[];
+  roles?: string[];
+  kinds?: string[];
   note: string;
 }
 
@@ -125,7 +136,17 @@ export interface CreateProposalInput {
   description: string;
   content: string;
   inline?: boolean;
+  families?: string[];
+  roles?: string[];
+  kinds?: string[];
   note: string;
+}
+
+/** What {@link PresetStore.ensureTemplates} did: the presets it made and the names it skipped. */
+export interface TemplatesResult {
+  created: Preset[];
+  /** The names of the built-in presets that were skipped because a preset of that name exists. */
+  skipped: string[];
 }
 
 /**
@@ -295,6 +316,24 @@ function cleanDescription(description: string): string {
 /** @returns the cleaned note. @throws PresetError `invalid_params`. */
 function cleanNote(note: string): string {
   return oneLine(note, "note", 1, PRESET_LIMITS.noteChars);
+}
+
+/**
+ * Clean the context tags a call gives.
+ * @param input - the given lists; a field not given stays out of the result.
+ * @returns the cleaned lists. @throws PresetError `invalid_params` for an unknown value or too many.
+ */
+function cleanTags(input: {
+  families?: readonly string[] | undefined;
+  roles?: readonly string[] | undefined;
+  kinds?: readonly string[] | undefined;
+}): { families?: string[]; roles?: PresetRole[]; kinds?: PresetKind[] } {
+  try {
+    return cleanContext(input);
+  } catch (error) {
+    if (error instanceof ContextError) throw new PresetError("invalid_params", error.message);
+    throw error;
+  }
 }
 
 /**
@@ -563,6 +602,7 @@ export class PresetStore {
     const name = cleanName(body.name);
     const description = cleanDescription(body.description ?? "");
     checkContent(body.content);
+    const tags = mergeContext({}, cleanTags(body));
     return this.locks.run(NAME_LOCK, () =>
       this.insert({
         name,
@@ -571,6 +611,7 @@ export class PresetStore {
         enabled: body.enabled ?? true,
         inline: body.inline ?? false,
         auto_improve: body.auto_improve ?? false,
+        ...tags,
       }),
     );
   }
@@ -586,13 +627,16 @@ export class PresetStore {
     const description =
       body.description === undefined ? undefined : cleanDescription(body.description);
     if (body.content !== undefined) checkContent(body.content);
+    const tags = cleanTags(body);
     const change = (): Promise<Preset> =>
       this.locks.run(body.id, async () => {
         const current = this.require(body.id);
         if (name !== undefined && name !== current.name) this.assertNameFree(name, current.id);
         const content = body.content ?? current.content;
+        const { families: _f, roles: _r, kinds: _k, ...bare } = current;
         const next: Preset = {
-          ...current,
+          ...bare,
+          ...mergeContext(current, tags),
           name: name ?? current.name,
           description: description ?? current.description,
           content,
@@ -668,27 +712,33 @@ export class PresetStore {
   }
 
   /**
-   * Add the built-in note presets ({@link PRESET_TEMPLATES}) whose names no preset has: inline, auto-improve off
-   * (the user switches it on per preset). A preset that exists is never changed.
-   * @returns the presets this call created; empty when every one exists.
+   * Add the built-in presets ({@link PRESET_TEMPLATES}) whose names no preset has, each as its template says
+   * (inline or not, with its context tags), auto-improve off (the user switches it on per preset). A preset that
+   * exists is never changed; its name is reported as skipped.
+   * @returns the presets this call created and the names it skipped.
    */
-  async ensureTemplates(): Promise<Preset[]> {
+  async ensureTemplates(): Promise<TemplatesResult> {
     return this.locks.run(NAME_LOCK, async () => {
       const created: Preset[] = [];
+      const skipped: string[] = [];
       for (const template of PRESET_TEMPLATES) {
-        if (this.list().some((preset) => nameKey(preset.name) === nameKey(template.name))) continue;
+        if (this.list().some((preset) => nameKey(preset.name) === nameKey(template.name))) {
+          skipped.push(template.name);
+          continue;
+        }
         created.push(
           await this.insert({
             name: template.name,
             description: template.description,
             content: template.content,
             enabled: true,
-            inline: true,
+            inline: template.inline,
             auto_improve: false,
+            ...mergeContext({}, template),
           }),
         );
       }
-      return created;
+      return { created, skipped };
     });
   }
 
@@ -715,17 +765,23 @@ export class PresetStore {
       input.edits === undefined &&
       input.content === undefined &&
       input.name === undefined &&
-      input.description === undefined
+      input.description === undefined &&
+      input.families === undefined &&
+      input.roles === undefined &&
+      input.kinds === undefined
     )
       throw new PresetError(
         "invalid_params",
-        "Nothing to change: give edits, a new content, a new name or a new description.",
+        "Nothing to change: give edits, a new content, a new name, a new description or context tags.",
       );
     if (input.edits !== undefined) checkEdits(input.edits);
     if (input.content !== undefined) checkContent(input.content);
     const name = input.name === undefined ? undefined : cleanName(input.name);
     const description =
       input.description === undefined ? undefined : cleanDescription(input.description);
+    const tags = cleanTags(input);
+    const hasTags =
+      input.families !== undefined || input.roles !== undefined || input.kinds !== undefined;
     const target = this.resolve(input.preset);
     return this.locks.run(target.id, async () => {
       // The preset as it is now, under its lock: an earlier call may have changed, disabled or deleted it.
@@ -753,14 +809,30 @@ export class PresetStore {
       const newDescription =
         description !== undefined && description !== preset.description ? description : undefined;
       const changesContent = content !== preset.content;
-      if (!changesContent && newName === undefined && newDescription === undefined)
+      // Only the tag fields that differ from the preset's now are proposed, each as its whole new list.
+      const newTags: { families?: string[]; roles?: PresetRole[]; kinds?: PresetKind[] } = {};
+      if (
+        tags.families !== undefined &&
+        !sameContext({ families: tags.families }, { families: preset.families })
+      )
+        newTags.families = tags.families;
+      if (tags.roles !== undefined && !sameContext({ roles: tags.roles }, { roles: preset.roles }))
+        newTags.roles = tags.roles;
+      if (tags.kinds !== undefined && !sameContext({ kinds: tags.kinds }, { kinds: preset.kinds }))
+        newTags.kinds = tags.kinds;
+      const changesTags = Object.keys(newTags).length > 0;
+      if (!changesContent && newName === undefined && newDescription === undefined && !changesTags)
         throw new PresetError(
           "invalid_params",
           "The change leaves the preset exactly as it is now; there is nothing to propose.",
         );
       // Auto-improve: exactly these conditions, never more (docs/archive/PLAN_2-3f.md "에이전트 도구").
+      // A call that carries any tag argument is always a proposal, whether or not the tags differ.
       const editsOnly =
-        input.edits !== undefined && input.name === undefined && input.description === undefined;
+        input.edits !== undefined &&
+        input.name === undefined &&
+        input.description === undefined &&
+        !hasTags;
       let reason: ProposeReason = "approval";
       if (preset.auto_improve && preset.enabled && editsOnly && changesContent) {
         if (origin.delegated) reason = "delegated";
@@ -788,6 +860,7 @@ export class PresetStore {
           : {}),
         ...(newName === undefined ? {} : { name: newName }),
         ...(newDescription === undefined ? {} : { description: newDescription }),
+        ...newTags,
         base_rev: preset.rev,
         status: "pending",
         created_at: this.stamp(),
@@ -811,6 +884,7 @@ export class PresetStore {
     const name = cleanName(input.name);
     const description = cleanDescription(input.description);
     checkContent(input.content);
+    const tags = mergeContext({}, cleanTags(input));
     this.assertNameFree(name, null);
     this.assertRoom();
     const proposal: PresetProposal = {
@@ -825,6 +899,7 @@ export class PresetStore {
       name,
       description,
       inline: input.inline ?? false,
+      ...tags,
       base_rev: null,
       status: "pending",
       created_at: this.stamp(),
@@ -956,8 +1031,10 @@ export class PresetStore {
       if (!(error instanceof PresetError)) throw error;
       return this.finishOne(proposal, { status: "failed", error: error.message });
     }
+    const { families: _f, roles: _r, kinds: _k, ...bare } = preset;
     const next: Preset = {
-      ...preset,
+      ...bare,
+      ...mergeContext(preset, proposal),
       name: proposal.name ?? preset.name,
       description: proposal.description ?? preset.description,
       content,
@@ -997,6 +1074,7 @@ export class PresetStore {
         enabled: true,
         inline: proposal.inline ?? false,
         auto_improve: false,
+        ...mergeContext({}, proposal),
         applied: [proposal.id],
       });
     } catch (error) {
@@ -1155,7 +1233,8 @@ export class PresetStore {
       current.description !== next.description ||
       current.enabled !== next.enabled ||
       current.inline !== next.inline ||
-      current.auto_improve !== next.auto_improve;
+      current.auto_improve !== next.auto_improve ||
+      !sameContext(current, next);
     if (!changed && proposal === undefined) return { preset: current, previous: null };
     const previous = textChanged ? await this.addVersion(current, source, proposal) : null;
     const receipts = (current.applied ?? []).filter(

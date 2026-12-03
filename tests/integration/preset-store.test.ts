@@ -35,6 +35,15 @@ interface WirePreset {
   rev: string;
   inline: boolean;
   auto_improve: boolean;
+  kinds?: string[];
+  roles?: string[];
+  families?: string[];
+}
+
+interface WireTemplates {
+  presets: WirePreset[];
+  created: string[];
+  skipped: string[];
 }
 
 interface WireProposal {
@@ -81,6 +90,15 @@ test("presets reach the agent as skills and an inline section; an agent's change
         note: "the user corrected the colour",
       },
     },
+    tag: {
+      name: "cs_preset_update",
+      arguments: {
+        preset: "Fox rules",
+        edits: [{ old_text: "bright orange fur", new_text: "bright orange fur, white chest" }],
+        kinds: ["character"],
+        note: "tag it",
+      },
+    },
     auto: {
       name: "cs_preset_update",
       arguments: {
@@ -113,7 +131,12 @@ test("presets reach the agent as skills and an inline section; an agent's change
       (await getJson<WireProposal[]>(page, `/api/cs/preset/proposals?status=${status}`)).body;
 
     // No preset yet: nothing of ours in the system prompt.
-    expect((await getJson<WirePreset[]>(page, "/api/cs/presets")).body).toEqual([]);
+    const empty = await getJson<{ presets: WirePreset[]; family_choices: Array<{ id: string }> }>(
+      page,
+      "/api/cs/presets",
+    );
+    expect(empty.body.presets).toEqual([]);
+    expect(empty.body.family_choices.map((choice) => choice.id)).toContain("sdxl");
 
     // The user saves a rule to read on demand and a note that is always in context.
     const rules = await postJson<WirePreset>(page, "/api/cs/preset", {
@@ -214,15 +237,47 @@ test("presets reach the agent as skills and an inline section; an agent's change
       ?.messages.filter((message) => message.text.includes("Decisions on your preset proposals"));
     expect(later).toHaveLength(1);
 
-    // The built-in note presets are always loaded and start with automatic improvement off: no
+    // A call that carries a tag is a proposal even though auto-improve is on for this preset.
+    await turn("tag", "called the tool");
+    const [tagged] = await proposals("pending");
+    expect(tagged).toMatchObject({
+      preset: rules.body.id,
+      status: "pending",
+      kinds: ["character"],
+    });
+    expect((await preset(rules.body.id)).content).not.toContain("white chest");
+    const tagDecided = await postJson<{ preset: WirePreset | null }>(
+      page,
+      "/api/cs/preset/proposal/decide",
+      { id: tagged?.id, decision: "accept" },
+    );
+    expect(tagDecided.body.preset).toMatchObject({ kinds: ["character"] });
+
+    // The built-in presets: two notes always loaded, and the drama recipes as tagged skills. The
+    // notes are always loaded and start with automatic improvement off: no
     // mark yet, and an agent's edit of one is a proposal. Once the user switches one on, the
     // section marks it as the agent's own notes, apart from the user's rules.
-    const templates = await postJson<WirePreset[]>(page, "/api/cs/preset/templates", {});
+    const templates = await postJson<WireTemplates>(page, "/api/cs/preset/templates", {});
     expect(templates.status).toBe(200);
-    expect(templates.body.map((made) => made.name)).toEqual(["사용자 메모", "작업 메모"]);
-    expect(templates.body.map((made) => made.auto_improve)).toEqual([false, false]);
+    const recipeNames = [
+      "캐릭터 시트 레시피",
+      "장소·세트 일관성 레시피",
+      "연속 샷(I2V) 연출 레시피",
+    ];
+    expect(templates.body.created).toEqual(["사용자 메모", "작업 메모", ...recipeNames]);
+    expect(templates.body.skipped).toEqual([]);
+    expect(templates.body.presets.map((made) => made.auto_improve)).toEqual(Array(5).fill(false));
+    // Pressing it again makes nothing new and says what it skipped.
+    const second = await postJson<WireTemplates>(page, "/api/cs/preset/templates", {});
+    expect(second.body).toMatchObject({ presets: [], created: [], skipped: expect.any(Array) });
+    expect(second.body.skipped).toHaveLength(5);
     await turn("notes", "nothing to call");
-    const [userNotes] = templates.body;
+    const [userNotes, , sheet] = templates.body.presets;
+    // The skill list of the agent's request carries the structured context line of each recipe.
+    const skillList = textOf(agentRequests(llm, "notes").at(-1), "user");
+    expect(skillList).toContain(`\`preset-${String(sheet?.id)}\`: 캐릭터 시트 레시피`);
+    expect(skillList).toContain("For: kinds character; roles producer.");
+    expect(skillList).toContain("For: kinds shot; roles planner, producer.");
     const plain = textOf(agentRequests(llm, "notes").at(-1), "system");
     expect(plain).toContain(`## 사용자 메모 (preset-${String(userNotes?.id)}, rev `);
     expect(plain).not.toContain("notes you maintain");
