@@ -121,6 +121,16 @@ describe("CsImage", () => {
       IMAGE_OPERATIONS.settings,
       IMAGE_OPERATIONS.targets,
     ]);
+    // Only the generation makes results, for the call guards of the drama team.
+    const stages = f.csProject
+      .listOperations()
+      .filter((spec) => spec.component === "image")
+      .map((spec) => [spec.name, spec.pipelineStage]);
+    expect(Object.fromEntries(stages)).toEqual({
+      [IMAGE_OPERATIONS.generate]: "production",
+      [IMAGE_OPERATIONS.settings]: undefined,
+      [IMAGE_OPERATIONS.targets]: undefined,
+    });
 
     remove();
     expect(names()).toEqual([IMAGE_OPERATIONS.settings]);

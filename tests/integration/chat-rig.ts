@@ -243,6 +243,64 @@ export const BUNDLE_TOOLS = [
   ...REVIEW_TOOLS,
 ];
 
+/** The dsh tools of the general preset comfy-studio (decided in stage 1-4): no shell or file tool. */
+export const GENERAL_DSH_TOOLS = [
+  "ask_user_question",
+  "list_agents",
+  "send_message",
+  "skill",
+  "subagent",
+  "todo_write",
+  "wait_agent",
+  "web_fetch",
+];
+
+/** The dsh tools of a role preset other than the director's (stage 8-1): no delegation. */
+export const ROLE_DSH_TOOLS = ["ask_user_question", "skill", "todo_write", "web_fetch"];
+
+/** The dsh tools of the director's preset (stage 8-1): delegation with model discovery. */
+export const DIRECTOR_DSH_TOOLS = [
+  ...ROLE_DSH_TOOLS,
+  "list_agents",
+  "list_subagent_models",
+  "send_message",
+  "subagent",
+  "wait_agent",
+];
+
+/** The shell, file and job tools of dsh, which none of our presets may give (AGENTS.md). */
+export const FORBIDDEN_TOOLS = [
+  "bash",
+  "pwsh",
+  "read",
+  "write",
+  "edit",
+  "glob",
+  "grep",
+  "read_image",
+  "job_kill",
+  "job_list",
+  "job_output",
+  "working_directory",
+  "subagent_fork",
+  "workflow",
+];
+
+/** The first sentence of each of our presets' personas (packages/bundle/cordis.patch.yml). */
+export const PERSONA_FIRST = {
+  director: "You are the director of the ComfyStudio drama team.",
+  writer: "You are the writer of the ComfyStudio drama team.",
+  planner: "You are the planner of the ComfyStudio drama team.",
+  producer: "You are the producer of the ComfyStudio drama team.",
+  reviewer: "You are the reviewer of the ComfyStudio drama team.",
+} as const;
+
+/** The system prompt of a request: its first message when that is the system message. */
+export function systemText(request: FakeRequest): string {
+  const first = request.messages[0];
+  return first?.role === "system" ? first.text : "";
+}
+
 export const STEP_TIMEOUT_MS = 10_000;
 /** A turn here is a few model round trips of the fake plus dsh's own work between them. */
 export const TURN_TIMEOUT_MS = 20_000;
@@ -456,6 +514,40 @@ export async function waitIdle(page: Page): Promise<void> {
       timeout: TURN_TIMEOUT_MS,
     })
     .toBe(DSH_CHAT.sendLabel);
+}
+
+/** A patch that makes `preset` the user's default, as dsh's settings page writes it. */
+export function defaultPresetPatch(preset: string): string {
+  return patchFile(
+    [{ id: "agent-preset-registry", config: { default: "comfy-studio", selectedDefault: preset } }],
+    "default-preset.patch.yml",
+  );
+}
+
+/**
+ * Put the project's blank chat on the user's default preset (see {@link defaultPresetPatch}) without the shell: dsh's
+ * brand pressed by keyboard reuses the blank chat for a new session that names no preset, and the host moves it to
+ * the default. Waits until the session's log shows the move and the preset is still there a moment later (the shell
+ * leaves a blank chat on one of our presets as it is).
+ * @returns the chat's row.
+ */
+export async function blankChatOnDefault(
+  dsh: DshInstance,
+  page: Page,
+  preset: string,
+): Promise<SessionRow> {
+  const [chat] = await sessionRows(page);
+  if (chat === undefined) throw new Error("The project has no chat row.");
+  await page.locator(DSH_SIDEBAR.brand).focus();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => selectedPresets(dsh.home, chat.id).at(-1), { timeout: STEP_TIMEOUT_MS })
+    .toBe(preset);
+  // A correction back to another preset would land within this time (preset.test.ts).
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  expect(selectedPresets(dsh.home, chat.id).at(-1)).toBe(preset);
+  expect((await sessionRows(page)).find((row) => row.active)?.id).toBe(chat.id);
+  return chat;
 }
 
 export interface SessionRow {

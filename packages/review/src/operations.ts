@@ -239,6 +239,8 @@ export function reviewOperations(deps: ReviewDeps): OperationSpec[] {
       },
     },
     agent: "run",
+    // Judges results: the call guards of the drama team (`@cs/roles`) read it.
+    pipelineStage: "review",
     outsideHistory: true,
     omitParamsFromResult: true,
     summarize(record) {

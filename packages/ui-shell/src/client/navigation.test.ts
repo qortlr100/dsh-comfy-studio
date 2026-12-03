@@ -6,6 +6,8 @@ import {
   nextTabIndex,
   pendingProposalCounts,
   pickSession,
+  csPresetsOf,
+  presetOfProjection,
   presetToRestore,
   projectDot,
   projectOfSession,
@@ -201,6 +203,7 @@ describe("presetToRestore", () => {
 
   it.each([
     ["already on our preset", { listed: "ours" }],
+    ["on a role preset of ours", { listed: "cs-writer" }],
     ["reporting no preset yet", { listed: undefined }],
     ["outside every project", { project: null }],
     ["not listed", { session: undefined }],
@@ -303,4 +306,31 @@ describe("pendingProposalCounts", () => {
   it("counts nothing before the state is read", () => {
     expect(pendingProposalCounts(undefined).size).toBe(0);
   });
+});
+
+describe("csPresetsOf", () => {
+  it("keeps ours in the menu's order whatever the roster's order", () => {
+    expect(csPresetsOf(["standard", "cs-reviewer", "comfy-studio", "cs-director"])).toEqual([
+      "cs-director",
+      "comfy-studio",
+      "cs-reviewer",
+    ]);
+  });
+
+  it("is empty for a roster without ours", () => {
+    expect(csPresetsOf(["standard"])).toEqual([]);
+  });
+});
+
+describe("presetOfProjection", () => {
+  it("reads the preset a list row reports", () => {
+    expect(presetOfProjection({ agentPreset: "cs-writer" })).toBe("cs-writer");
+  });
+
+  it.each([[undefined], [null], [{}], [{ agentPreset: 3 }], ["x"]])(
+    "reads nothing from %j",
+    (projected) => {
+      expect(presetOfProjection(projected)).toBeUndefined();
+    },
+  );
 });

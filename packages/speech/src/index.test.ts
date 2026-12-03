@@ -91,6 +91,16 @@ describe("CsSpeech", () => {
       SPEECH_OPERATIONS.synthesize,
       SPEECH_OPERATIONS.voices,
     ]);
+    // Only the synthesis makes results, for the call guards of the drama team.
+    const stages = f.csProject
+      .listOperations()
+      .filter((spec) => spec.component === "speech")
+      .map((spec) => [spec.name, spec.pipelineStage]);
+    expect(Object.fromEntries(stages)).toEqual({
+      [SPEECH_OPERATIONS.settings]: undefined,
+      [SPEECH_OPERATIONS.synthesize]: "production",
+      [SPEECH_OPERATIONS.voices]: undefined,
+    });
 
     remove();
     expect(names()).toEqual([SPEECH_OPERATIONS.settings]);

@@ -39,6 +39,8 @@ function fakeContext(
     initResult?: "applied" | "preserved" | "blocked";
     omitConversation?: boolean;
     omitScope?: boolean;
+    /** What `remote.agentPresets.list()` answers; omitted: the service is absent. */
+    roster?: unknown;
   } = {},
 ) {
   const calls: unknown[][] = [];
@@ -58,9 +60,18 @@ function fakeContext(
       },
     },
   };
+  // The roster is read with `ctx.get` (the shell does not inject `remote`), as dsh's client serves it.
+  const remote =
+    options.roster === undefined
+      ? undefined
+      : { agentPresets: { list: () => Promise.resolve(options.roster) } };
   const value: unknown = {
     get: (name: string) =>
-      name === "conversation" && !options.omitConversation ? conversationService : undefined,
+      name === "conversation" && !options.omitConversation
+        ? conversationService
+        : name === "remote"
+          ? remote
+          : undefined,
     workspaces: {
       list: store({
         phase: "ready",
@@ -163,6 +174,37 @@ describe("hostOf", () => {
     await hostOf(ctx).openWorkspace("A");
     expect(calls).toEqual([["A", undefined, { agentPreset: AGENT_PRESET }]]);
     expect(AGENT_PRESET).toBe("comfy-studio");
+  });
+
+  it("opens a session under the role preset asked for, and under ours for any other id", async () => {
+    const { ctx, calls } = fakeContext();
+    await hostOf(ctx).openWorkspace("A", "cs-director");
+    await hostOf(ctx).openWorkspace("A", "standard");
+    expect(calls).toEqual([
+      ["A", undefined, { agentPreset: "cs-director" }],
+      ["A", undefined, { agentPreset: AGENT_PRESET }],
+    ]);
+  });
+
+  it("reads the roster's ids, leaving out the presets the host reports broken", async () => {
+    const roster = {
+      ok: true,
+      value: {
+        presets: [
+          { id: "comfy-studio", isDefault: true },
+          { id: "cs-writer", isDefault: false, broken: "missing plugin" },
+          { id: "cs-director", isDefault: false },
+        ],
+      },
+    };
+    const host = hostOf(fakeContext({ roster }).ctx);
+    await expect(host.agentPresets?.()).resolves.toEqual(["comfy-studio", "cs-director"]);
+  });
+
+  it("rejects when the roster cannot be read", async () => {
+    await expect(hostOf(fakeContext().ctx).agentPresets?.()).rejects.toThrow();
+    const failed = { ok: false, error: { message: "no" } };
+    await expect(hostOf(fakeContext({ roster: failed }).ctx).agentPresets?.()).rejects.toThrow();
   });
 
   it("refuses a workspace dsh does not list, without calling dsh", async () => {

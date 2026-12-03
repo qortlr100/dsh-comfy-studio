@@ -14,6 +14,11 @@
  * refused by `run` (`agent_not_allowed`). A call of a `background` operation, like a call scheduled behind an
  * unfinished producer, returns its record as `pending`.
  *
+ * A call is refused before anything else when its session works outside the folder it was created in (the folder
+ * fence), and a call of an operation that is not a read is refused when a registered call guard gives a reason; both
+ * refusals (`agent_not_allowed`) come before the operation prepares the call and before any proposal, so nothing is
+ * written (the `call-guards` module).
+ *
  * The record's turn is the DSH turn number of the calling agent's session, read from the DSH agent registry
  * (`agents.turnBoundaryOf`).
  *
@@ -37,8 +42,10 @@ import {
 } from "@deepseek-ai/dsh-tools";
 import type {} from "@deepseek-ai/dsh-session-projection";
 import type { JsonValue } from "@deepseek-ai/dsh-util-values";
+import { refuseForeignFolder } from "./call-guards.ts";
+import { callerSession } from "./dsh-session.ts";
 import { splitInputRef } from "./grammar.ts";
-import type { OperationSpec } from "./operation-types.ts";
+import type { AgentCallInfo, OperationSpec } from "./operation-types.ts";
 import type { Sessions } from "./sessions.ts";
 import { agentCallOf, ProjectError, SEEN_META_KEY } from "./shared.ts";
 import type {
@@ -80,6 +87,8 @@ export interface AgentToolDeps {
   propose(request: RunRequest): Promise<ProjectRecord>;
   getRecord(project: ProjectId, record: RecordId): ProjectRecord;
   listHistory(query: HistoryQuery): HistoryEntry[];
+  /** Ask the registered call guards; returns the first reason one gives, or null. */
+  guardCall(call: AgentCallInfo): string | null;
 }
 
 /** The session of a call without an agent: direct SDK calls. */
@@ -357,6 +366,15 @@ export function optionalString(value: unknown): string | undefined {
 }
 
 /**
+ * Refuse a call for a reason the model reads.
+ * @param reason - why, or null to let the call go on.
+ * @throws ProjectError `agent_not_allowed` with the reason as its message.
+ */
+export function refuseWith(reason: string | null): void {
+  if (reason !== null) throw new ProjectError("agent_not_allowed", reason);
+}
+
+/**
  * The project a tool call works on: the project of the call's chat session.
  * @param bound - the project the call's chat session is bound to, or null.
  * @returns the bound project.
@@ -547,7 +565,8 @@ export class AgentTools {
   }
 
   /**
-   * Run one tool call: wait for the session's held work, resolve the project and the inputs against the project's
+   * Run one tool call: refuse it when the session works outside its folder, wait for the session's held work, resolve
+   * the project, let the call guards refuse a call that is not a read, resolve the inputs against the project's
    * current state, let the operation prepare the call, run it as the agent, and describe the record.
    */
   private async call(
@@ -557,6 +576,10 @@ export class AgentTools {
   ): Promise<OperationToolValue> {
     const { sessions } = this.deps;
     const session = sessionOf(exec);
+    const caller = callerSession(this.ctx, exec, (message) => {
+      this.ctx.logger("csProject").warn(message);
+    });
+    refuseWith(refuseForeignFolder(caller));
     await sessions.ready(session);
     const project = callProject(this.deps.sessionProject(session));
     const origin: RecordOrigin = {
@@ -568,6 +591,17 @@ export class AgentTools {
       intent: optionalString(args["reason"]) ?? spec.name,
     };
     const state = this.deps.currentState(project);
+    // Before the operation prepares the call and before any proposal: a refused call writes nothing.
+    if (spec.readOnly !== true) {
+      refuseWith(
+        this.deps.guardCall({
+          operation: spec.name,
+          pipelineStage: spec.pipelineStage,
+          session: { id: session, presetId: caller.presetId, delegated: caller.delegated },
+          state,
+        }),
+      );
+    }
     const toolOnly = new Set<string>([...SHARED_ARGS, ...Object.keys(spec.toolParams ?? {})]);
     const params = Object.fromEntries(Object.entries(args).filter(([key]) => !toolOnly.has(key)));
     // The registry accepts undeclared arguments; one stored in params would end deterministic reuse.

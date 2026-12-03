@@ -1,0 +1,29 @@
+{
+  "name": "@cs/roles",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "The roles of the drama production team: which agent preset is which role, and the call guard that refuses a tool call that does not fit the caller's role or that pushes on while an earlier stage's rejection is open.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@cs/project": "workspace:*",
+    "@cs/review": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "@types/node": "24.19.2"
+  }
+}

@@ -8,7 +8,8 @@
  * `cs_proj_history_list` also stores what its result showed of the project as `cs_seen` (a `ProjectShown`) in its
  * presentation metadata, which the model never reads: a summary tool names the summary's project, its head as the
  * position and its recent records, and `cs_proj_wait` names the records it waited for.
- * `cs_proj_create` makes the chat session's folder its project; every other tool works on that project only.
+ * `cs_proj_create` makes the chat session's folder its project; every other tool works on that project only. Every tool
+ * first refuses a session that works outside the folder it was created in (the folder fence, `ProjToolDeps.checkFolder`).
  *
  * Calls the `csProject` service's public methods and, through {@link ProjToolDeps}, the asset store, the reducers'
  * summaries and the turn of a call. Called by the service, which registers the tools while the DSH `tools` registry is mounted.
@@ -60,6 +61,12 @@ export interface ProjToolDeps {
   turnOf(exec: Pick<ToolRunContext, "agent">): TurnId | null;
   /** The working directory of a chat session, or null for a session that is not live or records none. */
   chatFolder(session: SessionId): string | null;
+  /**
+   * Refuse a call of a session that works outside the folder it was created in (the folder fence of the
+   * `call-guards` module).
+   * @throws ProjectError `agent_not_allowed`.
+   */
+  checkFolder(exec: Pick<ToolRunContext, "agent">): void;
 }
 
 /**
@@ -465,8 +472,11 @@ function seenMeta(value: JsonValue): { [SEEN_META_KEY]: JsonValue } {
  * @returns the tool definitions.
  */
 export function projTools(project: CsProject, deps: ProjToolDeps): ToolDefinition[] {
-  const projectOf = (exec: ToolRunContext): ProjectId =>
-    callProject(project.sessionProject(sessionOf(exec)));
+  // Every tool but cs_proj_create finds the project here, so the folder fence is checked here first.
+  const projectOf = (exec: ToolRunContext): ProjectId => {
+    deps.checkFolder(exec);
+    return callProject(project.sessionProject(sessionOf(exec)));
+  };
   // The project's current state as the calling session's agent reads it, led by the record a write wrote.
   const summary = (
     exec: ToolRunContext,
@@ -510,6 +520,7 @@ export function projTools(project: CsProject, deps: ProjToolDeps): ToolDefinitio
       parameters: { title: { type: "string", required: true } },
       output: writeOutput,
       execute: async (args, exec) => {
+        deps.checkFolder(exec);
         const bound = project.sessionProject(sessionOf(exec));
         if (bound !== null)
           throw new Error(alreadyProjectMessage(project.openProject(bound).title));
