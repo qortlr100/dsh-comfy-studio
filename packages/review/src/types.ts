@@ -132,7 +132,7 @@ export interface ReviewSlice {
     targets: string[];
     at: string;
   }>;
-  /** Target key (NFC, trim, lower case; see {@link targetKey}) → current verdict. */
+  /** Target key (`t:` + NFC, trim, lower case; see {@link targetKey}) → current verdict. */
   targets: Record<string, ReviewTargetState>;
 }
 
@@ -158,13 +158,20 @@ export function normalizeTarget(text: string): string {
   return mention?.[1] ?? trimmed;
 }
 
+/** What every target key starts with; see {@link targetKey}. */
+export const TARGET_KEY_PREFIX = "t:";
+
 /**
- * The key a target is tracked under: its stored form ({@link normalizeTarget}) in lower case.
+ * The key a target is tracked under: {@link TARGET_KEY_PREFIX} and its stored form ({@link normalizeTarget}) in lower
+ * case. The prefix keeps a free-text target such as `__proto__` or `constructor` from naming a member of
+ * `Object.prototype`: assigning `targets["__proto__"]` would set the dictionary's prototype instead of an entry (the
+ * verdict would vanish from listings and from JSON), and reading `targets["constructor"]` would find an inherited
+ * function. Every read and write of `ReviewSlice.targets` goes through this function.
  * @param target - a target as given or as stored.
  * @returns the key.
  */
 export function targetKey(target: string): string {
-  return normalizeTarget(target).toLowerCase();
+  return `${TARGET_KEY_PREFIX}${normalizeTarget(target).toLowerCase()}`;
 }
 
 /**

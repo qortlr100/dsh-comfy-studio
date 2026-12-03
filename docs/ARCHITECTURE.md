@@ -500,7 +500,7 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 - **판정**: 대상마다 `pass`·`fail`·`needs_human`과 이슈(심각도 `critical`·`major`·`minor`, 분류, 내용, 고칠 점, **원인 단계** `story`·`direction`·`production`). `fail`은 이슈가 하나 이상, `pass`는 없어야 한다. 전체 판정은 에이전트가 적지 않고 항목에서 계산한다(`fail`이 있으면 `fail`, 아니면 `needs_human`이 있으면 `needs_human`, 아니면 `pass`).
 - **대상은 글 하나다**: `cs:<종류>/<id>` 참조(채팅 참조의 문법) 또는 자유 글("샷 3"). 참조 꼴이면 프로젝트 계층으로만 검사한다: `record`는 지금 위치까지의 기록, 그 밖의 종류는 `ctx.csProject.listMentionKinds()`·`describeMention`(모르는 종류와 없는 id는 거절한다). 다른 기능 컴포넌트를 가져오지 않는다.
 - **기록은 히스토리 밖이다**(`outsideHistory: true`. Claude가 고른 기본값). 판정은 프로젝트의 내용이 아니라 내용에 대한 판단이라, 실행 취소로 작업을 되돌려도 판정과 미해결 반려는 남는다.
-- **대상마다 마지막 판정이 지금 판정이다.** 조각 `review`는 최근 검수 200개(`reviews`)와 대상의 열쇠(NFC·trim·소문자) → 지금 판정(`targets`)이다. **반려는 두 가지로만 풀린다**: 같은 대상을 다시 검수한 새 판정, 또는 `review.resolve`(에이전트가 부르면 제안이고 사용자는 카드에서 바로 한다: 작업한 역할이 자기 반려를 스스로 지우지 못한다).
+- **대상마다 마지막 판정이 지금 판정이다.** 조각 `review`는 최근 검수 200개(`reviews`)와 대상의 열쇠(`t:` + NFC·trim·소문자. 접두사는 `__proto__` 같은 자유 글 대상이 `Object.prototype`의 멤버를 가리키지 않게 한다) → 지금 판정(`targets`)이다. **반려는 두 가지로만 풀린다**: 같은 대상을 다시 검수한 새 판정, 또는 `review.resolve`(에이전트가 부르면 제안이고 사용자는 카드에서 바로 한다: 작업한 역할이 자기 반려를 스스로 지우지 못한다).
 - **요약**(`agentSummary`): 미해결 반려를 원인 단계별로(`open_review_issues`: 단계마다 10개까지와 `more`), 사람 확인 대상(`needs_human_reviews`). 비어 있으면 열쇠를 내지 않는다. `@cs/review/types`의 순수 함수 `openIssueTargets(slice)`가 같은 것을 주고 8-1의 단계 가드가 쓴다.
 
 | 연산 | 에이전트가 부르면 | 하는 일 |

@@ -1,6 +1,6 @@
 import type { WireState } from "@cs/api/wire";
 import type { ProjectId, RecordId } from "@cs/project/types";
-import type { ReviewSlice, ReviewTargetState } from "@cs/review/types";
+import { targetKey, type ReviewSlice, type ReviewTargetState } from "@cs/review/types";
 import type { OperationInfo } from "@cs/ui-shell/service";
 import { describe, expect, it } from "vitest";
 import type { ToolMeta } from "./contract.ts";
@@ -33,6 +33,14 @@ function target(
     verdict,
     issues: [],
     ...(resolvedBy === undefined ? {} : { resolved_by: recordId(resolvedBy) }),
+  };
+}
+
+/** A slice holding the given current verdicts, each under its target's key. */
+function sliceOf(...states: ReviewTargetState[]): ReviewSlice {
+  return {
+    reviews: [],
+    targets: Object.fromEntries(states.map((each) => [targetKey(each.target), each])),
   };
 }
 
@@ -99,15 +107,12 @@ describe("readReviewItems", () => {
 });
 
 describe("targetMarkOf", () => {
-  const slice: ReviewSlice = {
-    reviews: [],
-    targets: {
-      "shot 1": target("Shot 1", "r1", "fail"),
-      "shot 2": target("Shot 2", "r1", "needs_human", "x1"),
-      "shot 3": target("Shot 3", "r2", "fail"),
-      "shot 4": target("Shot 4", "r1", "pass"),
-    },
-  };
+  const slice = sliceOf(
+    target("Shot 1", "r1", "fail"),
+    target("Shot 2", "r1", "needs_human", "x1"),
+    target("Shot 3", "r2", "fail"),
+    target("Shot 4", "r1", "pass"),
+  );
   const state = stateWith(slice);
 
   it("says whether this review's verdict is still open, resolved, covered by a later one, or a pass", () => {
@@ -119,18 +124,27 @@ describe("targetMarkOf", () => {
     expect(targetMarkOf(stateWith(undefined), "r1", "Shot 1")).toBe("unknown");
     expect(targetMarkOf(null, "r1", "Shot 1")).toBe("unknown");
   });
+
+  it("finds no verdict for an unreviewed target named like an Object.prototype member", () => {
+    for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      expect(targetMarkOf(state, "r1", name)).toBe("unknown");
+    }
+    const members = stateWith(
+      sliceOf(target("__proto__", "r1", "fail"), target("constructor", "r1", "needs_human", "x1")),
+    );
+    expect(targetMarkOf(members, "r1", "__proto__")).toBe("open");
+    expect(targetMarkOf(members, "r1", "constructor")).toBe("resolved");
+    expect(targetMarkOf(members, "r1", "toString")).toBe("unknown");
+  });
 });
 
 describe("reviewCardOf", () => {
   it("computes the verdict and counts, and marks and links each target", () => {
-    const slice: ReviewSlice = {
-      reviews: [],
-      targets: {
-        "cs:asset/a1": target("cs:asset/a1", "r1", "fail"),
-        "shot 3": target("shot 3", "r1", "pass"),
-        "shot 4": target("Shot 4", "r1", "needs_human"),
-      },
-    };
+    const slice = sliceOf(
+      target("cs:asset/a1", "r1", "fail"),
+      target("shot 3", "r1", "pass"),
+      target("Shot 4", "r1", "needs_human"),
+    );
     const state = stateWith(slice, { asset: { items: { a1: { id: "a1" } } } });
     const card = reviewCardOf(
       meta,

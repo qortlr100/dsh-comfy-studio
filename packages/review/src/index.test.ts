@@ -20,7 +20,12 @@ import { chatProject, provideChatServices } from "@cs/project/testing/workspaces
 import { Context } from "@deepseek-ai/cordis";
 import { describe, expect, it, onTestFinished } from "vitest";
 import * as CsReview from "./index.ts";
-import { REVIEW_OPERATIONS, type ReviewListReport, type ReviewSubmitReport } from "./types.ts";
+import {
+  REVIEW_OPERATIONS,
+  targetKey,
+  type ReviewListReport,
+  type ReviewSubmitReport,
+} from "./types.ts";
 
 async function mount() {
   const root = tempRoot();
@@ -124,8 +129,11 @@ describe("CsReview", () => {
     await f.csProject.undo(f.project);
     const slice = f.slice();
     expect(slice.reviews.map((review) => review.id)).toEqual([record.id]);
-    expect(slice.targets["shot 1"]).toMatchObject({ verdict: "fail", review: record.id });
-    expect(slice.targets["shot 2"]).toMatchObject({ verdict: "needs_human" });
+    expect(slice.targets[targetKey("shot 1")]).toMatchObject({
+      verdict: "fail",
+      review: record.id,
+    });
+    expect(slice.targets[targetKey("shot 2")]).toMatchObject({ verdict: "needs_human" });
   });
 
   it("refuses reference targets the project does not know", async () => {
@@ -179,7 +187,7 @@ describe("CsReview", () => {
     // The user's own call runs.
     const byUser = await f.run(REVIEW_OPERATIONS.resolve, { targets: ["shot 1"] }, userOrigin());
     const resolvedBy: RecordId = defined(byUser.record).id;
-    expect(f.slice().targets["shot 1"]?.resolved_by).toBe(resolvedBy);
+    expect(f.slice().targets[targetKey("shot 1")]?.resolved_by).toBe(resolvedBy);
     // Nothing open, or a pass: refused.
     expect(
       (await f.refusal(REVIEW_OPERATIONS.resolve, { targets: ["Shot 1"] }, userOrigin())).message,
@@ -195,7 +203,7 @@ describe("CsReview", () => {
     const proposal = await f.csProject.propose(
       f.request(REVIEW_OPERATIONS.resolve, { targets: ["Shot 2"] }),
     );
-    expect(f.slice().targets["shot 2"]?.resolved_by).toBeUndefined();
+    expect(f.slice().targets[targetKey("shot 2")]?.resolved_by).toBeUndefined();
     const decided = await f.csProject.decideProposal(
       f.project,
       proposal.id,
@@ -203,14 +211,14 @@ describe("CsReview", () => {
       userOrigin(),
     );
     expect(decided.proposal.status).toBe("accepted");
-    expect(f.slice().targets["shot 2"]?.resolved_by).toBeDefined();
+    expect(f.slice().targets[targetKey("shot 2")]?.resolved_by).toBeDefined();
 
     // A later review replaces the verdict and drops the resolution.
     await f.run(REVIEW_OPERATIONS.submit, {
       items: [{ target: "shot 1", verdict: "fail", issues: [directionIssue] }],
     });
-    expect(f.slice().targets["shot 1"]?.resolved_by).toBeUndefined();
-    expect(f.slice().targets["shot 1"]?.review).not.toBe(first);
+    expect(f.slice().targets[targetKey("shot 1")]?.resolved_by).toBeUndefined();
+    expect(f.slice().targets[targetKey("shot 1")]?.review).not.toBe(first);
 
     const list = standIn<ReviewListReport>((await f.run(REVIEW_OPERATIONS.list, {})).report);
     expect(list.open.direction.map((entry) => entry.target)).toEqual(["shot 1"]);
@@ -219,5 +227,41 @@ describe("CsReview", () => {
 
     await f.run(REVIEW_OPERATIONS.submit, { items: [{ target: "Shot 1", verdict: "pass" }] });
     expect(CsReview.reviewSummary(f.slice())).toEqual({});
+  });
+
+  it("keeps targets named like Object.prototype members, and refuses to resolve one that is not open", async () => {
+    const f = await mount();
+    const names = ["__proto__", "constructor", "toString"];
+    // Nothing reviewed yet: no inherited member counts as an open verdict.
+    expect(
+      (await f.refusal(REVIEW_OPERATIONS.resolve, { targets: ["constructor"] }, userOrigin()))
+        .message,
+    ).toContain("no unresolved");
+
+    await f.run(REVIEW_OPERATIONS.submit, {
+      items: names.map((target) => ({ target, verdict: "fail", issues: [directionIssue] })),
+    });
+    const slice = f.slice();
+    expect(Object.keys(slice.targets)).toHaveLength(3);
+    expect(Object.getPrototypeOf(slice.targets)).toBe(Object.prototype);
+    expect(names.map((name) => slice.targets[targetKey(name)]?.target)).toEqual(names);
+    const roundTrip: unknown = JSON.parse(JSON.stringify(slice));
+    expect(roundTrip).toEqual(slice);
+
+    const list = standIn<ReviewListReport>((await f.run(REVIEW_OPERATIONS.list, {})).report);
+    expect(list.open.direction.map((entry) => entry.target)).toEqual(names);
+    expect(CsReview.reviewSummary(slice).open_review_issues?.direction).toEqual(names);
+
+    // Resolving one leaves the other two open.
+    await f.run(REVIEW_OPERATIONS.resolve, { targets: ["constructor"] }, userOrigin());
+    expect(f.slice().targets[targetKey("constructor")]?.resolved_by).toBeDefined();
+    expect(CsReview.reviewSummary(f.slice()).open_review_issues?.direction).toEqual([
+      "__proto__",
+      "toString",
+    ]);
+    expect(
+      (await f.refusal(REVIEW_OPERATIONS.resolve, { targets: ["constructor"] }, userOrigin()))
+        .message,
+    ).toContain("no unresolved");
   });
 });

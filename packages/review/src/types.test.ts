@@ -7,6 +7,7 @@ import type { RecordId } from "@cs/project/types";
 import { brandString } from "@deepseek-ai/dsh-brand";
 import { describe, expect, it } from "vitest";
 import {
+  TARGET_KEY_PREFIX,
   needsHumanTargets,
   normalizeTarget,
   openIssueTargets,
@@ -74,8 +75,11 @@ describe("targets", () => {
     expect(normalizeTarget("é")).toBe("é");
   });
 
-  it("keys a target by its stored form in lower case", () => {
-    expect(targetKey(" Shot 3 ")).toBe("shot 3");
+  it("keys a target by its stored form in lower case, behind a prefix", () => {
+    expect(targetKey(" Shot 3 ")).toBe(`${TARGET_KEY_PREFIX}shot 3`);
+    for (const name of ["__proto__", "constructor", "toString", "hasOwnProperty"]) {
+      expect(targetKey(name) in Object.prototype).toBe(false);
+    }
     expect(targetKey("@[x](cs:asset/A1)")).toBe(targetKey("cs:asset/a1"));
   });
 

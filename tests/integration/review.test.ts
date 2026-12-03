@@ -52,6 +52,14 @@ interface ReviewStateBody {
   };
 }
 
+/**
+ * The key `ReviewSlice.targets` holds a target under: `targetKey` of `@cs/review/types` (a prefix and the lower-cased
+ * stored form). Written out here because the root program does not depend on `@cs/review`; a drift fails the lookups.
+ */
+function keyOf(target: string): string {
+  return `t:${target.toLowerCase()}`;
+}
+
 function stateOf(page: Page, project: ListedProject): Promise<ReviewStateBody> {
   return page.evaluate<ReviewStateBody>(
     `fetch("/api/cs/state?project=${project.id}").then((response) => response.json())`,
@@ -160,7 +168,7 @@ test("a review is a card, its open rejections reach the agent, and they are reso
     const project = await createProject(page);
     const chat = visibleChat(page);
     asset = await uploadAsset(page, project.id, "shot1.png", PNG_RED_BASE64);
-    const assetKey = `cs:asset/${asset}`.toLowerCase();
+    const assetKey = keyOf(`cs:asset/${asset}`);
 
     // (a) Turn 1: the review. Its card shows the overall verdict, the counts and the stage tags.
     await send(page, "cs-turn:submit review the first cut");
@@ -198,7 +206,7 @@ test("a review is a card, its open rejections reach the agent, and they are reso
     const firstReview = first?.reviews[0]?.id ?? "";
     expect(first?.reviews.map((review) => review.verdict)).toEqual(["fail"]);
     expect(first?.targets[assetKey]).toMatchObject({ verdict: "fail", review: firstReview });
-    expect(first?.targets["shot 2"]).toMatchObject({ verdict: "needs_human" });
+    expect(first?.targets[keyOf("shot 2")]).toMatchObject({ verdict: "needs_human" });
 
     await send(page, "cs-turn:state1 what is open");
     await seeText(chat, "read state1");
@@ -233,9 +241,9 @@ test("a review is a card, its open rejections reach the agent, and they are reso
     const proposals = Object.values((await stateOf(page, project)).components.proj.proposals);
     const proposal = proposals.find((entry) => entry.operation === "review.resolve");
     expect(proposal?.status).toBe("pending");
-    expect((await stateOf(page, project)).components.review?.targets["shot 2"]?.resolved_by).toBe(
-      undefined,
-    );
+    expect(
+      (await stateOf(page, project)).components.review?.targets[keyOf("shot 2")]?.resolved_by,
+    ).toBe(undefined);
     const proposalCard = chat.locator(
       `[data-cs-turn-tail] [data-cs-proposal="${proposal?.id ?? ""}"]`,
     );
@@ -245,7 +253,7 @@ test("a review is a card, its open rejections reach the agent, and they are reso
     await expect
       .poll(
         async () =>
-          (await stateOf(page, project)).components.review?.targets["shot 2"]?.resolved_by,
+          (await stateOf(page, project)).components.review?.targets[keyOf("shot 2")]?.resolved_by,
         step,
       )
       .toBeDefined();
@@ -256,7 +264,7 @@ test("a review is a card, its open rejections reach the agent, and they are reso
     await seeText(chat, "second review recorded");
     await waitIdle(page);
     const finalState = (await stateOf(page, project)).components.review;
-    expect(finalState?.targets["shot 3"]).toMatchObject({ verdict: "pass" });
+    expect(finalState?.targets[keyOf("shot 3")]).toMatchObject({ verdict: "pass" });
     expect(finalState?.reviews).toHaveLength(2);
     const shot3 = card.locator('[data-cs-review-item="Shot 3"]');
     await unfoldTurnProcess(chat, 1, shot3);

@@ -10,7 +10,9 @@ import { initialSlice, reviewReducer, reviewSummary } from "./reducer.ts";
 import {
   REVIEW_LIMITS,
   REVIEW_OPERATIONS,
+  openIssueTargets,
   overallVerdict,
+  targetKey,
   verdictCounts,
   type ReviewItem,
   type ReviewSlice,
@@ -90,8 +92,11 @@ describe("reviewReducer", () => {
       },
       { id: "r2", verdict: "needs_human", targets: ["shot 2"], at: "2026-12-03T00:00:01.000Z" },
     ]);
-    expect(slice.targets["cs:asset/a1"]).toMatchObject({ review: "r1", verdict: "fail" });
-    expect(slice.targets["shot 2"]).toEqual({
+    expect(slice.targets[targetKey("cs:asset/a1")]).toMatchObject({
+      review: "r1",
+      verdict: "fail",
+    });
+    expect(slice.targets[targetKey("shot 2")]).toEqual({
       target: "shot 2",
       review: "r2",
       verdict: "needs_human",
@@ -99,7 +104,7 @@ describe("reviewReducer", () => {
       issues: [],
     });
     // The re-reviewed target moved to the end.
-    expect(Object.keys(slice.targets)).toEqual(["cs:asset/a1", "shot 2"]);
+    expect(Object.keys(slice.targets)).toEqual([targetKey("cs:asset/a1"), targetKey("shot 2")]);
   });
 
   it("resolves only open verdicts, and a later review drops the resolution", () => {
@@ -107,16 +112,16 @@ describe("reviewReducer", () => {
       submit("r1", [fail("a", "story"), { target: "b", verdict: "pass", issues: [] }]),
       resolve("x1", ["A", "b", "missing"]),
     ]);
-    expect(resolved.targets["a"]?.resolved_by).toBe("x1");
-    expect(resolved.targets["b"]?.resolved_by).toBeUndefined();
+    expect(resolved.targets[targetKey("a")]?.resolved_by).toBe("x1");
+    expect(resolved.targets[targetKey("b")]?.resolved_by).toBeUndefined();
 
     const again = reduce([
       submit("r1", [fail("a", "story")]),
       resolve("x1", ["a"]),
       submit("r2", [fail("a", "production")]),
     ]);
-    expect(again.targets["a"]).toMatchObject({ review: "r2", verdict: "fail" });
-    expect(again.targets["a"]?.resolved_by).toBeUndefined();
+    expect(again.targets[targetKey("a")]).toMatchObject({ review: "r2", verdict: "fail" });
+    expect(again.targets[targetKey("a")]?.resolved_by).toBeUndefined();
 
     const passed = reduce([
       submit("r1", [fail("a", "story")]),
@@ -135,6 +140,40 @@ describe("reviewReducer", () => {
       reviewReducer.reduce(start, record("r4", REVIEW_OPERATIONS.submit, { items: "no" })),
     ).toBe(start);
     expect(reviewReducer.reduce(start, resolve("x1", ["nothing"]))).toBe(start);
+  });
+
+  it("keeps targets named like Object.prototype members as own entries", () => {
+    const names = ["__proto__", "constructor", "toString"];
+    const slice = reduce([
+      submit(
+        "r1",
+        names.map((name) => fail(name, "story")),
+      ),
+    ]);
+    expect(Object.keys(slice.targets)).toHaveLength(3);
+    expect(Object.getPrototypeOf(slice.targets)).toBe(Object.prototype);
+    for (const name of names) {
+      expect(Object.hasOwn(slice.targets, targetKey(name))).toBe(true);
+      expect(slice.targets[targetKey(name)]).toMatchObject({ target: name, verdict: "fail" });
+    }
+    expect(openIssueTargets(slice).story).toEqual(names);
+    expect(reviewSummary(slice).open_review_issues?.story).toEqual(names);
+
+    const copy: unknown = JSON.parse(JSON.stringify(slice));
+    expect(copy).toEqual(slice);
+
+    const resolved = reduce([
+      submit(
+        "r1",
+        names.map((name) => fail(name, "story")),
+      ),
+      resolve("x1", ["constructor"]),
+    ]);
+    expect(resolved.targets[targetKey("constructor")]?.resolved_by).toBe("x1");
+    expect(openIssueTargets(resolved).story).toEqual(["__proto__", "toString"]);
+    // Nothing reviewed under a member name: resolving it changes nothing.
+    const start = reduce([submit("r1", [fail("a", "story")])]);
+    expect(reviewReducer.reduce(start, resolve("x2", ["constructor", "__proto__"]))).toBe(start);
   });
 
   it("keeps the last reviewsKept reviews", () => {
