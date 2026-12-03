@@ -111,6 +111,27 @@ interface VolumePopoverState extends FloatingBox {
   readonly written: number;
 }
 
+/**
+ * Record a volume popover's value through `timeline.volume`.
+ * @param pending - the popover; nothing is written when it is null.
+ * @param onlyUnwritten - write only a value the debounce has not written yet.
+ */
+function writeVolume(
+  pending: VolumePopoverState | null,
+  onlyUnwritten: boolean,
+  timeline: Pick<Timeline, "id" | "sound_track_names">,
+  videoTrackCount: number,
+  actions: Pick<TimelineActions, "setVolume">,
+): void {
+  if (pending === null || (onlyUnwritten && pending.db === pending.written)) return;
+  const label =
+    pending.kind === "video"
+      ? videoTrackLabel(pending.track, videoTrackCount)
+      : soundTrackLabel(pending.track, timeline.sound_track_names);
+  const target = pending.kind === "video" ? "video_track" : "sound";
+  void actions.setVolume(timeline.id, target, pending.track, pending.db, label);
+}
+
 interface PickerPopoverState extends FloatingBox {
   readonly kind: "video" | "sound";
   readonly track: number;
@@ -481,11 +502,6 @@ export function TimelineEditor({
     if (volumePopover === null || volumePopover.db === volumePopover.written) return undefined;
     const snapshot = volumePopover;
     const timer = setTimeout(() => {
-      const label =
-        snapshot.kind === "video"
-          ? videoTrackLabel(snapshot.track, videoTrackCount)
-          : soundTrackLabel(snapshot.track, timeline.sound_track_names);
-      const target = snapshot.kind === "video" ? "video_track" : "sound";
       setVolumePopover((current) =>
         current !== null &&
         current.kind === snapshot.kind &&
@@ -494,12 +510,12 @@ export function TimelineEditor({
           ? { ...current, written: snapshot.db }
           : current,
       );
-      void actions.setVolume(timeline.id, target, snapshot.track, snapshot.db, label);
+      writeVolume(snapshot, false, timeline, videoTrackCount, actions);
     }, 180);
     return () => {
       clearTimeout(timer);
     };
-  }, [volumePopover, actions, timeline.id, videoTrackCount, timeline.sound_track_names]);
+  }, [volumePopover, actions, timeline, videoTrackCount]);
 
   // Dismiss open floating popovers / context menu on outside pointer press or Escape.
   useEffect(() => {
@@ -515,6 +531,8 @@ export function TimelineEditor({
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (volumePopover !== null && !volumeRef.current?.contains(target)) {
+        // Dismissal cancels the debounce, so the last value is written here.
+        writeVolume(volumePopover, true, timeline, videoTrackCount, actions);
         setVolumePopover(null);
       }
       if (pickerPopover !== null && !pickerRef.current?.contains(target)) {
@@ -529,6 +547,7 @@ export function TimelineEditor({
     };
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
+      writeVolume(volumePopover, true, timeline, videoTrackCount, actions);
       setVolumePopover(null);
       setPickerPopover(null);
       setToolPopover(null);
@@ -540,7 +559,7 @@ export function TimelineEditor({
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [volumePopover, pickerPopover, toolPopover, contextMenu]);
+  }, [volumePopover, pickerPopover, toolPopover, contextMenu, timeline, videoTrackCount, actions]);
 
   useEffect(() => {
     if (dropNotice === null) return undefined;
@@ -997,6 +1016,7 @@ export function TimelineEditor({
   ): void => {
     const rect = anchorEvent.currentTarget.getBoundingClientRect();
     const pos = clampFloatingPosition(rect.right + 6, rect.top, 240, 260);
+    writeVolume(volumePopover, true, timeline, videoTrackCount, actions);
     setVolumePopover(null);
     setToolPopover(null);
     setContextMenu(null);
@@ -1015,6 +1035,7 @@ export function TimelineEditor({
     setPickerPopover(null);
     setToolPopover(null);
     setContextMenu(null);
+    writeVolume(volumePopover, true, timeline, videoTrackCount, actions);
     setVolumePopover({ kind, track, db: currentDb, written: currentDb, x: pos.x, y: pos.y });
   };
 

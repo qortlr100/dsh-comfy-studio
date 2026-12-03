@@ -3,7 +3,7 @@
 import type { SubtitleCue } from "@cs/timeline/types";
 import { ConfirmDialog, IconButton } from "@cs/ui-kit";
 import { Button, IconCloseOutlineRegular, Input } from "@deepseek-ai/dsh-client-ui-primitives";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { strings } from "./strings.ts";
 import styles from "./SubtitlePanel.module.css";
 import { roundTime } from "./timelines.ts";
@@ -58,15 +58,21 @@ export function SubtitlePanel({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  // Bumped by every edit, so a save that answers after newer edits does not overwrite them.
+  const revisionRef = useRef(0);
 
+  // A new server list replaces a clean draft only: unsaved edits (including ones made while a
+  // save was pending) stay until the user saves them.
   if (trackedServerKey !== serverKey) {
     setTrackedServerKey(serverKey);
-    setDraft([...subtitles]);
-    setDirty(false);
-    setValidationError(null);
+    if (!dirty) {
+      setDraft([...subtitles]);
+      setValidationError(null);
+    }
   }
 
   const addCueAtPlayhead = (): void => {
+    revisionRef.current += 1;
     const start = roundTime(Math.max(0, playheadSec));
     const end = roundTime(start + 2);
     setDraft((current) => [...current, { speaker: "", text: "", start_sec: start, end_sec: end }]);
@@ -75,12 +81,14 @@ export function SubtitlePanel({
   };
 
   const updateCue = (index: number, patch: Partial<SubtitleCue>): void => {
+    revisionRef.current += 1;
     setDraft((current) => current.map((item, at) => (at === index ? { ...item, ...patch } : item)));
     setDirty(true);
     setValidationError(null);
   };
 
   const removeCue = (index: number): void => {
+    revisionRef.current += 1;
     setDraft((current) => current.filter((_, at) => at !== index));
     setDirty(true);
     setValidationError(null);
@@ -97,9 +105,11 @@ export function SubtitlePanel({
       return;
     }
     setSaving(true);
+    const submitted = revisionRef.current;
     void onSave(checked.cues)
       .then((ok) => {
-        if (ok) {
+        // Edits made while the save was pending stay in the draft, still marked unsaved.
+        if (ok && revisionRef.current === submitted) {
           setDraft(checked.cues);
           setDirty(false);
           setValidationError(null);
@@ -114,9 +124,10 @@ export function SubtitlePanel({
   const handleClearConfirmed = (): void => {
     setConfirmClear(false);
     setSaving(true);
+    const submitted = revisionRef.current;
     void onClear()
       .then((ok) => {
-        if (ok) {
+        if (ok && revisionRef.current === submitted) {
           setDraft([]);
           setDirty(false);
           setValidationError(null);
