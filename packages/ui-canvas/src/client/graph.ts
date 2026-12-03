@@ -112,7 +112,7 @@ export interface CanvasNodeView {
   /** Underlying entity ID (e.g. doc/character/location/style/timeline ID), or null. */
   itemId: string | null;
   /** Document content blob ID if this is a markdown/text document. */
-  docBlobId: AssetId | null;
+  docBlobId: string | null;
   /** Document link URL if this is a link document. */
   linkUrl: string | null;
   /** Timeline info summary if `kind === "timeline"`. */
@@ -261,6 +261,54 @@ function assetByIdMap(assets: readonly ProjectAsset[]): ReadonlyMap<AssetId, Pro
   return new Map(assets.map((asset) => [asset.id, asset]));
 }
 
+function safeHttpUrl(raw: string | null): string | null {
+  if (raw === null) return null;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+interface DocSnapshot {
+  kind: "markdown" | "text" | "link";
+  docName: string | null;
+  blobId: string | null;
+  chars: number | null;
+  rawUrl: string | null;
+}
+
+function docKindOrNull(value: unknown): "markdown" | "text" | "link" | null {
+  if (value === "markdown" || value === "text" || value === "link") return value;
+  return null;
+}
+
+function readDocMadeReport(report: Record<string, unknown> | undefined) {
+  const rawDoc = report?.["document"];
+  if (typeof rawDoc !== "object" || rawDoc === null) return null;
+  const kind = "kind" in rawDoc ? docKindOrNull(rawDoc.kind) : null;
+  const name = "name" in rawDoc ? nonEmptyString(rawDoc.name) : null;
+  const contentRaw = "content" in rawDoc ? rawDoc.content : undefined;
+  const content = typeof contentRaw === "string" && contentRaw !== "" ? contentRaw : null;
+  const charsRaw = "chars" in rawDoc ? rawDoc.chars : undefined;
+  const chars = typeof charsRaw === "number" ? charsRaw : null;
+  const urlRaw = "url" in rawDoc ? rawDoc.url : undefined;
+  const url = typeof urlRaw === "string" && urlRaw !== "" ? urlRaw : null;
+  return { kind, name, content, chars, url };
+}
+
+function readDocChangedReport(report: Record<string, unknown> | undefined) {
+  if (typeof report?.["document"] !== "string") return null;
+  const name = nonEmptyString(report["name"]);
+  const contentRaw = report["content"];
+  const hasContent = typeof contentRaw === "string";
+  const content = hasContent && contentRaw !== "" ? contentRaw : null;
+  const charsRaw = report["chars"];
+  const chars = typeof charsRaw === "number" ? charsRaw : null;
+  return { name, hasContent, content, chars };
+}
+
 function resolveDocEntry(
   state: WireState,
   node: CanvasNode,
@@ -269,25 +317,101 @@ function resolveDocEntry(
 ) {
   const itemId = node.item_id ?? record.id;
   const doc = state.components.doc?.items[itemId];
-  const title = node.name ?? doc?.name ?? nonEmptyString(record.params["name"]) ?? fallbackTitle;
+  const revisions = state.components.doc?.revisions?.[itemId];
+  const isLatest = record.id === node.versions.at(-1);
+
+  let snapshot: DocSnapshot | null = null;
+  if (isLatest && doc !== undefined) {
+    snapshot = {
+      kind: doc.kind,
+      docName: doc.name,
+      blobId: doc.content,
+      chars: doc.chars,
+      rawUrl: doc.url,
+    };
+  }
+  if (snapshot === null && doc !== undefined) {
+    const idx = node.versions.indexOf(record.id);
+    if (idx >= 0) {
+      for (let i = idx + 1; i < node.versions.length; i += 1) {
+        const verId = node.versions[i];
+        const replaced =
+          verId === undefined ? undefined : doc.versions.find((v) => v.record === verId);
+        if (replaced !== undefined) {
+          snapshot = {
+            kind: doc.kind,
+            docName: replaced.name,
+            blobId: replaced.content,
+            chars: replaced.chars,
+            rawUrl: doc.url,
+          };
+          break;
+        }
+      }
+    }
+  }
+  if (snapshot === null) {
+    const rev = revisions?.find((r) => r.record === record.id);
+    const made = readDocMadeReport(record.report);
+    if (made !== null) {
+      snapshot = {
+        kind: made.kind ?? doc?.kind ?? "markdown",
+        docName: made.name,
+        blobId: rev?.content ?? made.content,
+        chars: made.chars,
+        rawUrl: made.url,
+      };
+    } else {
+      const changed = readDocChangedReport(record.report);
+      if (changed !== null) {
+        const kind = doc?.kind ?? (changed.hasContent ? "markdown" : "link");
+        snapshot = {
+          kind,
+          docName: changed.name,
+          blobId: kind === "link" ? null : (rev?.content ?? changed.content),
+          chars: kind === "link" ? 0 : changed.chars,
+          rawUrl: kind === "link" ? (doc?.url ?? nonEmptyString(record.params["url"])) : null,
+        };
+      } else {
+        const paramUrl = nonEmptyString(record.params["url"]);
+        const kind = doc?.kind ?? (paramUrl !== null ? "link" : "markdown");
+        snapshot = {
+          kind,
+          docName: nonEmptyString(record.params["name"]) ?? (isLatest ? (doc?.name ?? null) : null),
+          blobId: rev !== undefined ? rev.content : isLatest ? (doc?.content ?? null) : null,
+          chars: isLatest && doc !== undefined ? doc.chars : null,
+          rawUrl: kind === "link" ? (paramUrl ?? doc?.url ?? null) : null,
+        };
+      }
+    }
+  }
+
+  const title =
+    node.name ??
+    snapshot.docName ??
+    nonEmptyString(record.params["name"]) ??
+    doc?.name ??
+    fallbackTitle;
   const meta =
-    doc === undefined
-      ? null
-      : doc.kind === "link"
-        ? strings.node.linkKind
-        : strings.node.charsCount(doc.chars);
+    snapshot.kind === "link"
+      ? strings.node.linkKind
+      : snapshot.chars !== null
+        ? strings.node.charsCount(snapshot.chars)
+        : null;
+  const linkUrl = snapshot.kind === "link" ? safeHttpUrl(snapshot.rawUrl) : null;
   const summaryText =
-    doc?.kind === "link"
-      ? doc.url
-      : (nonEmptyString(record.params["content"]) ?? nonEmptyString(record.params["url"]));
+    snapshot.kind === "link"
+      ? (linkUrl ?? snapshot.rawUrl)
+      : nonEmptyString(record.params["content"]);
+  const emptyAssets: readonly AssetId[] = [];
   return {
     title,
     meta,
     summaryText,
-    assets: [] as AssetId[],
+    assets: emptyAssets,
     preview: null,
-    docBlobId: doc?.content ?? null,
-    linkUrl: doc?.url ?? null,
+    docBlobId: snapshot.kind === "link" ? null : snapshot.blobId,
+    linkUrl,
   };
 }
 
@@ -355,7 +479,7 @@ function describeNodeVersion(
   let summaryText: string | null = null;
   let assets: readonly AssetId[] = record.outputs;
   let preview: AssetId | null = record.outputs[0] ?? null;
-  let docBlobId: AssetId | null = null;
+  let docBlobId: string | null = null;
   let linkUrl: string | null = null;
   let canRenameOnCanvas = true;
   let itemId: string | null = node.item_id ?? null;

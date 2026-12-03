@@ -90,7 +90,7 @@ function NodeEditorBody({
   const [prevVersionKey, setPrevVersionKey] = useState<string>(
     `${node.record.id}:${String(node.preview)}`,
   );
-  const [loadedDoc, setLoadedDoc] = useState<{ blobId: AssetId; text: string | null } | null>(null);
+  const [loadedDoc, setLoadedDoc] = useState<{ blobId: string; text: string | null } | null>(null);
   const [rerunning, setRerunning] = useState(false);
   const [rerunProblem, setRerunProblem] = useState<string | null>(null);
 
@@ -272,7 +272,7 @@ function NodeEditorBody({
                 className={styles.linkAnchor}
                 href={activeFile.url}
                 target="_blank"
-                rel="noreferrer"
+                rel="noreferrer noopener"
               >
                 {activeFile.name}
               </a>
@@ -286,7 +286,12 @@ function NodeEditorBody({
               </pre>
             )
           ) : viewed.linkUrl !== null ? (
-            <a className={styles.linkAnchor} href={viewed.linkUrl} target="_blank" rel="noreferrer">
+            <a
+              className={styles.linkAnchor}
+              href={viewed.linkUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
               {viewed.linkUrl}
             </a>
           ) : viewed.summaryText !== null ? (

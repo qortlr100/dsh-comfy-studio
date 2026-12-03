@@ -309,4 +309,166 @@ describe("canvas graph builder", () => {
     expect(clampZoom(fit.zoom)).toBe(fit.zoom);
     expect(wheelZoomFactor({ deltaY: -100, deltaMode: 0, ctrlKey: false })).toBeGreaterThan(1);
   });
+
+  it("resolves historical document snapshots via doc.versions, reports, and revisions", () => {
+    const base = makeState();
+    const docId = recordId("r-doc");
+    const docV2 = recordId("r-doc-v2");
+    const docV3 = recordId("r-doc-v3");
+    const b1 = assetId("3".repeat(64));
+    const b2 = assetId("4".repeat(64));
+    const b3 = assetId("5".repeat(64));
+
+    const v1Record = baseRecord({
+      id: docId,
+      component: "doc",
+      operation: "doc.create",
+      params: { name: "초안 제목", content: "초안 본문" },
+      report: {
+        document: {
+          kind: "markdown",
+          name: "초안 제목",
+          content: b1,
+          chars: 11,
+          url: null,
+        },
+      },
+    });
+    const v2Record = baseRecord({
+      id: docV2,
+      component: "doc",
+      operation: "doc.update",
+      params: { doc: docId, name: "2차 제목", content: "2차 본문" },
+      report: {
+        document: docId,
+        name: "2차 제목",
+        content: b2,
+        chars: 22,
+      },
+    });
+    const v3Record = baseRecord({
+      id: docV3,
+      component: "doc",
+      operation: "doc.update",
+      params: { doc: docId, name: "최종 제목", content: "최종 본문" },
+      report: {
+        document: docId,
+        name: "최종 제목",
+        content: b3,
+        chars: 33,
+      },
+    });
+
+    const baseCanvas = base.components.canvas;
+    const baseDocNode = baseCanvas?.nodes["n-doc"];
+    if (baseCanvas === undefined || baseDocNode === undefined) {
+      throw new Error("missing base canvas doc node");
+    }
+
+    const withHistory: WireState = {
+      ...base,
+      components: {
+        ...base.components,
+        proj: {
+          ...base.components.proj,
+          records: [v1Record, v2Record, v3Record],
+        },
+        doc: {
+          items: {
+            [docId]: {
+              id: docId,
+              kind: "markdown",
+              name: "최종 제목",
+              content: b3,
+              chars: 33,
+              url: null,
+              versions: [
+                {
+                  content: b2,
+                  name: "2차 제목",
+                  chars: 22,
+                  record: docV3,
+                  actor: "user",
+                  created_at: "2026-12-03T00:02:00.000Z",
+                },
+                {
+                  content: b1,
+                  name: "초안 제목",
+                  chars: 11,
+                  record: docV2,
+                  actor: "user",
+                  created_at: "2026-12-03T00:01:00.000Z",
+                },
+              ],
+              created_at: "2026-12-03T00:00:00.000Z",
+              updated_at: "2026-12-03T00:02:00.000Z",
+            },
+          },
+          revisions: {
+            [docId]: [
+              { record: docId, content: b1, sources: [] },
+              { record: docV2, content: b2, sources: [] },
+              { record: docV3, content: b3, sources: [] },
+            ],
+          },
+        },
+        canvas: {
+          ...baseCanvas,
+          nodes: {
+            ...baseCanvas.nodes,
+            "n-doc": {
+              ...baseDocNode,
+              versions: [docId, docV2, docV3],
+            },
+          },
+        },
+      },
+    };
+
+    const g1 = buildCanvasGraph(withHistory, []);
+    const node1 = g1.byId.get("n-doc");
+    if (node1 === undefined) throw new Error("missing doc node");
+    expect(node1.title).toBe("최종 제목");
+    expect(node1.docBlobId).toBe(b3);
+    expect(node1.meta).toBe("33자");
+
+    const snap2 = g1.atVersion(node1, docV2);
+    expect(snap2.title).toBe("2차 제목");
+    expect(snap2.docBlobId).toBe(b2);
+    expect(snap2.meta).toBe("22자");
+
+    const snap1 = g1.atVersion(node1, docId);
+    expect(snap1.title).toBe("초안 제목");
+    expect(snap1.docBlobId).toBe(b1);
+    expect(snap1.meta).toBe("11자");
+
+    const docSlice = withHistory.components.doc;
+    const currentDoc = docSlice?.items[docId];
+    if (docSlice === undefined || currentDoc === undefined) {
+      throw new Error("missing doc item");
+    }
+    const reportAndRevisionOnly: WireState = {
+      ...withHistory,
+      components: {
+        ...withHistory.components,
+        doc: {
+          ...docSlice,
+          items: {
+            [docId]: {
+              ...currentDoc,
+              versions: [],
+            },
+          },
+        },
+      },
+    };
+
+    const g2 = buildCanvasGraph(reportAndRevisionOnly, []);
+    const node2 = g2.byId.get("n-doc");
+    if (node2 === undefined) throw new Error("missing doc node");
+    const fallbackV1 = g2.atVersion(node2, docId);
+    expect(fallbackV1.title).toBe("초안 제목");
+    expect(fallbackV1.docBlobId).toBe(b1);
+    expect(fallbackV1.meta).toBe("11자");
+  });
 });

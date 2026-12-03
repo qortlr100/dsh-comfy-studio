@@ -152,11 +152,11 @@ describe("canvas rerun builder", () => {
     });
   });
 
-  it("blocks truncated parameters, missing assets, and omits retake_of for blender.render", () => {
+  it("blocks truncated parameters (UTF-16 & surrogate pairs), missing assets, and omits retake_of for blender.render", () => {
     const state = baseState();
-    const longCut = buildRerunPlan(
+    const exactMaxUncut = buildRerunPlan(
       baseRecord({
-        id: recordId("i1"),
+        id: recordId("i0"),
         component: "image",
         operation: "image.generate",
         surface: "chat",
@@ -165,7 +165,52 @@ describe("canvas rerun builder", () => {
       }),
       state,
     );
+    expect(exactMaxUncut.call?.params).toEqual({
+      prompt: "x".repeat(WIRE_PARAM_CHARS),
+      retake_of: "i0",
+    });
+    expect(exactMaxUncut.block).toBeNull();
+
+    const longCut = buildRerunPlan(
+      baseRecord({
+        id: recordId("i1"),
+        component: "image",
+        operation: "image.generate",
+        surface: "chat",
+        actor: "agent",
+        params: { prompt: `${"x".repeat(WIRE_PARAM_CHARS)}…` },
+      }),
+      state,
+    );
     expect(longCut).toEqual({ call: null, block: "cut" });
+
+    // 2,000 emoji = 4,000 UTF-16 code units + "…" (4,001 UTF-16 units, 2,001 code points).
+    const emojiCut = buildRerunPlan(
+      baseRecord({
+        id: recordId("i2"),
+        component: "speech",
+        operation: "speech.synthesize",
+        surface: "chat",
+        actor: "agent",
+        params: { text: `${"😀".repeat(2000)}…` },
+      }),
+      state,
+    );
+    expect(emojiCut).toEqual({ call: null, block: "cut" });
+
+    // Surrogate pair avoided at offset 3,999: "a" + 1,999 emoji (3,999 UTF-16 units) + "…" = 4,000 units.
+    const surrogateBoundaryCut = buildRerunPlan(
+      baseRecord({
+        id: recordId("i3"),
+        component: "image",
+        operation: "image.generate",
+        surface: "chat",
+        actor: "agent",
+        params: { prompt: `a${"😀".repeat(1999)}…` },
+      }),
+      state,
+    );
+    expect(surrogateBoundaryCut).toEqual({ call: null, block: "cut" });
 
     const missingMedia = buildRerunPlan(
       baseRecord({

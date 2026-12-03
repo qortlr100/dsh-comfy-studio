@@ -130,7 +130,11 @@ export function isRerunnableOperation(operation: string | null): boolean {
 }
 
 function hasCutString(value: unknown): boolean {
-  if (typeof value === "string") return Array.from(value).length >= WIRE_PARAM_CHARS;
+  if (typeof value === "string") {
+    return (
+      value.length > WIRE_PARAM_CHARS || (value.length === WIRE_PARAM_CHARS && value.endsWith("…"))
+    );
+  }
   if (Array.isArray(value)) return value.some((entry) => hasCutString(entry));
   if (typeof value === "object" && value !== null) {
     return Object.values(value).some((entry) => hasCutString(entry));

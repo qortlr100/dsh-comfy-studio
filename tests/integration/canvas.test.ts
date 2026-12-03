@@ -357,6 +357,21 @@ test("canvas desktop flow: layout, stacking, drag+undo, reload persistence, righ
   await genCard.locator("[data-cs-node-accept-stale]").click(step);
   await expect.poll(() => genCard.getAttribute("data-cs-node-stale"), step).toBeNull();
 
+  // Inspect document node versions in Floating NodeEditor and switch back to v1 body text.
+  const docCard = canvasRoot.locator(`[data-cs-canvas-node="${docNodeId}"]`);
+  await docCard.locator("[data-cs-node-frame]").dblclick(step);
+  const docEditor = canvasRoot.locator(`[data-cs-canvas-editor="${docNodeId}"]`);
+  await docEditor.waitFor(step);
+  await docEditor.locator("[data-cs-editor-doc-text]").waitFor(step);
+  await expect
+    .poll(() => docEditor.locator("[data-cs-editor-doc-text]").innerText(), step)
+    .toBe("빗속 골목 오프닝 (개정)");
+  await docEditor.locator(`[data-cs-editor-version="${docRec.id}"]`).click(step);
+  await expect
+    .poll(() => docEditor.locator("[data-cs-editor-doc-text]").innerText(), step)
+    .toBe("빗속 골목 오프닝");
+  await docEditor.locator("[data-cs-editor-close]").click(step);
+
   // 7. Double-click generation node -> Floating NodeEditor -> switch v1/v2 chips -> rerun -> v3 -> cite.
   await genCard.locator("[data-cs-node-frame]").dblclick(step);
   const editor = canvasRoot.locator(`[data-cs-canvas-editor="${genNodeId}"]`);
