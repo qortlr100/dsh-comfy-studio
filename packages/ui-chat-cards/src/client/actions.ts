@@ -3,8 +3,10 @@
 // Spec: docs/archive/PLAN_3-4.md "규칙".
 
 import type { ShellService } from "@cs/ui-shell/service";
+import { REVIEW_OPERATIONS, targetKey } from "@cs/review/types";
 import type { ChatCardActions } from "./contract.ts";
 import { GALLERY_VIEW_ID } from "./ids.ts";
+import { strings } from "./strings.ts";
 
 /** The part of the shell's service the chat cards' actions use. */
 export type ChatCardsShell = Pick<ShellService, "api" | "reportFailure" | "openView">;
@@ -42,5 +44,27 @@ export function createChatCardActions(shell: ChatCardsShell): ChatCardActions {
     shell.openView(jump.viewId, jump.target);
   };
 
-  return { decide, openAsset, openTarget };
+  /** The review targets (by key) whose resolution is on its way. */
+  const resolving = new Set<string>();
+
+  const resolveReview: ChatCardActions["resolveReview"] = async (target) => {
+    const key = targetKey(target);
+    if (resolving.has(key)) return false;
+    resolving.add(key);
+    try {
+      await shell.api.run({
+        operation: REVIEW_OPERATIONS.resolve,
+        params: { targets: [target] },
+        intent: strings.review.resolveIntent(target),
+      });
+      return true;
+    } catch (error) {
+      shell.reportFailure(error);
+      return false;
+    } finally {
+      resolving.delete(key);
+    }
+  };
+
+  return { decide, openAsset, openTarget, resolveReview };
 }

@@ -128,6 +128,16 @@ function sharedSyncLines(entityLabel: string, entityKey: string, params: Params)
   ];
 }
 
+/** The string items of an array param on one line, joined by the preview separator; null when there are none. */
+function joinedText(value: unknown): string | null {
+  if (!Array.isArray(value)) return null;
+  const items: unknown[] = value;
+  const texts = items.filter(
+    (item): item is string => typeof item === "string" && item.trim() !== "",
+  );
+  return texts.length === 0 ? null : oneLine(texts.join(s.previewSeparator));
+}
+
 type Formatter = (params: Params) => SummaryLine[];
 
 /** The summaries of the operations a proposal can be about, by operation name. */
@@ -191,6 +201,10 @@ const FORMATTERS: Readonly<Record<string, Formatter>> = {
   "style.import_shared": sharedImportLines,
   "style.sync_shared": (params) => sharedSyncLines(s.style, "style", params),
   "doc.delete": (params) => field(s.document, params, "doc"),
+  "review.resolve": (params) => [
+    ...line(s.reviewTargets, joinedText(params["targets"])),
+    ...field(s.note, params, "note"),
+  ],
   "canvas.node_remove": (params) => field(s.canvasNodes, params, "nodes"),
   "timeline.delete": (params) => field(s.timeline, params, "timeline"),
   "timeline.clip_remove": (params) => field(s.clip, params, "clip"),

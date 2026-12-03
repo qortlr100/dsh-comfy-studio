@@ -5,6 +5,7 @@
 
 import type { AssetKind } from "@cs/asset/types";
 import type { RecordStatus } from "@cs/project/types";
+import type { IssueSeverity, ReviewStage, ReviewVerdict } from "@cs/review/types";
 import type { Observable, OperationInfo, ProjectFeed } from "@cs/ui-shell/service";
 
 /** One output in a tool result's meta. */
@@ -108,6 +109,54 @@ export interface ProposalCard {
 
 export type ToolCard = ResultCard | ProposalCard;
 
+/**
+ * Where one target of a review stands now, read from the live `review` slice:
+ * - `open`: this review's `fail` or `needs_human` is still the target's verdict and nobody resolved it;
+ * - `resolved`: this review's verdict was marked resolved (`review.resolve`);
+ * - `superseded`: a later review covered the target;
+ * - `settled`: this review's `pass` is still the target's verdict;
+ * - `unknown`: the state does not hold the target (not read yet, another project open).
+ */
+export type ReviewTargetMark = "open" | "resolved" | "superseded" | "settled" | "unknown";
+
+/** One issue of a reviewed target, ready to show. */
+export interface ReviewCardIssue {
+  readonly severity: IssueSeverity;
+  readonly category: string;
+  readonly detail: string;
+  /** How to fix it; null when the review gave none. */
+  readonly fix: string | null;
+  readonly stage: ReviewStage;
+}
+
+/** One reviewed target. */
+export interface ReviewCardItem {
+  /** The target as stored (`cs:<kind>/<id>` or plain text). */
+  readonly target: string;
+  readonly verdict: ReviewVerdict;
+  /** The review's note; null when it gave none. */
+  readonly note: string | null;
+  readonly issues: readonly ReviewCardIssue[];
+  readonly mark: ReviewTargetMark;
+  /** Where clicking the target jumps; null for plain text and for a reference the state no longer holds. */
+  readonly jump: ViewJump | null;
+}
+
+/** The card of a `review.submit` call: the review as the call gave it, marked with where each target stands now. */
+export interface ReviewCard {
+  readonly kind: "review";
+  /** The `review.submit` record. */
+  readonly record: string;
+  /** The operation's Korean label, or its name when it has none. */
+  readonly label: string;
+  /** The overall verdict, computed from the items. */
+  readonly verdict: ReviewVerdict;
+  readonly counts: Readonly<Record<ReviewVerdict, number>>;
+  /** The review's summary; null when it gave none. */
+  readonly summary: string | null;
+  readonly items: readonly ReviewCardItem[];
+}
+
 /** What follows a finished turn: its proposals, and the assets its calls made. */
 export interface TurnTail {
   /** The proposals the agent made in the turn, oldest first. */
@@ -128,6 +177,12 @@ export interface ChatCardActions {
   openAsset(this: void, assetId: string): void;
   /** Focus a center view target from a card's action button. */
   openTarget(this: void, jump: ViewJump): void;
+  /**
+   * Mark one review target resolved as the user (`review.resolve` through the view API). Resolves true when the
+   * call ran, false when it was refused (the failure went to the shell's toast) or when a call for the same target was
+   * still on its way (no request is made then).
+   */
+  resolveReview(this: void, target: string): Promise<boolean>;
 }
 
 /** What the registrations hand the React components. Built once in `apply`. */

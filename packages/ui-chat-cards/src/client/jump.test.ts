@@ -11,7 +11,13 @@ import type {
   TurnId,
 } from "@cs/project/types";
 import { describe, expect, it } from "vitest";
-import { isAssetInLibrary, proposalJumpOf, recordJumpOf, resolveNamedItem } from "./jump.ts";
+import {
+  isAssetInLibrary,
+  proposalJumpOf,
+  recordJumpOf,
+  referenceJumpOf,
+  resolveNamedItem,
+} from "./jump.ts";
 
 function isAssetId(value: string): value is AssetId {
   return value !== "";
@@ -428,5 +434,62 @@ describe("ui-chat-cards jump resolution", () => {
     expect(
       proposalJumpOf(makeProposal("p3", "loc.delete", { location: "gone" }), state),
     ).toBeNull();
+  });
+
+  it("maps a cs:<kind>/<id> reference to the view of what it names", () => {
+    const run = makeRecord("r1", "gen.run");
+    const state = makeState([run], {
+      asset: { items: { a1: { id: "a1" } } },
+      doc: { items: { d1: { id: "d1", name: "Plan" } } },
+      workflow: { items: { w1: { id: "w1", name: "Flux" } } },
+      char: { items: { c1: { id: "c1", name: "서연" } } },
+      loc: { items: { l1: { id: "l1", name: "옥상" } } },
+      style: { items: { s1: { id: "s1", name: "누아르" } } },
+      timeline: { timelines: [{ id: "t1", name: "1화", clips: [], sounds: [] }] },
+    });
+    expect(referenceJumpOf("cs:record/r1", state)).toEqual({
+      viewId: "cs-generation",
+      target: { recordId: "r1" },
+    });
+    expect(referenceJumpOf("cs:asset/a1", state)).toEqual({
+      viewId: "cs-gallery",
+      target: { assetId: "a1" },
+    });
+    expect(referenceJumpOf("cs:document/d1", state)).toEqual({
+      viewId: "cs-document",
+      target: { documentId: "d1" },
+    });
+    expect(referenceJumpOf("cs:workflow/w1", state)).toEqual({
+      viewId: "cs-workflow",
+      target: { workflowId: "w1" },
+    });
+    expect(referenceJumpOf("cs:timeline/t1", state)).toEqual({
+      viewId: "cs-timeline",
+      target: { timelineId: "t1" },
+    });
+    expect(referenceJumpOf("cs:character/c1", state)).toEqual({
+      viewId: "cs-character",
+      target: { characterId: "c1" },
+    });
+    expect(referenceJumpOf("cs:location/l1", state)).toEqual({
+      viewId: "cs-character",
+      target: { locationId: "l1" },
+    });
+    expect(referenceJumpOf("cs:style/s1", state)).toEqual({
+      viewId: "cs-character",
+      target: { styleId: "s1" },
+    });
+    for (const gone of [
+      "cs:record/r9",
+      "cs:asset/a9",
+      "cs:document/d9",
+      "cs:timeline/t9",
+      "cs:character/c9",
+      "cs:spaceship/x",
+      "shot 3",
+    ]) {
+      expect(referenceJumpOf(gone, state), gone).toBeNull();
+    }
+    expect(referenceJumpOf("cs:asset/a1", null)).toBeNull();
   });
 });

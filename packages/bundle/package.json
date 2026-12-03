@@ -38,6 +38,7 @@
     "@cs/preset": "workspace:*",
     "@cs/procedures": "workspace:*",
     "@cs/project": "workspace:*",
+    "@cs/review": "workspace:*",
     "@cs/schedule": "workspace:*",
     "@cs/sign-in": "workspace:*",
     "@cs/speech": "workspace:*",

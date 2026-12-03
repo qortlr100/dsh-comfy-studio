@@ -493,6 +493,22 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 - **의존 역전 등록**: `CsCanvas`는 다른 기능 컴포넌트의 연산 이름을 직접 알지 않고 `registerMaker`, `registerPlaceable`, `registerAssetDeleter`로 역전 등록을 받는다. `document`, `character`, `location`, `style`, `asset`, `generation`, `image`, `blender`, `speech`, `timeline` 10개 패키지가 `ctx.inject(["csCanvas"], ...)`에서 생산자/배치 대상/삭제 정리 규칙을 등록한다.
 - **리듀서(`canvasReducer`)·연산(4종)**: 열 기반 자동 초기 배치(`freeRow`, 선언 크기 회피), `based_on` 재실행 버전 묶기(`v1..vn`), 상태 엔티티 후속 편집 동일 노드 버전 병합, 엔티티/에셋 삭제 시 캔버스 노드 정리, 배치 에셋 `mentions` 및 `agentSummary`(`{ canvas, canvas_more? }`)를 계산한다. `canvas.place`·`canvas.node_position`·`canvas.node_rename`(자체 `renameOperation`을 가진 엔티티 제외)은 `agent: "run"`, `canvas.node_remove`는 `agent: "propose"`(채팅 제안 카드 승인 후 실행)다.
 
+### 검수 판정 — `@cs/review`
+
+8-0에서 만들었다(컴포넌트 열쇠 `review`, 번들 행 `cs-review`). 검수하는 에이전트가 결과물을 기준 문서와 대조한 판정을 구조화된 기록으로 남기는 기능 컴포넌트다. 아래는 단위 시험과 가짜 LLM을 붙인 조합 시험 `tests/integration/review.test.ts`로 확인했다(**띄워 확인**, 2026-12-03). 상세는 `docs/archive/PLAN_8-0.md`.
+
+- **판정**: 대상마다 `pass`·`fail`·`needs_human`과 이슈(심각도 `critical`·`major`·`minor`, 분류, 내용, 고칠 점, **원인 단계** `story`·`direction`·`production`). `fail`은 이슈가 하나 이상, `pass`는 없어야 한다. 전체 판정은 에이전트가 적지 않고 항목에서 계산한다(`fail`이 있으면 `fail`, 아니면 `needs_human`이 있으면 `needs_human`, 아니면 `pass`).
+- **대상은 글 하나다**: `cs:<종류>/<id>` 참조(채팅 참조의 문법) 또는 자유 글("샷 3"). 참조 꼴이면 프로젝트 계층으로만 검사한다: `record`는 지금 위치까지의 기록, 그 밖의 종류는 `ctx.csProject.listMentionKinds()`·`describeMention`(모르는 종류와 없는 id는 거절한다). 다른 기능 컴포넌트를 가져오지 않는다.
+- **기록은 히스토리 밖이다**(`outsideHistory: true`. Claude가 고른 기본값). 판정은 프로젝트의 내용이 아니라 내용에 대한 판단이라, 실행 취소로 작업을 되돌려도 판정과 미해결 반려는 남는다.
+- **대상마다 마지막 판정이 지금 판정이다.** 조각 `review`는 최근 검수 200개(`reviews`)와 대상의 열쇠(NFC·trim·소문자) → 지금 판정(`targets`)이다. **반려는 두 가지로만 풀린다**: 같은 대상을 다시 검수한 새 판정, 또는 `review.resolve`(에이전트가 부르면 제안이고 사용자는 카드에서 바로 한다: 작업한 역할이 자기 반려를 스스로 지우지 못한다).
+- **요약**(`agentSummary`): 미해결 반려를 원인 단계별로(`open_review_issues`: 단계마다 10개까지와 `more`), 사람 확인 대상(`needs_human_reviews`). 비어 있으면 열쇠를 내지 않는다. `@cs/review/types`의 순수 함수 `openIssueTargets(slice)`가 같은 것을 주고 8-1의 단계 가드가 쓴다.
+
+| 연산 | 에이전트가 부르면 | 하는 일 |
+| --- | --- | --- |
+| `review.submit` | 바로 실행 | 판정을 기록하고 대상마다 지금 판정을 바꾼다 |
+| `review.resolve` | 제안 | 미해결 판정(`fail`·`needs_human`)의 대상을 풀린 것으로 표시한다. 미해결이 아닌 대상은 거절한다 |
+| `review.list` | 읽기 | 미해결 대상을 원인 단계별로(고칠 점 포함), 사람 확인 대상, 최근 검수 20개 |
+
 ### 내보내기와 백업 — `@cs/export`
 
 프로젝트를 파일로 꺼내는 두 길이다(2-8). 둘 다 로그인한 사용자의 화면용 라우트이고 에이전트 도구가 아니다. 읽기만 한다. 아래는 조합 시험 `tests/integration/export.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-8.md`.
@@ -795,6 +811,7 @@ packages/ui-gallery/src/client/
 - 파라미터의 요약은 순수 함수다(`summary.ts`): 제안이 되는 연산(삭제, 생성, 렌더, 캐릭터 프로필 등)에는 연산별 요약이 있고 나머지는 값의 종류별 일반 요약이다.
 - 프리셋(`@cs/preset`)의 제안은 프로젝트의 기록이 아니라서 이 카드가 그리지 않는다. 프리셋 화면 패키지가 같은 두 슬롯에 자기 카드를 그린다(아래 "그 밖의 화면").
 - 7-1(2026-12-03, **띄워 확인**, `tests/integration/cross-view-flow.test.ts`): `jump.ts`의 순수 함수가 연산과 기록 상태를 읽어 대상 화면 점프(`ViewJump`)를 계산한다. 결과·제안 카드 머리에 `"열기"` 버튼을 두어 생성 배치(`cs-generation`)·문서(`cs-document`)·캐릭터(`cs-character`)·워크플로(`cs-workflow`)·에셋(`cs-gallery`)·관리(`cs-manage`)로 바로 이동하고(제안 카드 내부의 중첩 결과 카드에는 중복 버튼을 숨긴다), `AssetStrip`의 라이브러리 에셋 타일 클릭은 해당 에셋 상세(`cs-gallery`)로 이동한다(라이브러리를 떠난 에셋은 기존 라이트박스/링크 폴백 유지).
+- **검수 카드**(8-0, **띄워 확인**, `tests/integration/review.test.ts`, 2026-12-03): `cs_review_submit`의 결과 카드(`ReviewCardView`)는 전체 판정 배지와 수("통과 1 · 반려 2"), 요약, 대상마다의 줄(판정, 메모, 이슈마다 심각도·분류·원인 단계 태그·내용·고칠 점)을 그린다. 검수 기록은 히스토리 밖이라 `proj.records`에 없으므로 카드는 호출의 인자를 읽고, 대상이 지금 어디에 서 있는지는 살아 있는 `review` 조각에서 읽는다(이 검수의 미해결·풀림·뒤의 검수가 덮음·통과 유지). 미해결인 줄에만 "해결됨으로 표시"(사용자의 `review.resolve`)가 있다. 참조 꼴의 대상은 누르면 그 화면으로 간다(`jump.ts`의 `referenceJumpOf`). `review.resolve`의 제안은 기존 제안 카드가 대상 줄과 함께 그린다.
 
 ### 그 밖의 화면 — 캐릭터, 문서, 프리셋, 기록, 관리
 
@@ -1049,6 +1066,7 @@ packages/
   character/         @cs/character     캐릭터 기능 컴포넌트(2-3e): 프로필(제안 후 승인), 역할별 레퍼런스, 다른 프로젝트에서 복사
   document/          @cs/document      프로젝트 문서 기능 컴포넌트(2-3g): 글 문서와 링크, 부분 수정, 버전
   timeline/          @cs/timeline      멀티트랙 타임라인 기능 컴포넌트(6-2): 25종 타임라인·클립·사운드·자막 연산, 플레이스홀더·stale 추적, ffmpeg MP4/SRT 내보내기, ZIP 어댑터
+  review/            @cs/review        검수 판정 기능 컴포넌트(8-0): 대상별 판정과 원인 단계, 히스토리 밖 기록, 미해결 반려의 요약
   canvas/            @cs/canvas        캔버스 데이터 계층(7-2): 의존 역전 Maker/Placeable/AssetDeleter 등록, 자동 배치·버전 병합 리듀서, 4종 캔버스 연산
   comfy-servers/     @cs/comfy-servers 서버 등록(4-1): dsh home의 저장소에 서버 목록, 자격 증명 저장소에 키, 연결 테스트와 모델 목록의 라우트, 모델 파일의 계열 지정(7-4). 에이전트 도구가 없다
   sign-in/           @cs/sign-in       모델 로그인(3-7): 설정이 가리키는 dsh 인증 흐름을 화면에 내놓는 라우트, 호스트 메모리의 시도, 로그아웃. 에이전트 도구가 없다

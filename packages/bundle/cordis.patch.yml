@@ -110,6 +110,13 @@
     - id: cs-document
       name: "@cs/document"
 
+    # Review verdicts: a reviewing agent records, per target, pass / fail / needs_human with the
+    # root stage of each issue (story, direction, production). The records stay outside the undo
+    # history; open rejections show in the project summary until a later review passes the target
+    # or the user marks them resolved (an agent's cs_review_resolve is a proposal).
+    - id: cs-review
+      name: "@cs/review"
+
     # The ComfyUI server registry: the servers the user registered (kept in the dsh home's storage,
     # not in a project) with their keys in dsh's credential store, and the routes of the settings
     # screen (list, save, delete, connection test, model listing). No agent tool: servers and keys

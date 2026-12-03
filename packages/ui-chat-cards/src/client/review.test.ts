@@ -1,0 +1,176 @@
+import type { WireState } from "@cs/api/wire";
+import type { ProjectId, RecordId } from "@cs/project/types";
+import type { ReviewSlice, ReviewTargetState } from "@cs/review/types";
+import type { OperationInfo } from "@cs/ui-shell/service";
+import { describe, expect, it } from "vitest";
+import type { ToolMeta } from "./contract.ts";
+import { countsText, readReviewItems, reviewCardOf, targetMarkOf } from "./review.ts";
+
+function isRecordId(value: string): value is RecordId {
+  return value !== "";
+}
+function recordId(value: string): RecordId {
+  if (!isRecordId(value)) throw new Error("empty");
+  return value;
+}
+function isProjectId(value: string): value is ProjectId {
+  return value !== "";
+}
+function projectId(value: string): ProjectId {
+  if (!isProjectId(value)) throw new Error("empty");
+  return value;
+}
+
+function target(
+  name: string,
+  review: string,
+  verdict: ReviewTargetState["verdict"],
+  resolvedBy?: string,
+): ReviewTargetState {
+  return {
+    target: name,
+    review: recordId(review),
+    verdict,
+    issues: [],
+    ...(resolvedBy === undefined ? {} : { resolved_by: recordId(resolvedBy) }),
+  };
+}
+
+function stateWith(
+  review: ReviewSlice | undefined,
+  extra: Record<string, unknown> = {},
+): WireState {
+  return {
+    project: { id: projectId("p"), title: "P", created_at: "2026-12-03T00:00:00.000Z", path: "/p" },
+    head: recordId("h"),
+    tip: recordId("h"),
+    components: {
+      proj: { records: [], stale: {}, superseded: {}, created_by: {}, proposals: {} },
+      ...(review === undefined ? {} : { review }),
+      ...extra,
+    },
+    progress: {},
+    assets: [],
+  };
+}
+
+const meta: ToolMeta = { record: "r1", operation: "review.submit", status: "done", outputs: [] };
+const operations: OperationInfo[] = [
+  { name: "review.submit", label: "검수 판정 기록", agent: "run" },
+];
+
+const issue = {
+  severity: "major",
+  category: " framing ",
+  detail: "Wide instead of close-up.",
+  fix: "Regenerate.",
+  root_stage: "direction",
+};
+
+describe("readReviewItems", () => {
+  it("reads the call's items as the host stores them and drops what it cannot read", () => {
+    expect(
+      readReviewItems([
+        { target: " @[Hero](cs:asset/a1) ", verdict: "fail", note: " ", issues: [issue, { x: 1 }] },
+        { target: "shot 2", verdict: "maybe" },
+        "junk",
+        { target: "shot 3", verdict: "pass" },
+      ]),
+    ).toEqual([
+      {
+        target: "cs:asset/a1",
+        verdict: "fail",
+        note: null,
+        issues: [
+          {
+            severity: "major",
+            category: "framing",
+            detail: "Wide instead of close-up.",
+            fix: "Regenerate.",
+            stage: "direction",
+          },
+        ],
+      },
+      { target: "shot 3", verdict: "pass", note: null, issues: [] },
+    ]);
+    expect(readReviewItems("nope")).toBeNull();
+    expect(readReviewItems([{ target: "", verdict: "pass" }])).toBeNull();
+  });
+});
+
+describe("targetMarkOf", () => {
+  const slice: ReviewSlice = {
+    reviews: [],
+    targets: {
+      "shot 1": target("Shot 1", "r1", "fail"),
+      "shot 2": target("Shot 2", "r1", "needs_human", "x1"),
+      "shot 3": target("Shot 3", "r2", "fail"),
+      "shot 4": target("Shot 4", "r1", "pass"),
+    },
+  };
+  const state = stateWith(slice);
+
+  it("says whether this review's verdict is still open, resolved, covered by a later one, or a pass", () => {
+    expect(targetMarkOf(state, "r1", "Shot 1")).toBe("open");
+    expect(targetMarkOf(state, "r1", "shot 2")).toBe("resolved");
+    expect(targetMarkOf(state, "r1", "Shot 3")).toBe("superseded");
+    expect(targetMarkOf(state, "r1", "Shot 4")).toBe("settled");
+    expect(targetMarkOf(state, "r1", "Shot 5")).toBe("unknown");
+    expect(targetMarkOf(stateWith(undefined), "r1", "Shot 1")).toBe("unknown");
+    expect(targetMarkOf(null, "r1", "Shot 1")).toBe("unknown");
+  });
+});
+
+describe("reviewCardOf", () => {
+  it("computes the verdict and counts, and marks and links each target", () => {
+    const slice: ReviewSlice = {
+      reviews: [],
+      targets: {
+        "cs:asset/a1": target("cs:asset/a1", "r1", "fail"),
+        "shot 3": target("shot 3", "r1", "pass"),
+        "shot 4": target("Shot 4", "r1", "needs_human"),
+      },
+    };
+    const state = stateWith(slice, { asset: { items: { a1: { id: "a1" } } } });
+    const card = reviewCardOf(
+      meta,
+      {
+        summary: " Shot one misses. ",
+        items: [
+          { target: "cs:asset/a1", verdict: "fail", issues: [issue] },
+          { target: "shot 3", verdict: "pass" },
+          { target: "Shot 4", verdict: "needs_human" },
+        ],
+      },
+      state,
+      operations,
+    );
+    expect(card).toMatchObject({
+      kind: "review",
+      record: "r1",
+      label: "검수 판정 기록",
+      verdict: "fail",
+      counts: { pass: 1, fail: 1, needs_human: 1 },
+      summary: "Shot one misses.",
+    });
+    expect(card?.items.map((item) => [item.target, item.mark, item.jump])).toEqual([
+      ["cs:asset/a1", "open", { viewId: "cs-gallery", target: { assetId: "a1" } }],
+      ["shot 3", "settled", null],
+      ["Shot 4", "open", null],
+    ]);
+    expect(reviewCardOf(meta, { summary: 1, items: [] }, state, operations)).toBeNull();
+    expect(
+      reviewCardOf(
+        { ...meta, record: "" },
+        { summary: null, items: [{ target: "a", verdict: "pass" }] },
+        state,
+        [],
+      ),
+    ).toBeNull();
+  });
+
+  it("writes the counts that occur", () => {
+    expect(countsText({ pass: 1, fail: 2, needs_human: 0 })).toBe("통과 1 · 반려 2");
+    expect(countsText({ pass: 0, fail: 0, needs_human: 3 })).toBe("사람 확인 3");
+  });
+});

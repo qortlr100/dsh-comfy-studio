@@ -274,6 +274,13 @@ describe("summarize: per operation", () => {
     expect(summarize("style.sync_shared", { style: "s1" })).toEqual([
       { label: "화풍", value: "s1" },
     ]);
+    expect(summarize("review.resolve", { targets: ["Shot 2", "cs:asset/a1"], note: "ok" })).toEqual(
+      [
+        { label: "검수 대상", value: "Shot 2, cs:asset/a1" },
+        { label: "메모", value: "ok" },
+      ],
+    );
+    expect(summarize("review.resolve", { targets: [] })).toEqual([]);
     expect(summarize("timeline.delete", { timeline: "t1" })).toEqual([
       { label: "타임라인", value: "t1" },
     ]);
