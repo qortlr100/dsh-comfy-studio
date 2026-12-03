@@ -500,7 +500,15 @@ export function TimelineEditor({
     [soundTrackCount, timeline.sound_track_volumes, volumePopover],
   );
 
-  useSoundPlayback(soundBoxRef, sounds, player.position, player.playing, playbackRate, soundGains);
+  // Sounds hold with the picture while the visible video buffers, then resume in step with it.
+  useSoundPlayback(
+    soundBoxRef,
+    sounds,
+    player.position,
+    player.playing && !player.stalled,
+    playbackRate,
+    soundGains,
+  );
 
   // Debounce / auto-commit volume slider writes (covers range `.fill()` as well as pointer/key drag).
   useEffect(() => {

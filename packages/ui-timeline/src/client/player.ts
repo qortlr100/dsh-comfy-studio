@@ -7,6 +7,8 @@ import { skipTarget } from "./timelines.ts";
 export interface TimelinePlayer {
   readonly position: number;
   readonly playing: boolean;
+  /** True while playing but held because the visible video is buffering; sounds pause with it. */
+  readonly stalled: boolean;
   play(this: void): void;
   pause(this: void): void;
   seek(this: void, positionSec: number): void;
@@ -29,6 +31,7 @@ export function useTimelinePlayer(
   const [trackedTimelineId, setTrackedTimelineId] = useState(timelineId);
   const [position, setPosition] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [held, setHeld] = useState(false);
 
   // Derive reset synchronously during render when switching timelines or when span shrinks below position.
   if (trackedTimelineId !== timelineId) {
@@ -111,12 +114,19 @@ export function useTimelinePlayer(
   useEffect(() => {
     if (!playing) return undefined;
     let rafId = 0;
+    // Unknown until the first frame, so a hold left over from an earlier run is cleared.
+    let wasHeld: boolean | null = null;
     const tick = (): void => {
       const running = clockRef.current;
       if (running === null) return;
       const now = performance.now();
       const total = spanRef.current;
-      const nextPos = stalledRef.current()
+      const holding = stalledRef.current();
+      if (holding !== wasHeld) {
+        wasHeld = holding;
+        setHeld(holding);
+      }
+      const nextPos = holding
         ? running.from
         : running.from + ((now - running.at) / 1000) * playbackRate;
       if (nextPos >= total) {
@@ -145,5 +155,5 @@ export function useTimelinePlayer(
     };
   }, [playing, playbackRate]);
 
-  return { position, playing, play, pause, seek, skip };
+  return { position, playing, stalled: playing && held, play, pause, seek, skip };
 }
