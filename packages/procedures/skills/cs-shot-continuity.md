@@ -4,7 +4,7 @@ Use this for every shot the shot list marks `continue_previous`: it starts from 
 
 Before the shot:
 1. Wait for the previous shot (`cs_proj_wait`) and take its video asset from `cs_gen_get`. Get its length with `cs_media_inspect`.
-2. Look at the ending with `cs_media_view`: `times` at about 1.0 s and 0.5 s before the end and at the end (on a clip under 2 s: start, middle, end).
+2. Look at the ending with `cs_media_view`: `times` about 1.0, 0.5 and 0.1 s before the end, never the duration itself (under 2 s: start, middle, 0.1 s before the end).
 3. Take the last frame with `cs_asset_grab_still` (`at: "last"`) and wait for it.
 4. Write a short continuity state: each character's pose, action phase and direction of motion; camera framing and motion; lighting and palette; props and who holds them; actions not yet finished. Write `unknown` for what the frames do not show.
 5. Write the shot's prompt from the shot list's objective plus that state: it begins where the previous shot ended, finishes unfinished actions before the new beat, and restates the style's lighting, palette and camera terms (`cs-write-prompts`).
