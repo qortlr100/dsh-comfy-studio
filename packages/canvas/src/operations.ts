@@ -55,12 +55,21 @@ const BASE = {
   resource: "none",
 } as const;
 
-const positionParamsSchema = zod.object({
+const singleMoveSchema = zod.object({
   node: zod.string().min(1),
   x: zod.number().finite().optional(),
   y: zod.number().finite().optional(),
   width: zod.number().finite().optional(),
   height: zod.number().finite().optional(),
+});
+
+const positionParamsSchema = zod.object({
+  node: zod.string().min(1).optional(),
+  x: zod.number().finite().optional(),
+  y: zod.number().finite().optional(),
+  width: zod.number().finite().optional(),
+  height: zod.number().finite().optional(),
+  moves: zod.array(singleMoveSchema).min(1).max(CANVAS_LIMITS.moveNodes).optional(),
 });
 
 const renameParamsSchema = zod.object({
@@ -169,56 +178,129 @@ function existingAssetNode(slice: CanvasState, asset: AssetId): NodeId | undefin
   return slice.order.find((id) => slice.nodes[id]?.asset === asset);
 }
 
+function checkSingleMove(
+  move: zod.infer<typeof singleMoveSchema>,
+  slice: CanvasState,
+  state: ProjectState,
+): void {
+  if (!Object.hasOwn(slice.nodes, move.node)) {
+    throw new ProjectError(
+      "invalid_params",
+      `The canvas has no node ${move.node}. Its nodes are: ${knownNodes(state)}.`,
+    );
+  }
+  if (
+    move.x === undefined &&
+    move.y === undefined &&
+    move.width === undefined &&
+    move.height === undefined
+  ) {
+    throw new ProjectError("invalid_params", "Give at least one of x, y, width, and height.");
+  }
+  if (move.width !== undefined && !(move.width > 0)) {
+    throw new ProjectError("invalid_params", "width must be more than 0.");
+  }
+  if (move.height !== undefined && !(move.height > 0)) {
+    throw new ProjectError("invalid_params", "height must be more than 0.");
+  }
+}
+
 function positionOperation(): OperationSpec {
   return {
     ...BASE,
     name: CANVAS_OPERATIONS.position,
     label: OPERATION_LABELS.position,
     description:
-      "Move or resize one canvas node: give new x and y (top-left corner of the node including its 20-unit caption) " +
-      "and/or new frame width and height (excluding caption; canvas units, y grows downward). Fields left out keep " +
-      "their current values. Undo reverts it.",
+      "Move or resize one canvas node (`node` + coordinates) or multiple nodes atomically (`moves` array): give new " +
+      "x and y (top-left corner of the node including its 20-unit caption) and/or new frame width and height " +
+      "(excluding caption; canvas units, y grows downward). Fields left out keep their current values. Undo reverts it.",
     params: {
       node: {
         type: "string",
-        required: true,
-        description: "The node ID from cs_canvas_read or the project summary.",
+        description:
+          "The node ID from cs_canvas_read or the project summary (for single-node updates).",
       },
       x: { type: "number", description: "New left edge of the node." },
       y: { type: "number", description: "New top edge of the node." },
       width: { type: "number", description: "New frame width (> 0)." },
       height: { type: "number", description: "New frame height (> 0)." },
+      moves: {
+        type: "array",
+        description:
+          "Multiple node position updates applied in one atomic step (cannot be combined with top-level node/x/y/width/height).",
+        items: {
+          type: "object",
+          properties: {
+            node: { type: "string", required: true, description: "Target node ID." },
+            x: { type: "number", description: "New left edge of the node." },
+            y: { type: "number", description: "New top edge of the node." },
+            width: { type: "number", description: "New frame width (> 0)." },
+            height: { type: "number", description: "New frame height (> 0)." },
+          },
+          additionalProperties: false,
+        },
+      },
     },
     inputs: {},
     outputs: [],
     agent: "run",
     summarize: (record) => {
-      const resized = record.params["width"] !== undefined || record.params["height"] !== undefined;
-      return `${resized ? "resized" : "moved"} node ${String(record.params["node"])}`;
+      const rawMoves = record.params["moves"];
+      if (Array.isArray(rawMoves) && rawMoves.length !== 1) {
+        return `moved ${String(rawMoves.length)} nodes`;
+      }
+      const target: unknown = Array.isArray(rawMoves) ? rawMoves[0] : record.params;
+      const nodeId =
+        typeof target === "object" && target !== null && "node" in target
+          ? String(target.node)
+          : "";
+      const resized =
+        typeof target === "object" &&
+        target !== null &&
+        (("width" in target && target.width !== undefined) ||
+          ("height" in target && target.height !== undefined));
+      return `${resized ? "resized" : "moved"} node ${nodeId}`;
     },
     precondition(request, state) {
       const params = parseParams(positionParamsSchema, request.params);
       const slice = sliceOf(state);
-      if (!Object.hasOwn(slice.nodes, params.node)) {
-        throw new ProjectError(
-          "invalid_params",
-          `The canvas has no node ${params.node}. Its nodes are: ${knownNodes(state)}.`,
-        );
+      if (params.moves !== undefined) {
+        if (
+          params.node !== undefined ||
+          params.x !== undefined ||
+          params.y !== undefined ||
+          params.width !== undefined ||
+          params.height !== undefined
+        ) {
+          throw new ProjectError(
+            "invalid_params",
+            "Give either `moves` or top-level `node`/coordinates, not both.",
+          );
+        }
+        const seen = new Set<string>();
+        for (const move of params.moves) {
+          if (seen.has(move.node)) {
+            throw new ProjectError("invalid_params", `Duplicate node ${move.node} in \`moves\`.`);
+          }
+          seen.add(move.node);
+          checkSingleMove(move, slice, state);
+        }
+        return Promise.resolve();
       }
-      if (
-        params.x === undefined &&
-        params.y === undefined &&
-        params.width === undefined &&
-        params.height === undefined
-      ) {
-        throw new ProjectError("invalid_params", "Give at least one of x, y, width, and height.");
+      if (params.node === undefined) {
+        throw new ProjectError("invalid_params", "Give `node` or `moves`.");
       }
-      if (params.width !== undefined && !(params.width > 0)) {
-        throw new ProjectError("invalid_params", "width must be more than 0.");
-      }
-      if (params.height !== undefined && !(params.height > 0)) {
-        throw new ProjectError("invalid_params", "height must be more than 0.");
-      }
+      checkSingleMove(
+        {
+          node: params.node,
+          x: params.x,
+          y: params.y,
+          width: params.width,
+          height: params.height,
+        },
+        slice,
+        state,
+      );
       return Promise.resolve();
     },
     execute: () => Promise.resolve({ outputs: [] }),

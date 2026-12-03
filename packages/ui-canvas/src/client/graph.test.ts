@@ -1,6 +1,7 @@
 import type { WireState } from "@cs/api/wire";
 import type {} from "@cs/asset/types";
 import { CANVAS_NODE_KINDS, type NodeId } from "@cs/canvas/types";
+import type {} from "@cs/character/types";
 import type {} from "@cs/document/types";
 import type { AssetId, ProjectId, ProjectRecord, RecordId } from "@cs/project/types";
 import type { ClipId, TimelineId } from "@cs/timeline/types";
@@ -470,5 +471,234 @@ describe("canvas graph builder", () => {
     expect(fallbackV1.title).toBe("초안 제목");
     expect(fallbackV1.docBlobId).toBe(b1);
     expect(fallbackV1.meta).toBe("11자");
+  });
+
+  it("resolves historical reference-entity previews and keeps derived assets unplaced in AddMenu", () => {
+    const base = makeState();
+    const charId = recordId("c-char");
+    const charV2 = recordId("c-char-v2");
+    const charV3 = recordId("c-char-v3");
+    const p1 = assetId("7".repeat(64));
+    const r1 = assetId("8".repeat(64));
+    const p2 = assetId("9".repeat(64));
+    const aStill = assetId("a".repeat(64));
+    const grabRec = recordId("r-grab-still");
+
+    const charRec1 = baseRecord({
+      id: charId,
+      component: "char",
+      operation: "char.create",
+      params: { name: "지훈", summary: "초기 요약" },
+      report: {
+        character: {
+          name: "지훈",
+          summary: "초기 요약",
+          portrait: p1,
+          references: [],
+        },
+      },
+    });
+    const charRec2 = baseRecord({
+      id: charV2,
+      component: "char",
+      operation: "char.add_references",
+      params: { character: charId },
+      report: {
+        character: charId,
+        added: [r1],
+        moved: [],
+        kept: [],
+      },
+    });
+    const charRec3 = baseRecord({
+      id: charV3,
+      component: "char",
+      operation: "char.update",
+      params: { character: charId, name: "지훈(개정)", summary: "개정 요약" },
+      report: {
+        character: charId,
+        changed: {
+          name: "지훈(개정)",
+          summary: "개정 요약",
+          portrait: p2,
+        },
+      },
+    });
+    const stillRecord = baseRecord({
+      id: grabRec,
+      component: "asset",
+      operation: "asset.grab_still",
+      inputs: [
+        {
+          role: "video",
+          ref: { asset: assetId("2".repeat(64)) },
+          resolved_asset: assetId("2".repeat(64)),
+        },
+      ],
+      outputs: [aStill],
+    });
+
+    const baseCanvas = base.components.canvas;
+    const baseTlNode = baseCanvas?.nodes["n-tl"];
+    const baseTl = base.components.timeline?.timelines[0];
+    if (baseCanvas === undefined || baseTlNode === undefined || baseTl === undefined) {
+      throw new Error("missing base canvas timeline");
+    }
+
+    const withCharAndDerived: WireState = {
+      ...base,
+      assets: [
+        ...base.assets,
+        { id: p1, name: "p1.png", mime: "image/png", url: `/api/cs/asset?id=${p1}`, made_by: null },
+        { id: r1, name: "r1.png", mime: "image/png", url: `/api/cs/asset?id=${r1}`, made_by: null },
+        { id: p2, name: "p2.png", mime: "image/png", url: `/api/cs/asset?id=${p2}`, made_by: null },
+        {
+          id: aStill,
+          name: "still.png",
+          mime: "image/png",
+          url: `/api/cs/asset?id=${aStill}`,
+          made_by: "cs_asset_grab_still",
+        },
+      ],
+      components: {
+        ...base.components,
+        proj: {
+          ...base.components.proj,
+          records: [...base.components.proj.records, charRec1, charRec2, charRec3, stillRecord],
+          created_by: {
+            ...base.components.proj.created_by,
+            [aStill]: grabRec,
+          },
+        },
+        asset: {
+          folders: {},
+          marks: {},
+          items: {
+            ...base.components.asset?.items,
+            [aStill]: {
+              id: aStill,
+              review: "adopted",
+              origin: "output",
+              folder: null,
+              tags: [],
+              added_at: "2026-12-03T00:05:00.000Z",
+              record: grabRec,
+            },
+          },
+        },
+        char: {
+          roles: [],
+          items: {
+            [charId]: {
+              id: charId,
+              name: "지훈(개정)",
+              summary: "개정 요약",
+              appearance: "",
+              personality: "",
+              background: "",
+              speech_style: "",
+              voice_hint: "",
+              restrictions: "",
+              prompt_tags: [],
+              negative_tags: [],
+              notes: "",
+              portrait: p2,
+              references: [{ asset: r1, role: "front", note: "" }],
+              created_at: "2026-12-03T00:00:00.000Z",
+              updated_at: "2026-12-03T00:02:00.000Z",
+            },
+          },
+          revisions: {
+            [charId]: [
+              { record: charId, assets: [p1] },
+              { record: charV2, assets: [p1, r1] },
+              { record: charV3, assets: [p2, r1] },
+            ],
+          },
+        },
+        timeline: {
+          timelines: [
+            {
+              ...baseTl,
+              clips: [
+                ...baseTl.clips,
+                {
+                  id: clipId("c-still"),
+                  asset: aStill,
+                  source: null,
+                  in_sec: null,
+                  out_sec: 2,
+                  start_sec: 3,
+                  track: 0,
+                },
+              ],
+            },
+          ],
+        },
+        canvas: {
+          ...baseCanvas,
+          order: [...baseCanvas.order, nodeId("n-char")],
+          nodes: {
+            ...baseCanvas.nodes,
+            "n-char": {
+              kind: CANVAS_NODE_KINDS.character,
+              name: null,
+              versions: [charId, charV2, charV3],
+              item_id: charId,
+              position: { x: 300, y: 20, width: null, height: null },
+            },
+          },
+        },
+      },
+    };
+
+    const gWithRev = buildCanvasGraph(withCharAndDerived, []);
+    const charNode = gWithRev.byId.get("n-char");
+    if (charNode === undefined) throw new Error("missing char node");
+    expect(charNode.preview).toBe(p2);
+    expect(charNode.assets).toEqual([p2, r1]);
+    expect(charNode.title).toBe("지훈(개정)");
+
+    const charV1Snap = gWithRev.atVersion(charNode, charId);
+    expect(charV1Snap.preview).toBe(p1);
+    expect(charV1Snap.assets).toEqual([p1]);
+    expect(charV1Snap.title).toBe("지훈");
+    expect(charV1Snap.summaryText).toBe("초기 요약");
+    expect(charV1Snap.meta).toBeNull();
+
+    const charV2Snap = gWithRev.atVersion(charNode, charV2);
+    expect(charV2Snap.preview).toBe(p1);
+    expect(charV2Snap.assets).toEqual([p1, r1]);
+    expect(charV2Snap.meta).toBe("참조 1개");
+
+    // Verify report-only fallback when char.revisions is omitted.
+    const reportOnlyCharSlice = withCharAndDerived.components.char;
+    if (reportOnlyCharSlice === undefined) throw new Error("missing char slice");
+    const withoutCharRevisions: WireState = {
+      ...withCharAndDerived,
+      components: {
+        ...withCharAndDerived.components,
+        char: {
+          roles: reportOnlyCharSlice.roles,
+          items: reportOnlyCharSlice.items,
+        },
+      },
+    };
+    const gNoRev = buildCanvasGraph(withoutCharRevisions, []);
+    const charNodeNoRev = gNoRev.byId.get("n-char");
+    if (charNodeNoRev === undefined) throw new Error("missing char node without rev");
+    expect(gNoRev.atVersion(charNodeNoRev, charId).preview).toBe(p1);
+    expect(gNoRev.atVersion(charNodeNoRev, charId).assets).toEqual([p1]);
+    expect(gNoRev.atVersion(charNodeNoRev, charV2).assets).toEqual([p1, r1]);
+
+    // Derived still asset has an upstream edge n-gen -> n-tl via nodeOfAsset,
+    // yet remains unplaced in assetNodes and AddMenu so it can still be placed independently.
+    expect(gWithRev.edges).toContainEqual({ from: "n-gen", to: "n-tl", role: "clip" });
+    expect(gWithRev.assetNodes[aStill]).toBeUndefined();
+    const sections = buildAddMenuSections(withCharAndDerived, gWithRev);
+    const stillMenuItem = sections
+      .find((s) => s.id === "assets")
+      ?.items.find((item) => item.id === aStill);
+    expect(stillMenuItem?.nodeId).toBeNull();
   });
 });

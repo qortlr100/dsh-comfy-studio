@@ -344,21 +344,32 @@ function applyRemove(slice: CanvasState, record: ProjectRecord): CanvasState {
 }
 
 function applyPosition(slice: CanvasState, record: ProjectRecord): CanvasState {
-  const rawNode = record.params["node"];
-  if (typeof rawNode !== "string" || !Object.hasOwn(slice.nodes, rawNode)) return slice;
-  const node = slice.nodes[rawNode];
-  if (node === undefined) return slice;
-  const x = finiteNumber(record.params["x"]);
-  const y = finiteNumber(record.params["y"]);
-  const width = finiteNumber(record.params["width"]);
-  const height = finiteNumber(record.params["height"]);
-  const at: NodePosition = {
-    x: x ?? node.position.x,
-    y: y ?? node.position.y,
-    width: width !== undefined && width > 0 ? width : node.position.width,
-    height: height !== undefined && height > 0 ? height : node.position.height,
-  };
-  return { ...slice, nodes: { ...slice.nodes, [rawNode]: { ...node, position: at } } };
+  const rawMoves = record.params["moves"];
+  const entries: readonly unknown[] = Array.isArray(rawMoves) ? rawMoves : [record.params];
+  const nextNodes: Record<string, CanvasNode> = { ...slice.nodes };
+  let changed = false;
+
+  for (const entry of entries) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const rawNode = "node" in entry ? entry.node : undefined;
+    if (typeof rawNode !== "string" || !Object.hasOwn(nextNodes, rawNode)) continue;
+    const node = nextNodes[rawNode];
+    if (node === undefined) continue;
+    const x = finiteNumber("x" in entry ? entry.x : undefined);
+    const y = finiteNumber("y" in entry ? entry.y : undefined);
+    const width = finiteNumber("width" in entry ? entry.width : undefined);
+    const height = finiteNumber("height" in entry ? entry.height : undefined);
+    const at: NodePosition = {
+      x: x ?? node.position.x,
+      y: y ?? node.position.y,
+      width: width !== undefined && width > 0 ? width : node.position.width,
+      height: height !== undefined && height > 0 ? height : node.position.height,
+    };
+    nextNodes[rawNode] = { ...node, position: at };
+    changed = true;
+  }
+
+  return changed ? { ...slice, nodes: nextNodes } : slice;
 }
 
 function applyRename(

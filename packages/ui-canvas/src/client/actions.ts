@@ -57,6 +57,15 @@ function uploadedAssetId(answer: unknown): string | null {
   return typeof asset === "string" && asset !== "" ? asset : null;
 }
 
+function serializeMove(move: NodePositionMove): Record<string, unknown> {
+  const params: Record<string, unknown> = { node: move.node };
+  if (move.x !== undefined) params["x"] = move.x;
+  if (move.y !== undefined) params["y"] = move.y;
+  if (move.width !== undefined) params["width"] = move.width;
+  if (move.height !== undefined) params["height"] = move.height;
+  return params;
+}
+
 /**
  * Create canvas actions bound to `shell`.
  */
@@ -77,21 +86,24 @@ export function createCanvasActions(shell: CanvasShell): CanvasActions {
     if (moves.length === 0) return true;
     const project = shell.project.getSnapshot().projectId;
     if (project === null) return false;
-    for (const move of moves) {
-      if (shell.project.getSnapshot().projectId !== project) return false;
-      const params: Record<string, unknown> = { node: move.node };
-      if (move.x !== undefined) params["x"] = move.x;
-      if (move.y !== undefined) params["y"] = move.y;
-      if (move.width !== undefined) params["width"] = move.width;
-      if (move.height !== undefined) params["height"] = move.height;
-      const id = await run({
-        operation: CANVAS_OPERATIONS.position,
-        params,
-        intent,
-      });
-      if (id === null) return false;
+    if (moves.length === 1) {
+      const only = moves[0];
+      if (only === undefined) return true;
+      return (
+        (await run({
+          operation: CANVAS_OPERATIONS.position,
+          params: serializeMove(only),
+          intent,
+        })) !== null
+      );
     }
-    return true;
+    return (
+      (await run({
+        operation: CANVAS_OPERATIONS.position,
+        params: { moves: moves.map(serializeMove) },
+        intent,
+      })) !== null
+    );
   };
 
   const renameNode: CanvasActions["renameNode"] = async (node, name) =>

@@ -55,7 +55,13 @@ const GRAPH_BASE64 = Buffer.from(JSON.stringify(GRAPH)).toString("base64");
 interface CanvasWireState {
   components: {
     proj: {
-      records: Array<{ id: string; operation: string | null; status: string; outputs: string[] }>;
+      records: Array<{
+        id: string;
+        operation: string | null;
+        status: string;
+        params: Record<string, unknown>;
+        outputs: string[];
+      }>;
       stale: Record<string, string>;
     };
     asset: {
@@ -265,7 +271,7 @@ test("canvas desktop flow: layout, stacking, drag+undo, reload persistence, righ
   if (docEntry === undefined || genEntry === undefined) {
     throw new Error("Expected doc and generation canvas nodes");
   }
-  const [docNodeId] = docEntry;
+  const [docNodeId, docInitialNode] = docEntry;
   docNodeToRemove = docNodeId;
   const [genNodeId, genInitialNode] = genEntry;
 
@@ -304,6 +310,60 @@ test("canvas desktop flow: layout, stacking, drag+undo, reload persistence, righ
       return st.components.canvas.nodes[genNodeId]?.position.x ?? -1;
     }, step)
     .toBe(genInitialNode.position.x);
+
+  // Shift+select both doc and generation nodes -> multi-node drag commits one atomic step -> single Ctrl+Z reverts both.
+  const docCardFrame = canvasRoot.locator(
+    `[data-cs-canvas-node="${docNodeId}"] [data-cs-node-frame]`,
+  );
+  await docCardFrame.click(step);
+  await expect
+    .poll(
+      () =>
+        canvasRoot
+          .locator(`[data-cs-canvas-node="${docNodeId}"]`)
+          .getAttribute("data-cs-node-selected"),
+      step,
+    )
+    .toBe("true");
+  await genCard.locator("[data-cs-node-frame]").click({ modifiers: ["Shift"], ...step });
+  await expect.poll(() => genCard.getAttribute("data-cs-node-selected"), step).toBe("true");
+
+  const multiBox = await genCard.locator("[data-cs-node-frame]").boundingBox();
+  if (multiBox === null) throw new Error("Missing multi-drag frame box");
+  const multiX = multiBox.x + multiBox.width / 2;
+  const multiY = multiBox.y + multiBox.height / 2;
+  await page.mouse.move(multiX, multiY);
+  await page.mouse.down();
+  await page.mouse.move(multiX + 70, multiY + 40, { steps: 8 });
+  await page.mouse.up();
+
+  await expect
+    .poll(async () => {
+      const st = await stateOf(page, project.id);
+      const docMoved =
+        st.components.canvas.nodes[docNodeId]?.position.x !== docInitialNode.position.x;
+      const genMoved =
+        st.components.canvas.nodes[genNodeId]?.position.x !== genInitialNode.position.x;
+      const latest = st.components.proj.records.at(-1);
+      return (
+        docMoved &&
+        genMoved &&
+        latest?.operation === "canvas.node_position" &&
+        Array.isArray(latest.params["moves"])
+      );
+    }, step)
+    .toBe(true);
+
+  await page.keyboard.press("Control+z");
+  await expect
+    .poll(async () => {
+      const st = await stateOf(page, project.id);
+      return (
+        st.components.canvas.nodes[docNodeId]?.position.x === docInitialNode.position.x &&
+        st.components.canvas.nodes[genNodeId]?.position.x === genInitialNode.position.x
+      );
+    }, step)
+    .toBe(true);
 
   // 4. Zoom & pan persist across full page reload.
   const saveLayoutPromise = page.waitForResponse(

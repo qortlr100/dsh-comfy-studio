@@ -415,37 +415,199 @@ function resolveDocEntry(
   };
 }
 
+interface RefEntityItem {
+  name: string;
+  summary: string;
+  portrait: AssetId | null;
+  references: ReadonlyArray<{ asset: AssetId }>;
+}
+
+interface RefEntityRevision {
+  record: RecordId;
+  assets: readonly AssetId[];
+}
+
+interface RefEntitySlice {
+  items: Readonly<Record<string, RefEntityItem>>;
+  revisions?: Readonly<Record<string, readonly RefEntityRevision[]>>;
+}
+
+function collectSliceAssets(
+  target: Map<string, AssetId>,
+  items: Readonly<Record<string, RefEntityItem>> | undefined,
+): void {
+  if (items === undefined) return;
+  for (const entry of Object.values(items)) {
+    if (entry.portrait !== null) target.set(String(entry.portrait), entry.portrait);
+    for (const ref of entry.references) target.set(String(ref.asset), ref.asset);
+  }
+}
+
+function stringListProp(obj: object, key: string): string[] | null {
+  if (!(key in obj)) return null;
+  const raw: unknown = Reflect.get(obj, key);
+  if (!Array.isArray(raw)) return null;
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item === "string" && item !== "") out.push(item);
+  }
+  return out;
+}
+
+function refAssetListProp(obj: object): string[] | null {
+  if (!("references" in obj)) return null;
+  const raw: unknown = Reflect.get(obj, "references");
+  if (!Array.isArray(raw)) return null;
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "object" && entry !== null && "asset" in entry) {
+      const asset: unknown = Reflect.get(entry, "asset");
+      if (typeof asset === "string" && asset !== "") out.push(asset);
+    }
+  }
+  return out;
+}
+
 function resolveRefEntity(
-  items:
-    | Readonly<
-        Record<
-          string,
-          {
-            name: string;
-            summary: string;
-            portrait: AssetId | null;
-            references: ReadonlyArray<{ asset: AssetId }>;
-          }
-        >
-      >
-    | undefined,
+  slice: RefEntitySlice | undefined,
+  reportKey: "character" | "location" | "style",
   node: CanvasNode,
   record: ProjectRecord,
+  recordMap: ReadonlyMap<RecordId, ProjectRecord>,
+  assetByStringId: ReadonlyMap<string, AssetId>,
   fallbackTitle: string,
 ) {
   const itemId = node.item_id ?? record.id;
-  const item = items?.[itemId];
-  const title = node.name ?? item?.name ?? nonEmptyString(record.params["name"]) ?? fallbackTitle;
-  const meta =
-    item !== undefined && item.references.length > 0
-      ? strings.node.refsCount(item.references.length)
-      : null;
-  const summaryText = item?.summary ? item.summary : nonEmptyString(record.params["summary"]);
-  const galleryAssets: AssetId[] = [];
-  if (item?.portrait !== null && item?.portrait !== undefined) galleryAssets.push(item.portrait);
-  for (const ref of item?.references ?? []) {
-    if (!galleryAssets.includes(ref.asset)) galleryAssets.push(ref.asset);
+  const item = slice?.items[itemId];
+  const isLatest = record.id === node.versions.at(-1);
+
+  if (isLatest && item !== undefined) {
+    const title = node.name ?? item.name ?? nonEmptyString(record.params["name"]) ?? fallbackTitle;
+    const meta = item.references.length > 0 ? strings.node.refsCount(item.references.length) : null;
+    const summaryText = item.summary ? item.summary : nonEmptyString(record.params["summary"]);
+    const galleryAssets: AssetId[] = [];
+    if (item.portrait !== null) galleryAssets.push(item.portrait);
+    for (const ref of item.references) {
+      if (!galleryAssets.includes(ref.asset)) galleryAssets.push(ref.asset);
+    }
+    return {
+      title,
+      meta,
+      summaryText,
+      assets: galleryAssets,
+      preview: galleryAssets[0] ?? null,
+    };
   }
+
+  let replayedName: string | null = null;
+  let replayedSummary: string | null = null;
+  let replayedPortrait: string | null = null;
+  let replayedRefs: string[] = [];
+  let sawReport = false;
+
+  const idx = node.versions.indexOf(record.id);
+  const upTo = idx >= 0 ? node.versions.slice(0, idx + 1) : [record.id];
+  for (const verId of upTo) {
+    const verRecord = verId === record.id ? record : recordMap.get(verId);
+    const report = verRecord?.report;
+    if (report === undefined) continue;
+
+    const made: unknown = Reflect.get(report, reportKey);
+    if (typeof made === "object" && made !== null) {
+      sawReport = true;
+      replayedName = "name" in made ? nonEmptyString(Reflect.get(made, "name")) : replayedName;
+      if ("summary" in made && typeof Reflect.get(made, "summary") === "string") {
+        replayedSummary = String(Reflect.get(made, "summary"));
+      }
+      if ("portrait" in made) {
+        const p: unknown = Reflect.get(made, "portrait");
+        replayedPortrait = typeof p === "string" && p !== "" ? p : null;
+      }
+      const refs = refAssetListProp(made);
+      if (refs !== null) replayedRefs = refs;
+      continue;
+    }
+
+    const changed: unknown = Reflect.get(report, "changed");
+    if (typeof changed === "object" && changed !== null) {
+      sawReport = true;
+      if ("name" in changed) {
+        replayedName = nonEmptyString(Reflect.get(changed, "name")) ?? replayedName;
+      }
+      if ("summary" in changed && typeof Reflect.get(changed, "summary") === "string") {
+        replayedSummary = String(Reflect.get(changed, "summary"));
+      }
+      if ("portrait" in changed) {
+        const p: unknown = Reflect.get(changed, "portrait");
+        replayedPortrait = typeof p === "string" && p !== "" ? p : null;
+      }
+      continue;
+    }
+
+    const addedList = stringListProp(report, "added");
+    const movedList = stringListProp(report, "moved");
+    if (addedList !== null && movedList !== null) {
+      sawReport = true;
+      const movedSet = new Set(movedList);
+      const nextRefs: string[] = [];
+      for (const existing of replayedRefs) {
+        if (!movedSet.has(existing)) nextRefs.push(existing);
+      }
+      const seenRefs = new Set(nextRefs);
+      for (const id of [...addedList, ...movedList]) {
+        if (!seenRefs.has(id)) {
+          seenRefs.add(id);
+          nextRefs.push(id);
+        }
+      }
+      replayedRefs = nextRefs;
+      continue;
+    }
+
+    const removedList = stringListProp(report, "removed");
+    if (removedList !== null) {
+      sawReport = true;
+      const removedSet = new Set(removedList);
+      const nextRefs: string[] = [];
+      for (const existing of replayedRefs) {
+        if (!removedSet.has(existing)) nextRefs.push(existing);
+      }
+      replayedRefs = nextRefs;
+    }
+  }
+
+  const rev = slice?.revisions?.[itemId]?.find((entry) => entry.record === record.id);
+  const galleryAssets: AssetId[] = [];
+  if (rev !== undefined) {
+    galleryAssets.push(...rev.assets);
+  } else if (sawReport) {
+    const rawOrder = replayedPortrait !== null ? [replayedPortrait, ...replayedRefs] : replayedRefs;
+    for (const rawId of rawOrder) {
+      const asset = assetByStringId.get(rawId);
+      if (asset !== undefined && !galleryAssets.includes(asset)) galleryAssets.push(asset);
+    }
+  } else {
+    for (const input of record.inputs) {
+      if (input.resolved_asset !== null && !galleryAssets.includes(input.resolved_asset)) {
+        galleryAssets.push(input.resolved_asset);
+      }
+    }
+  }
+
+  const title =
+    node.name ??
+    replayedName ??
+    nonEmptyString(record.params["name"]) ??
+    item?.name ??
+    fallbackTitle;
+  const summaryText =
+    replayedSummary !== null
+      ? replayedSummary.trim() !== ""
+        ? replayedSummary.trim()
+        : null
+      : nonEmptyString(record.params["summary"]);
+  const refCount = sawReport ? replayedRefs.length : galleryAssets.length;
+  const meta = refCount > 0 ? strings.node.refsCount(refCount) : null;
   return {
     title,
     meta,
@@ -462,6 +624,8 @@ function describeNodeVersion(
   state: WireState,
   opLabels: ReadonlyMap<string, string>,
   assetMap: ReadonlyMap<AssetId, ProjectAsset>,
+  recordMap: ReadonlyMap<RecordId, ProjectRecord>,
+  assetByStringId: ReadonlyMap<string, AssetId>,
 ): CanvasNodeView {
   const proj = state.components.proj;
   const sizing = KIND_SIZING[node.kind] ?? DEFAULT_SIZING;
@@ -501,7 +665,15 @@ function describeNodeVersion(
     itemId = node.item_id ?? record.id;
   } else if (node.kind === CANVAS_NODE_KINDS.character) {
     canRenameOnCanvas = false;
-    const resolved = resolveRefEntity(state.components.char?.items, node, record, opLabel);
+    const resolved = resolveRefEntity(
+      state.components.char,
+      "character",
+      node,
+      record,
+      recordMap,
+      assetByStringId,
+      opLabel,
+    );
     title = resolved.title;
     meta = resolved.meta;
     summaryText = resolved.summaryText;
@@ -510,7 +682,15 @@ function describeNodeVersion(
     itemId = node.item_id ?? record.id;
   } else if (node.kind === CANVAS_NODE_KINDS.location) {
     canRenameOnCanvas = false;
-    const resolved = resolveRefEntity(state.components.loc?.items, node, record, opLabel);
+    const resolved = resolveRefEntity(
+      state.components.loc,
+      "location",
+      node,
+      record,
+      recordMap,
+      assetByStringId,
+      opLabel,
+    );
     title = resolved.title;
     meta = resolved.meta;
     summaryText = resolved.summaryText;
@@ -519,7 +699,15 @@ function describeNodeVersion(
     itemId = node.item_id ?? record.id;
   } else if (node.kind === CANVAS_NODE_KINDS.style) {
     canRenameOnCanvas = false;
-    const resolved = resolveRefEntity(state.components.style?.items, node, record, opLabel);
+    const resolved = resolveRefEntity(
+      state.components.style,
+      "style",
+      node,
+      record,
+      recordMap,
+      assetByStringId,
+      opLabel,
+    );
     title = resolved.title;
     meta = resolved.meta;
     summaryText = resolved.summaryText;
@@ -653,6 +841,21 @@ export function buildCanvasGraph(
     operations.flatMap((op) => (op.label ? [[op.name, op.label] as const] : [])),
   );
   const assetMap = assetByIdMap(state.assets);
+  const assetByStringId = new Map<string, AssetId>();
+  for (const file of state.assets) {
+    assetByStringId.set(String(file.id), file.id);
+  }
+  for (const rec of proj.records) {
+    for (const output of rec.outputs) assetByStringId.set(String(output), output);
+    for (const input of rec.inputs) {
+      if (input.resolved_asset !== null) {
+        assetByStringId.set(String(input.resolved_asset), input.resolved_asset);
+      }
+    }
+  }
+  collectSliceAssets(assetByStringId, state.components.char?.items);
+  collectSliceAssets(assetByStringId, state.components.loc?.items);
+  collectSliceAssets(assetByStringId, state.components.style?.items);
 
   const nodes: CanvasNodeView[] = [];
   if (canvas !== undefined) {
@@ -661,7 +864,18 @@ export function buildCanvasGraph(
       const recordId = node?.versions.at(-1);
       const record = recordId === undefined ? undefined : recordMap.get(recordId);
       if (node === undefined || record === undefined) continue;
-      nodes.push(describeNodeVersion(id, node, record, state, opLabels, assetMap));
+      nodes.push(
+        describeNodeVersion(
+          id,
+          node,
+          record,
+          state,
+          opLabels,
+          assetMap,
+          recordMap,
+          assetByStringId,
+        ),
+      );
     }
   }
 
@@ -765,7 +979,11 @@ export function buildCanvasGraph(
 
   const assetNodes: Record<string, string> = {};
   for (const file of state.assets) {
-    const shown = nodeOfAsset(file.id);
+    const fromSlice =
+      canvas !== undefined && Object.hasOwn(canvas.assets, file.id)
+        ? canvas.assets[file.id]
+        : undefined;
+    const shown = fromSlice ?? owner.get(file.id) ?? null;
     if (shown !== null && byId.has(shown)) assetNodes[file.id] = shown;
   }
 
@@ -780,6 +998,8 @@ export function buildCanvasGraph(
       state,
       opLabels,
       assetMap,
+      recordMap,
+      assetByStringId,
     );
     return {
       ...view,

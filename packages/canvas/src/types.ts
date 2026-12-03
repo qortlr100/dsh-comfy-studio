@@ -54,6 +54,8 @@ export const CANVAS_LIMITS = {
   summaryItems: 40,
   /** Maximum distinct assets placed by a single `canvas.place` call. */
   placeAssets: 24,
+  /** Maximum node position entries in one atomic `canvas.node_position` batch call. */
+  moveNodes: 500,
 } as const;
 
 /** Identifier of a node in `CanvasState`. */

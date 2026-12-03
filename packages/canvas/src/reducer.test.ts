@@ -297,6 +297,24 @@ describe("canvasReducer", () => {
     expect(removed.assets).toEqual({});
   });
 
+  it("applies atomic multi-node moves in one canvas.node_position record", () => {
+    const reducer = canvasReducer(makeRegistry(DEFAULT_MAKERS));
+    const afterMake = reduceAll(reducer, [
+      rec("g1", "gen.run", { status: "done", outputs: [aid("a1")] }),
+      rec("tl1", "timeline.create", { params: { timeline: "t1" } }),
+      rec("batch_pos", CANVAS_OPERATIONS.position, {
+        params: {
+          moves: [
+            { node: "g1", x: 111, y: 222 },
+            { node: "tl1", x: 444, y: 555, width: 700 },
+          ],
+        },
+      }),
+    ]);
+    expect(afterMake.nodes["g1"]?.position).toEqual({ x: 111, y: 222, width: null, height: null });
+    expect(afterMake.nodes["tl1"]?.position).toEqual({ x: 444, y: 555, width: 700, height: null });
+  });
+
   it("emits empty object from agentSummary when empty and caps at summaryItems", () => {
     const reducer = canvasReducer(makeRegistry(DEFAULT_MAKERS));
     const empty = reducer.agentSummary?.(

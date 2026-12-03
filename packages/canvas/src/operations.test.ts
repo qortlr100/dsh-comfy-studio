@@ -281,6 +281,68 @@ describe("canvas operations", () => {
     expect(f.m.reducers.getState(f.project).components.canvas?.assets[looseAsset]).toBe(
       placedAsset.id,
     );
+
+    // Atomic batch move changes multiple nodes in one step and undoes/redoes together.
+    const beforeBatch = f.m.reducers.getState(f.project).components.canvas;
+    const origShotPos = beforeBatch?.nodes[shot.id]?.position;
+    const origDocPos = beforeBatch?.nodes[placedDoc.id]?.position;
+    const origAssetPos = beforeBatch?.nodes[placedAsset.id]?.position;
+    await f.runUser(CANVAS_OPERATIONS.position, {
+      moves: [
+        { node: shot.id, x: 520, y: 310 },
+        { node: placedAsset.id, x: 810, y: 150 },
+      ],
+    });
+    const afterBatch = f.m.reducers.getState(f.project).components.canvas;
+    expect(afterBatch?.nodes[shot.id]?.position).toEqual({ ...origShotPos, x: 520, y: 310 });
+    expect(afterBatch?.nodes[placedAsset.id]?.position).toEqual({
+      ...origAssetPos,
+      x: 810,
+      y: 150,
+    });
+    expect(afterBatch?.nodes[placedDoc.id]?.position).toEqual(origDocPos);
+
+    f.m.history.undo(f.project);
+    const afterUndoBatch = f.m.reducers.getState(f.project).components.canvas;
+    expect(afterUndoBatch?.nodes[shot.id]?.position).toEqual(origShotPos);
+    expect(afterUndoBatch?.nodes[placedAsset.id]?.position).toEqual(origAssetPos);
+
+    f.m.history.redo(f.project);
+    const afterRedoBatch = f.m.reducers.getState(f.project).components.canvas;
+    expect(afterRedoBatch?.nodes[shot.id]?.position).toEqual({ ...origShotPos, x: 520, y: 310 });
+    expect(afterRedoBatch?.nodes[placedAsset.id]?.position).toEqual({
+      ...origAssetPos,
+      x: 810,
+      y: 150,
+    });
+
+    const mixedErr = await refusal(
+      f.runUser(CANVAS_OPERATIONS.position, {
+        node: shot.id,
+        moves: [{ node: placedAsset.id, x: 10, y: 20 }],
+      }),
+    );
+    expect(mixedErr.code).toBe("invalid_params");
+
+    const dupErr = await refusal(
+      f.runUser(CANVAS_OPERATIONS.position, {
+        moves: [
+          { node: shot.id, x: 10, y: 20 },
+          { node: shot.id, x: 30, y: 40 },
+        ],
+      }),
+    );
+    expect(dupErr.code).toBe("invalid_params");
+
+    const unknownErr = await refusal(
+      f.runUser(CANVAS_OPERATIONS.position, {
+        moves: [
+          { node: shot.id, x: 10, y: 20 },
+          { node: "missing-node", x: 30, y: 40 },
+        ],
+      }),
+    );
+    expect(unknownErr.code).toBe("invalid_params");
   });
 });
 

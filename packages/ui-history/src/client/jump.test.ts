@@ -125,6 +125,32 @@ describe("ui-history jump resolution", () => {
     expect(rowJumpOf(rSched, state)).toEqual({ viewId: "cs-manage", target: {} });
     expect(rowJumpOf(rGenSet, state)).toEqual({ viewId: "cs-manage", target: {} });
     expect(rowJumpOf(rCanvas, state)).toEqual({ viewId: "cs-canvas", target: { nodeId: "n1" } });
+
+    const rCanvasBatch = record({
+      id: "rCanvasBatch",
+      operation: "canvas.node_position",
+      params: { moves: [{ node: "n1", x: 120, y: 40 }] },
+    });
+    const rEntityPlace = record({
+      id: "n1",
+      operation: "canvas.place",
+      params: { kind: "document", item: "d1" },
+    });
+    const batchState = stateWithSlices(state, {
+      proj: {
+        ...state.components.proj,
+        records: [...state.components.proj.records, rCanvasBatch, rEntityPlace],
+      },
+    });
+    expect(rowJumpOf(rCanvasBatch, batchState)).toEqual({
+      viewId: "cs-canvas",
+      target: { nodeId: "n1" },
+    });
+    expect(rowJumpOf(rEntityPlace, batchState)).toEqual({
+      viewId: "cs-canvas",
+      target: { nodeId: "n1" },
+    });
+
     expect(rowJumpOf(rGoneDoc, state)).toBeNull();
     expect(rowJumpOf(record({ id: "ahead", operation: "gen.run" }), state)).toBeNull();
   });

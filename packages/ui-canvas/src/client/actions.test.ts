@@ -114,6 +114,13 @@ describe("canvas actions", () => {
     const actions = createCanvasActions(shell);
 
     await actions.moveNodes([{ node: "n1", x: 300, y: 120 }], "캔버스 노드 이동");
+    await actions.moveNodes(
+      [
+        { node: "n1", x: 320, y: 140 },
+        { node: "n2", x: 520, y: 240 },
+      ],
+      "캔버스 노드 이동",
+    );
     await actions.placeItem({ kind: "document", id: "doc1" }, { x: 80, y: 90 });
 
     const file = new File(["hello"], "drop.png", { type: "image/png" });
@@ -127,6 +134,16 @@ describe("canvas actions", () => {
       {
         operation: "canvas.node_position",
         params: { node: "n1", x: 300, y: 120 },
+        intent: "캔버스 노드 이동",
+      },
+      {
+        operation: "canvas.node_position",
+        params: {
+          moves: [
+            { node: "n1", x: 320, y: 140 },
+            { node: "n2", x: 520, y: 240 },
+          ],
+        },
         intent: "캔버스 노드 이동",
       },
       {

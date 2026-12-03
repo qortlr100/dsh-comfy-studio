@@ -299,5 +299,35 @@ describe("ui-chat-cards jump resolution", () => {
       viewId: "cs-canvas",
       target: { nodeId: "n1" },
     });
+
+    const batchMove = makeRecord("rCanvasBatch", "canvas.node_position", {
+      moves: [
+        { node: "missing-node", x: 10, y: 20 },
+        { node: "n1", x: 100, y: 200 },
+      ],
+    });
+    const entityPlace = makeRecord("n1", "canvas.place", { kind: "document", item: "d1" });
+    const withBatchCanvas = makeState([batchMove, entityPlace], {
+      canvas: {
+        order: [nodeId("n1")],
+        assets: {},
+        nodes: {
+          n1: {
+            kind: "document",
+            name: null,
+            versions: [recordId("r1")],
+            position: { x: 100, y: 200, width: null, height: null },
+          },
+        },
+      },
+    });
+    expect(recordJumpOf(batchMove, withBatchCanvas)).toEqual({
+      viewId: "cs-canvas",
+      target: { nodeId: "n1" },
+    });
+    expect(recordJumpOf(entityPlace, withBatchCanvas)).toEqual({
+      viewId: "cs-canvas",
+      target: { nodeId: "n1" },
+    });
   });
 });

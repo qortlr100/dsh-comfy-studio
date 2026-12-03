@@ -160,9 +160,19 @@ function liveCanvasNodeId(
   }
   if (operation === "canvas.node_position") {
     const id = paramString(params, "node");
-    return id !== null && Object.hasOwn(nodes, id) ? id : null;
+    if (id !== null && Object.hasOwn(nodes, id)) return id;
+    const moves = params["moves"];
+    if (Array.isArray(moves)) {
+      for (const entry of moves) {
+        if (typeof entry !== "object" || entry === null) continue;
+        const moveId = "node" in entry && typeof entry.node === "string" ? entry.node.trim() : "";
+        if (moveId !== "" && Object.hasOwn(nodes, moveId)) return moveId;
+      }
+    }
+    return null;
   }
   if (operation === "canvas.place" && recordId !== null) {
+    if (Object.hasOwn(nodes, recordId)) return recordId;
     for (const [id, node] of Object.entries(nodes)) {
       if (node.versions.some((ver) => String(ver) === recordId)) return id;
     }
