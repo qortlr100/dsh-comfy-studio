@@ -427,6 +427,8 @@ export function runOperation(deps: OperationDeps): OperationSpec {
       return derived;
     },
     resource: "gpu",
+    // Makes results: the call guards of the drama team (`@cs/roles`) read it.
+    pipelineStage: "production",
     resourceKey(request, state, checkpoint) {
       if (checkpoint !== undefined && checkpoint !== null) {
         const savedTarget = readCheckpointTarget(checkpoint);

@@ -1,5 +1,7 @@
 // Identifiers the shell's modules and the integration test agree on. No strings a user reads.
 
+import { GENERAL_PRESET } from "@cs/roles/types";
+
 /** The package the browser half is bundled from; dsh tags our style elements with it. */
 export const OWNER = "@cs/ui-shell";
 
@@ -25,7 +27,7 @@ export const VISITED_KEY = "cs.shell.visited";
 export const FAILURE_TOAST_ID = "cs.shell.failure";
 
 /**
- * Our agent preset. It must equal the preset id of the `preset-comfy-studio` row in
+ * Our general agent preset (the role presets and the menu order are in `@cs/roles/types`). It equals the preset id of the `preset-comfy-studio` row in
  * packages/bundle/cordis.patch.yml. Sessions our screens create name it
  * (`hostOf(ctx).openWorkspace`), so they run it whatever default the user picks in dsh's
  * settings. dsh's own entry points (the sidebar brand by keyboard, the `session.new` shortcut,
@@ -35,4 +37,4 @@ export const FAILURE_TOAST_ID = "cs.shell.failure";
  * message as it is created (a scheduled task's run in a new session, under the task's preset or
  * the default) or already has a conversation keeps the preset it has.
  */
-export const AGENT_PRESET = "comfy-studio";
+export const AGENT_PRESET: string = GENERAL_PRESET;

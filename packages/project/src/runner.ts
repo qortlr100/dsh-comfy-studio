@@ -434,6 +434,12 @@ export class Runner {
           : `Operation ${spec.name} is a setting outside the history, which takes effect at once, not in the background.`,
       );
     }
+    if (spec.readOnly === true && spec.pipelineStage !== undefined) {
+      throw new ProjectError(
+        "invalid_params",
+        `Operation ${spec.name} is a read, which no call guard sees, so it has no pipeline stage.`,
+      );
+    }
     this.operations.set(spec.name, spec);
     this.scheduleResume(spec.name);
     return () => {

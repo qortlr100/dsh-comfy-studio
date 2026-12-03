@@ -1,6 +1,23 @@
 // Every user-facing string of this package's browser half. Kept in one module until step 1-6
 // decides whether they move into the dsh locale dictionary.
 
+import { GENERAL_PRESET, ROLE_PRESETS } from "@cs/roles/types";
+
+/** The new-chat menu's name of each agent preset of ours. */
+const PRESET_NAMES: Readonly<Record<string, string>> = {
+  [ROLE_PRESETS.director]: "디렉터 팀",
+  [GENERAL_PRESET]: "스튜디오 범용",
+  [ROLE_PRESETS.writer]: "작가",
+  [ROLE_PRESETS.planner]: "연출자",
+  [ROLE_PRESETS.producer]: "제작 작업자",
+  [ROLE_PRESETS.reviewer]: "검수자",
+};
+
+/** A line on what an agent preset is for, under its name in the menu (only the director's). */
+const PRESET_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  [ROLE_PRESETS.director]: "작가·연출자·제작 작업자·검수자에게 맡겨 드라마를 만든다",
+};
+
 /** The product name (decided by the user, 2026-11-28: the name of the app this replaces). */
 const BRAND_NAME = "ComfyStudio";
 
@@ -69,6 +86,9 @@ export const strings = {
   chat: "채팅",
   chatDescription: "에이전트와 대화합니다",
   newChat: "새 채팅",
+  newChatMenu: "프리셋을 골라 새 채팅",
+  presetNames: PRESET_NAMES,
+  presetDescriptions: PRESET_DESCRIPTIONS,
   openChat: "채팅 열기",
   chatHint: "무엇을 만들지 에이전트에게 말해 보세요.",
   citationCopied: "입력창에 넣지 못해 참조를 클립보드에 복사했습니다.",

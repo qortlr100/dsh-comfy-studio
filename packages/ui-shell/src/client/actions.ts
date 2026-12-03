@@ -13,7 +13,13 @@ import type { HostSource, ShellHost } from "./host.ts";
 import { CHAT_TAB_KIND } from "./ids.ts";
 import { formatCitation } from "./citation.ts";
 import type { WorkspaceRow } from "./navigation.ts";
-import { pickSession, projectOfSession, projectSessions, sessionOfProject } from "./navigation.ts";
+import {
+  csPresetsOf,
+  pickSession,
+  projectOfSession,
+  projectSessions,
+  sessionOfProject,
+} from "./navigation.ts";
 import type { ViewApi } from "./service.ts";
 import { strings } from "./strings.ts";
 import { applyViewFieldsPatch, type ParsedUrlHash } from "./url-hash.ts";
@@ -469,19 +475,28 @@ export function createShellActions(
         await settleChatWhenSeated(current, (mounted) => mounted === sessionId, true);
       });
     },
-    newChat(projectId) {
+    newChat(projectId, presetId) {
       run(async () => {
         const current = beginProject(projectId);
         try {
           await projectWorkspace(host, projectId);
           if (!current()) return;
-          await host.openWorkspace(projectId);
+          await host.openWorkspace(projectId, presetId);
           await settleChatWhenSeated(current, (mounted) => inProject(projectId, mounted), true);
         } catch (error) {
           if (current()) store.set({ projectId: mainProject() });
           throw error;
         }
       });
+    },
+    async presets() {
+      if (host.agentPresets === undefined) return [];
+      try {
+        return csPresetsOf(await host.agentPresets());
+      } catch (error) {
+        console.warn("cs-shell: reading the agent preset roster failed", error);
+        return [];
+      }
     },
     goHome() {
       run(() => showHome("push"));

@@ -3,6 +3,8 @@
 // what the navigator's rows show (state dots, pending proposal counts).
 // No React and no dsh types, so tests need no fixtures.
 
+import { CS_AGENT_PRESETS, isCsAgentPreset } from "@cs/roles/types";
+
 export interface WorkspaceRow {
   readonly workspaceId: string;
   readonly sessionIds: readonly string[];
@@ -120,7 +122,28 @@ export function presetToRestore(input: {
 }): boolean {
   const { project, session, archived, listed, wanted } = input;
   if (project === null || session === undefined || !session.blank || archived) return false;
-  return listed !== undefined && listed !== wanted;
+  // A blank chat on any of our presets is the user's pick (the new-chat menu): leave it alone.
+  return listed !== undefined && listed !== wanted && !isCsAgentPreset(listed);
+}
+
+/**
+ * Our agent presets among a host roster, in the new-chat menu's order.
+ * @param roster - the preset ids the host has.
+ * @returns the ids of `CS_AGENT_PRESETS` the roster holds; empty when the roster holds none.
+ */
+export function csPresetsOf(roster: readonly string[]): string[] {
+  return CS_AGENT_PRESETS.filter((id) => roster.includes(id));
+}
+
+/**
+ * The preset a session's list row reports, read from dsh's `projectionValues`.
+ * @param projected - the row's projection values.
+ * @returns the preset id, or undefined when the row reports none.
+ */
+export function presetOfProjection(projected: unknown): string | undefined {
+  if (typeof projected !== "object" || projected === null) return undefined;
+  const value: unknown = Reflect.get(projected, "agentPreset");
+  return typeof value === "string" ? value : undefined;
 }
 
 /**

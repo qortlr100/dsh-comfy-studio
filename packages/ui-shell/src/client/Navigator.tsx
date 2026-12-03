@@ -18,12 +18,14 @@ import {
 import type {} from "@deepseek-ai/dsh-client-ui-session/client";
 import type { InjectFace, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
 import { ConfirmDialog } from "@cs/ui-kit";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { GENERAL_PRESET } from "@cs/roles/types";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { SearchControls, ShellActions, ShellInjected } from "./contract.ts";
 import styles from "./Navigator.module.css";
 import type { NavDot, SessionStatusFacts } from "./navigation.ts";
 import {
   pendingProposalCounts,
+  presetOfProjection,
   projectDot,
   projectSessions,
   sessionDot,
@@ -68,12 +70,9 @@ function DotMark(props: { dot: NavDot | null; handle: "project" | "session" }): 
   );
 }
 
-/** The "⋯" menu of a project row: closes on Escape and on a press outside it. */
-function ProjectMenu(props: { onRename: () => void; onRemove: () => void }): JSX.Element {
-  const { onRename, onRemove } = props;
-  const [open, setOpen] = useState(false);
+/** Close an open menu on Escape and on a press outside the returned wrapper element. */
+function useDismiss(open: boolean, setOpen: (open: boolean) => void): RefObject<HTMLSpanElement> {
   const wrapRef = useRef<HTMLSpanElement>(null);
-
   useEffect(() => {
     if (!open) return undefined;
     const onPointerDown = (event: PointerEvent): void => {
@@ -89,7 +88,64 @@ function ProjectMenu(props: { onRename: () => void; onRemove: () => void }): JSX
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [open]);
+  }, [open, setOpen]);
+  return wrapRef;
+}
+
+/**
+ * The menu next to a project's "새 채팅" button: one item per agent preset of ours the host has.
+ * Hidden unless the host has another preset besides the general one.
+ */
+function NewChatMenu(props: { presets: readonly string[]; onPick: (presetId: string) => void }) {
+  const { presets, onPick } = props;
+  const [open, setOpen] = useState(false);
+  const wrapRef = useDismiss(open, setOpen);
+  if (presets.every((id) => id === GENERAL_PRESET)) return null;
+  return (
+    <span ref={wrapRef}>
+      <button
+        type="button"
+        className={`${styles.iconButton} ${styles.trailing}`}
+        data-cs-new-chat-menu=""
+        aria-label={strings.newChatMenu}
+        title={strings.newChatMenu}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <IconChevronDownOutlineRegular size={14} />
+      </button>
+      {open && (
+        <div className={`${styles.menu} ${styles.presetMenu}`} role="menu">
+          {presets.map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="menuitem"
+              className={`${styles.menuItem} ${styles.presetItem}`}
+              data-cs-new-chat-preset={id}
+              onClick={() => {
+                setOpen(false);
+                onPick(id);
+              }}
+            >
+              <span>{strings.presetNames[id] ?? id}</span>
+              {strings.presetDescriptions[id] !== undefined && (
+                <span className={styles.presetNote}>{strings.presetDescriptions[id]}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
+
+/** The "⋯" menu of a project row: closes on Escape and on a press outside it. */
+function ProjectMenu(props: { onRename: () => void; onRemove: () => void }): JSX.Element {
+  const { onRename, onRemove } = props;
+  const [open, setOpen] = useState(false);
+  const wrapRef = useDismiss(open, setOpen);
 
   return (
     <span ref={wrapRef}>
@@ -282,6 +338,11 @@ function SessionRows(props: ProjectBlockProps): JSX.Element {
         const active = open && row.id === currentSessionId;
         const title = row.blank ? strings.newChat : row.displayTitle;
         const count = counts.get(row.id) ?? 0;
+        const preset = presetOfProjection(row.projectionValues);
+        const presetName =
+          preset === undefined || preset === GENERAL_PRESET
+            ? undefined
+            : strings.presetNames[preset];
         return (
           <div
             key={row.id}
@@ -313,6 +374,11 @@ function SessionRows(props: ProjectBlockProps): JSX.Element {
               >
                 {title}
               </button>
+            )}
+            {presetName !== undefined && (
+              <span className={styles.presetTag} data-cs-session-preset={preset} title={presetName}>
+                {presetName}
+              </span>
             )}
             {count > 0 && (
               <span
@@ -387,6 +453,18 @@ function ProjectBlock(props: ProjectBlockProps): JSX.Element {
   const [fold, setFold] = useState<{ open: boolean; folded: boolean } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [presets, setPresets] = useState<readonly string[]>([]);
+  useEffect(() => {
+    let live = true;
+    const read = async (): Promise<void> => {
+      const ids = await actions.presets();
+      if (live) setPresets(ids);
+    };
+    void read();
+    return () => {
+      live = false;
+    };
+  }, [actions]);
   const showChats = fold !== null && fold.open === open ? !fold.folded : open;
 
   return (
@@ -447,6 +525,7 @@ function ProjectBlock(props: ProjectBlockProps): JSX.Element {
         >
           <IconPlusOutlineRegular size={16} />
         </button>
+        <NewChatMenu presets={presets} onPick={(id) => actions.newChat(project.id, id)} />
       </div>
       {showChats && <SessionRows {...props} />}
       <Modal

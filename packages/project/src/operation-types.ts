@@ -17,7 +17,46 @@ import type {
   RecordId,
   RecordInputRef,
   RunRequest,
+  SessionId,
 } from "./types.ts";
+
+/**
+ * Which stage of the production pipeline a call of an operation is: `production` makes a result (an image, a sound, a
+ * render), `review` judges results. Call guards read it; Project itself gives it no meaning.
+ */
+export type PipelineStage = "production" | "review";
+
+/**
+ * An agent's call of an operation as a call guard sees it: after Project found the session's project and before it
+ * prepares the call or writes a proposal.
+ */
+export interface AgentCallInfo {
+  /** The operation's name, such as `gen.run`. */
+  operation: string;
+  /** The operation's declared stage, or undefined when it declares none. */
+  pipelineStage: PipelineStage | undefined;
+  /** The calling chat session. */
+  session: {
+    /** The session's ID; the shared anonymous session for a call without an agent. */
+    id: SessionId;
+    /** The agent preset the session runs now, or null when DSH does not say (no preset service, no session). */
+    presetId: string | null;
+    /** Whether a delegation started the session (a subagent). */
+    delegated: boolean;
+  };
+  /** The project's current state, which the call would write after. */
+  state: ProjectState;
+}
+
+/**
+ * A rule another plugin registers with `csProject.registerCallGuard`. It runs for every agent tool call of an operation
+ * that is not a read.
+ * @param call - the call.
+ * @returns null to let the call go on, or why it is refused: one or two English sentences the model reads as the tool
+ *   error, so they say what to do instead. A refused call is refused with `agent_not_allowed` and writes nothing, not
+ *   even a proposal. It must stay fast and must not call `csProject`.
+ */
+export type AgentCallGuard = (call: AgentCallInfo) => string | null;
 
 /** The fields of a call (`RunRequest` or resumed `ProjectRecord`) that `OperationSpec.resourceKey` reads. */
 export interface ResourceKeyCall {
@@ -90,6 +129,12 @@ export interface OperationSpec {
   resourceKey?(request: ResourceKeyCall, state: ProjectState, checkpoint?: unknown): string | null;
   /** A read: the runner writes no record and takes no lock. */
   readOnly?: boolean;
+  /**
+   * Which stage of the production pipeline a call of this operation is, for the call guards
+   * (`csProject.registerCallGuard`); omit it for an operation that belongs to no stage. Registration refuses it on a
+   * `readOnly` operation (`invalid_params`), whose calls no guard sees.
+   */
+  pipelineStage?: PipelineStage;
   /**
    * What an agent's call of the operation's tool does; a function is asked with the project's current state at each
    * call (`agentCallOf`). `run` (the default) runs the operation at once. `propose` writes a proposal that the user

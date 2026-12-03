@@ -637,6 +637,8 @@ export function imageCatalogOperations(deps: ImageDeps): OperationSpec[] {
       return derived;
     },
     resource: "gpu",
+    // Makes results: the call guards of the drama team (`@cs/roles`) read it.
+    pipelineStage: "production",
     resourceKey(rawRequest, _state) {
       try {
         const parsed = parseGenerateParams(rawRequest.params);

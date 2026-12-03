@@ -37,13 +37,18 @@
  * service is mounted, Project's rules reach the agent as the `cs:project` prompt section (the `agent-context` module),
  * whose text is the same at every step. While the DSH `sessionProjections` service is mounted, the project's state
  * reaches the agent as the project state message and afterwards as project update messages appended to the
- * conversation (the `project-updates` module), folded from what the session's log shows the agent saw.
+ * conversation (the `project-updates` module), folded from what the session's log shows the agent saw. Before an
+ * agent's call of any `cs_*` tool, Project refuses a session that works outside the folder it was created in (the folder
+ * fence), and before an agent's call of an operation that is not a read, the call guards other plugins register
+ * ({@link CsProject.registerCallGuard}) may refuse it (the `call-guards` module, with the facts about the calling DSH
+ * session from the `dsh-session` module).
  *
  * The asset component registers itself with {@link CsProject.registerAssetStore}; until it does, a run that names an input
  * asset or imports an output fails.
  *
  * The internal modules (`folders`, `record-store`, `runner`, `scheduler`, `history`, `reducers`, `subscriptions`,
- * `progress`, `checkpoints`, `proposals`, `sessions`, `agent-tools`, `proj-tools`, `agent-context`, `project-updates`)
+ * `progress`, `checkpoints`, `proposals`, `sessions`, `agent-tools`, `proj-tools`, `agent-context`, `project-updates`,
+ * `call-guards`, `dsh-session`)
  * are private; `CONTRACTS.md` in this package specifies each of them.
  *
  * @module @cs/project
@@ -60,9 +65,11 @@ import type {} from "@deepseek-ai/dsh-system-prompt";
 import type {} from "@deepseek-ai/dsh-tools";
 import z from "@deepseek-ai/schemastery";
 import { PROMPT_SECTION, projectContext } from "./agent-context.ts";
-import { AgentTools, parseInputRef, parseInputs, turnOf } from "./agent-tools.ts";
+import { AgentTools, parseInputRef, parseInputs, refuseWith, turnOf } from "./agent-tools.ts";
+import { CallGuards, refuseForeignFolder } from "./call-guards.ts";
+import { callerSession } from "./dsh-session.ts";
 import { History } from "./history.ts";
-import type { OperationSpec } from "./operation-types.ts";
+import type { AgentCallGuard, OperationSpec } from "./operation-types.ts";
 import { canonicalPath, ProjectFolders } from "./folders.ts";
 import { projTools, type ProjToolDeps } from "./proj-tools.ts";
 import { registerProjectUpdates } from "./project-updates.ts";
@@ -131,6 +138,12 @@ export {
   type PromptCitation,
 } from "./grammar.ts";
 export { sessionOf, toolNameOf, type OperationToolValue } from "./agent-tools.ts";
+export {
+  GUARD_FAILED,
+  GUARD_REFUSED,
+  refuseForeignFolder,
+  type SessionFolders,
+} from "./call-guards.ts";
 
 declare module "@deepseek-ai/cordis" {
   interface Context {
@@ -229,6 +242,7 @@ export default class CsProject extends Service {
   private readonly removalListeners = new Set<(project: ProjectId) => Promise<void> | void>();
   private readonly sessions: Sessions;
   private readonly agentTools: AgentTools;
+  private readonly callGuards: CallGuards;
   private readonly proposals: ProposalDecider;
   private assetStore: AssetStore | null = null;
   /**
@@ -335,6 +349,10 @@ export default class CsProject extends Service {
       },
     );
     this.sessions = new Sessions();
+    const warn = (message: string): void => {
+      ctx.logger("csProject").warn(message);
+    };
+    this.callGuards = new CallGuards(warn);
     this.agentTools = new AgentTools(ctx, {
       sessions: this.sessions,
       sessionProject: (session) => this.sessionProject(session),
@@ -346,6 +364,7 @@ export default class CsProject extends Service {
       propose: (request) => this.propose(request),
       getRecord: (project, record) => this.getRecord(project, record),
       listHistory: (query) => this.listHistory(query),
+      guardCall: (call) => this.callGuards.refusal(call),
     });
     this.runner.registerComponent("proj");
     this.reducers.register("proj", projReducer);
@@ -356,6 +375,9 @@ export default class CsProject extends Service {
         this.reducers.agentSummaries(state, this.currentAssetStore(), session),
       turnOf: (exec) => turnOf(ctx, exec),
       chatFolder: (session) => this.chatFolder(session),
+      checkFolder: (exec) => {
+        refuseWith(refuseForeignFolder(callerSession(ctx, exec, warn)));
+      },
     };
     // Every registered operation has its agent tool while the DSH tool registry is mounted.
     ctx.inject(["tools"], (child) => {
@@ -811,6 +833,20 @@ export default class CsProject extends Service {
       this.toolDisposers.get(spec.name)?.();
       this.toolDisposers.delete(spec.name);
     };
+  }
+
+  /**
+   * Register a call guard: a rule that may refuse an agent's tool call of any operation that is not a read, such as a
+   * rule about which agent preset calls which pipeline stage (`OperationSpec.pipelineStage`). Guards run in
+   * registration order before the operation prepares the call and before a proposal is written; the first reason
+   * refuses the call with `agent_not_allowed` and the reason as the message the model reads, and nothing is written.
+   * A guard that throws refuses the call too (`GUARD_FAILED`). Calls through the view API and the user's decisions on
+   * proposals pass no guard. A plugin calls it inside `ctx.effect` and returns the disposer.
+   * @param guard - the guard.
+   * @returns a function that removes it.
+   */
+  registerCallGuard(guard: AgentCallGuard): () => void {
+    return this.callGuards.register(guard);
   }
 
   /** @returns every registered operation, in registration order. */

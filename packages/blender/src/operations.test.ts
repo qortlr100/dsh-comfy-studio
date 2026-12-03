@@ -62,6 +62,9 @@ describe("the operation table", () => {
       outsideHistory: true,
     });
     expect(f.spec(BLENDER_OPERATIONS.status)).toMatchObject({ readOnly: true, resource: "none" });
+    // Only the render makes results, for the call guards of the drama team.
+    expect(f.spec(BLENDER_OPERATIONS.render).pipelineStage).toBe("production");
+    expect(f.spec(BLENDER_OPERATIONS.settings).pipelineStage).toBeUndefined();
     for (const name of Object.values(BLENDER_OPERATIONS)) expect(f.spec(name).label).toBeDefined();
     for (const text of [
       "cs_proj_wait",

@@ -4,18 +4,28 @@
 // only through the project layer's operations. The same holds when the user's default in dsh's
 // settings is another preset: the shell names ours on every session it creates, and puts a
 // project's blank chat that one of dsh's own entry points moved to the default back on ours.
+// The drama team's five role presets (stage 8-1, docs/archive/PLAN_8-1.md) give no shell or file tool
+// either; only the director delegates, and each has its own persona.
 
+import type { Page } from "playwright-core";
 import { afterEach, expect, test } from "vitest";
 import { runHostScenario } from "../harness/host.ts";
 import { FAKE_MODEL } from "../harness/llm.ts";
 import type { FakeLlm, FakeReply, FakeRequest, FakeScript } from "../harness/llm.ts";
 import {
+  DIRECTOR_DSH_TOOLS,
   DSH_SIDEBAR,
+  FORBIDDEN_TOOLS,
+  GENERAL_DSH_TOOLS,
   MEMO_TOOL,
   BUNDLE_TOOLS,
+  PERSONA_FIRST,
+  ROLE_DSH_TOOLS,
   STEP_TIMEOUT_MS,
   agentRequests,
+  blankChatOnDefault,
   createProject,
+  defaultPresetPatch,
   isTitleRequest,
   patchFile,
   removeTempFiles,
@@ -23,7 +33,9 @@ import {
   selectedPresets,
   send,
   sessionRows,
+  systemText,
   turnOf,
+  userTexts,
   visibleChat,
   waitIdle,
   withChat,
@@ -36,16 +48,7 @@ afterEach(removeTempFiles);
 const PRESET = "comfy-studio";
 
 /** What dsh gives our agent: the decision's list, nothing more. */
-const DSH_TOOLS = [
-  "ask_user_question",
-  "list_agents",
-  "send_message",
-  "skill",
-  "subagent",
-  "todo_write",
-  "wait_agent",
-  "web_fetch",
-];
+const DSH_TOOLS = GENERAL_DSH_TOOLS;
 
 const EXPECTED_TOOLS = [...BUNDLE_TOOLS, MEMO_TOOL, ...DSH_TOOLS].toSorted();
 
@@ -59,6 +62,9 @@ const script: FakeScript = (request): FakeReply =>
   isTitleRequest(request) ? { text: "Preset chat" } : { text: `reply ${turnOf(request) ?? "?"}` };
 
 const presets = new URL("./scenarios/agent-presets.ts", import.meta.url);
+
+/** The role presets' ids (packages/roles/src/types.ts ROLE_PRESETS), the director first. */
+const ROLE_PRESETS = ["cs-director", "cs-writer", "cs-planner", "cs-producer", "cs-reviewer"];
 
 function firstOf(llm: FakeLlm, turn: string): FakeRequest {
   const [first] = agentRequests(llm, turn);
@@ -101,7 +107,7 @@ test("a chat made from the shell gets our preset: our tools, the decided dsh too
   const roster = await runHostScenario<AgentPresetsResult>(presets);
   expect(roster.defaultId).toBe(PRESET);
   expect(roster.presets.map((preset) => preset.id)).toEqual(
-    expect.arrayContaining([PRESET, "standard", "ptc", "minimal", "cordis"]),
+    expect.arrayContaining([PRESET, "standard", "ptc", "minimal", "cordis", ...ROLE_PRESETS]),
   );
   expect(roster.presets.filter((preset) => preset.broken !== undefined)).toEqual([]);
 });
@@ -188,4 +194,149 @@ test("with the user's default switched to standard, a project's blank chat that 
     },
     { patches: [standardDefault()] },
   );
+});
+
+/** The roles the director delegates to in the test below, by the preset each child runs. */
+const CHILD_ROLES = {
+  writer: "cs-writer",
+  planner: "cs-planner",
+  producer: "cs-producer",
+  reviewer: "cs-reviewer",
+};
+
+/**
+ * What a child of the test below is asked: its role's marker, so the fake model can answer it. dsh
+ * appends its own instructions to the task without a space, so the marker ends with one.
+ */
+const childTask = (role: string): string => `CS-PRESET-CHILD ${role} (role check)`;
+
+/** The role of a child's request, read from the task it was given; undefined for the director. */
+function childRole(request: FakeRequest): string | undefined {
+  // A completion notice in the director's conversation may quote the task.
+  if (systemText(request).includes(PERSONA_FIRST.director)) return undefined;
+  const task = userTexts(request).find((text) => text.startsWith("CS-PRESET-CHILD "));
+  return task?.split(" ")[1];
+}
+
+/** A request's tools, sorted. */
+function agentTools(request: FakeRequest | undefined): string[] {
+  return [...(request?.tools ?? [])].toSorted();
+}
+
+const roleScript: FakeScript = (request): FakeReply => {
+  if (isTitleRequest(request)) return { text: "Team chat" };
+  const role = childRole(request);
+  if (role !== undefined) return { text: `CS-PRESET-DONE ${role}` };
+  if (turnOf(request) !== "team") return { text: "plain reply" };
+  if (!request.messages.some((message) => message.role === "tool")) {
+    // The director starts one child of each role at once.
+    return {
+      toolCalls: Object.entries(CHILD_ROLES).map(([name, preset]) => ({
+        name: "subagent",
+        arguments: { description: `${name} check`, prompt: childTask(name), agent_preset: preset },
+      })),
+    };
+  }
+  const back = Object.keys(CHILD_ROLES).filter((name) =>
+    request.messages.some(
+      (message) => message.role !== "assistant" && message.text.includes(`CS-PRESET-DONE ${name}`),
+    ),
+  );
+  return { text: back.length === 4 ? "director saw the team" : "director waits" };
+};
+
+test("the drama team's presets: the director delegates by role, no preset has shell or file tools, each has its persona", async () => {
+  await withChat(
+    roleScript,
+    async ({ dsh, llm, session, page }) => {
+      await createProject(page);
+      await blankChatOnDefault(dsh, page, "cs-director");
+      await send(page, "cs-turn:team start the team");
+      await seeText(visibleChat(page), "director saw the team");
+      await waitIdle(page);
+
+      const director = firstOf(llm, "team");
+      expect(agentTools(director)).toEqual(
+        [...BUNDLE_TOOLS, MEMO_TOOL, ...DIRECTOR_DSH_TOOLS].toSorted(),
+      );
+      expect(systemText(director)).toContain(PERSONA_FIRST.director);
+      expect(systemText(director)).toContain("Project rules:");
+
+      for (const role of Object.keys(CHILD_ROLES)) {
+        const child = llm.requests.find((request) => childRole(request) === role);
+        if (child === undefined) throw new Error(`No request of the ${role} child.`);
+        // Only the director delegates: a role child has no subagent tool and none of its controls.
+        expect(agentTools(child)).toEqual(
+          [...BUNDLE_TOOLS, MEMO_TOOL, ...ROLE_DSH_TOOLS].toSorted(),
+        );
+        const persona = Reflect.get(PERSONA_FIRST, role);
+        if (typeof persona !== "string") throw new Error(`No persona for ${role}.`);
+        expect(systemText(child)).toContain(persona);
+        expect(systemText(child)).not.toContain(PERSONA_FIRST.director);
+        expect(systemText(child)).toContain("Project rules:");
+      }
+      for (const request of llm.requests.filter((entry) => !isTitleRequest(entry))) {
+        for (const tool of FORBIDDEN_TOOLS) expect(request.tools).not.toContain(tool);
+      }
+      expect(llm.requests.map((request) => request.state)).not.toContain("failed");
+      expect(session.issues).toEqual([]);
+    },
+    { patches: [defaultPresetPatch("cs-director")] },
+  );
+});
+
+/** The role label the navigator shows on a chat row, or null when the row shows none. */
+async function rowPreset(page: Page, sessionId: string): Promise<string | null> {
+  return page.evaluate<string | null>(
+    `document
+      .querySelector("[data-cs-navigator] [data-cs-session=" + CSS.escape(${JSON.stringify(sessionId)}) + "]")
+      ?.parentElement?.querySelector("[data-cs-session-preset]")
+      ?.getAttribute("data-cs-session-preset") ?? null`,
+  );
+}
+
+test("the navigator's new-chat menu starts a chat on a role preset, which the shell leaves on that preset", async () => {
+  await withChat(script, async ({ dsh, llm, session, page }) => {
+    await createProject(page);
+    const [general] = await sessionRows(page);
+    if (general === undefined) throw new Error("The project has no chat row.");
+    // The general chat shows no role label.
+    expect(await rowPreset(page, general.id)).toBeNull();
+
+    // The menu lists our presets the host has, the director among them.
+    await page.locator("[data-cs-navigator] [data-cs-new-chat-menu]").first().click();
+    const pick = page.locator('button[role=menuitem][data-cs-new-chat-preset="cs-director"]');
+    await pick.click({ timeout: STEP_TIMEOUT_MS });
+
+    // dsh does not reuse the general blank for another preset: a new chat opens.
+    await expect
+      .poll(async () => (await sessionRows(page)).find((row) => row.active)?.id, {
+        timeout: STEP_TIMEOUT_MS,
+      })
+      .not.toBe(general.id);
+    const director = (await sessionRows(page)).find((row) => row.active);
+    if (director === undefined) throw new Error("No chat is active.");
+    await expect
+      .poll(() => rowPreset(page, director.id), { timeout: STEP_TIMEOUT_MS })
+      .toBe("cs-director");
+
+    // The blank director chat stays on the director: the shell does not put it back on ours. (A
+    // new blank session has no log on disk until its first turn, so the row's projection is read.)
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(await rowPreset(page, director.id)).toBe("cs-director");
+
+    await send(page, "cs-turn:menu hello");
+    await seeText(visibleChat(page), "reply menu");
+    await waitIdle(page);
+    const first = firstOf(llm, "menu");
+    expect(agentTools(first)).toEqual(
+      [...BUNDLE_TOOLS, MEMO_TOOL, ...DIRECTOR_DSH_TOOLS].toSorted(),
+    );
+    expect(systemText(first)).toContain(PERSONA_FIRST.director);
+    for (const tool of FORBIDDEN_TOOLS) expect(first.tools).not.toContain(tool);
+    // The general chat kept its preset.
+    expect(await rowPreset(page, general.id)).toBeNull();
+    expect(selectedPresets(dsh.home, general.id)).not.toContain("cs-director");
+    expect(session.issues).toEqual([]);
+  });
 });

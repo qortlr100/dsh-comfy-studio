@@ -414,6 +414,27 @@ describe("newChat, openSession, goHome", () => {
     expect(calls).toEqual(["leavePage", "openWorkspace A"]);
   });
 
+  it("opens the blank chat under the preset the menu picked", async () => {
+    const { actions, host } = setup();
+    const opened: (string | undefined)[] = [];
+    host.openWorkspace = (_id, presetId) => {
+      opened.push(presetId);
+      return Promise.resolve();
+    };
+    actions.newChat("A", "cs-director");
+    await settle();
+    expect(opened).toEqual(["cs-director"]);
+  });
+
+  it("reads the roster as ours in the menu's order, and as empty when it cannot be read", async () => {
+    const { actions, host } = setup();
+    expect(await actions.presets()).toEqual([]);
+    host.agentPresets = () => Promise.resolve(["standard", "cs-writer", "comfy-studio"]);
+    expect(await actions.presets()).toEqual(["comfy-studio", "cs-writer"]);
+    host.agentPresets = () => Promise.reject(new Error("no roster"));
+    expect(await actions.presets()).toEqual([]);
+  });
+
   it("opens a listed session after cancelling dsh's pending navigation", async () => {
     const { actions, store, calls } = setup();
     actions.openSession("s1");
