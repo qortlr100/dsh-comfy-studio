@@ -29,6 +29,7 @@
     "@cs/asset": "workspace:*",
     "@cs/canvas": "workspace:*",
     "@cs/project": "workspace:*",
+    "@cs/timeline": "workspace:*",
     "@cs/ui-kit": "workspace:*",
     "@cs/ui-shell": "workspace:*",
     "@deepseek-ai/cordis": "4.1.0",

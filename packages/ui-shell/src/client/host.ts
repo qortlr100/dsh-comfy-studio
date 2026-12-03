@@ -97,6 +97,12 @@ export interface ShellHost {
    * going home stops a project that was still opening from taking the center back.
    */
   leavePage(): void;
+  /**
+   * Leave a dsh page only when one is selected. Unlike `leavePage`, it does not cancel a pending
+   * navigation while the conversation column already shows, so switching the project's views
+   * while its chat session is still opening keeps that opening alive.
+   */
+  leaveOpenPage?(): void;
   /** Open the chat tab in the mounted seat, expanding the panel. Throws while no seat is bound. */
   openChatTab(): void;
   /** Open one of the registered right-panel tabs (`cs-chat`, `cs-right-assets`, `cs-right-history`). */
@@ -244,6 +250,9 @@ export function hostOf(ctx: Context): ShellHost {
     },
     leavePage() {
       ctx.layout.selectPanel(null);
+    },
+    leaveOpenPage() {
+      if (ctx.layout.panelInfo.getSnapshot().activePanelId !== null) ctx.layout.selectPanel(null);
     },
     openChatTab() {
       this.openRightTab?.(CHAT_TAB_KIND);

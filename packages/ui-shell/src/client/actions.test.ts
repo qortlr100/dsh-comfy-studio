@@ -829,6 +829,24 @@ describe("shell view navigation, viewFields, right tabs, and openExistingProject
     expect(store.getSnapshot().hashHistoryMode).toBe("push");
   });
 
+  it("switches views with leaveOpenPage, never cancelling a project still opening", () => {
+    const fake = fakeHost({ workspaces: [{ workspaceId: "A", sessionIds: [] }] });
+    const projects = [project("A")];
+    const store = createShellStore({ projects });
+    const host: ShellHost = {
+      ...fake.host,
+      leaveOpenPage: () => {
+        fake.calls.push("leaveOpenPage");
+      },
+    };
+    const actions = createShellActions(host, store, fakeClient(projects));
+    actions.openProject("A");
+    fake.calls.length = 0;
+    actions.selectView("cs-gallery");
+    actions.openView("cs-history", { recordId: "r1" });
+    expect(fake.calls).toEqual(["leaveOpenPage", "leaveOpenPage"]);
+  });
+
   it("tracks rightTabKind on showRightTab and adopts existing folders inline", async () => {
     const fake = fakeHost({
       workspaces: [

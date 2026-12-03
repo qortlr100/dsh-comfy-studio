@@ -151,6 +151,41 @@ describe("ui-history jump resolution", () => {
       target: { nodeId: "n1" },
     });
 
+    const rTlClip = record({
+      id: "rTlClip",
+      operation: "timeline.clip_trim",
+      params: { clip: "cl1" },
+    });
+    const rTlExport = record({
+      id: "rTlExport",
+      operation: "timeline.export",
+      params: { timeline: "t1" },
+    });
+    const tlState = stateWithSlices(state, {
+      proj: {
+        ...state.components.proj,
+        records: [...state.components.proj.records, rTlClip, rTlExport],
+      },
+      timeline: {
+        timelines: [
+          {
+            id: "t1",
+            name: "1화",
+            clips: [{ id: "cl1", asset: "v1" }],
+            sounds: [],
+          },
+        ],
+      },
+    });
+    expect(rowJumpOf(rTlClip, tlState)).toEqual({
+      viewId: "cs-timeline",
+      target: { timelineId: "t1", clipId: "cl1" },
+    });
+    expect(rowJumpOf(rTlExport, tlState)).toEqual({
+      viewId: "cs-timeline",
+      target: { timelineId: "t1" },
+    });
+
     expect(rowJumpOf(rGoneDoc, state)).toBeNull();
     expect(rowJumpOf(record({ id: "ahead", operation: "gen.run" }), state)).toBeNull();
   });

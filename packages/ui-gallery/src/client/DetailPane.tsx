@@ -175,6 +175,7 @@ function DetailBody({
     { value: ROOT_VALUE, label: strings.detail.folderRoot },
     ...folderOptions(folders),
   ];
+  const timelineKind = item.kind === "video" || item.kind === "audio" ? item.kind : null;
 
   return (
     <>
@@ -238,6 +239,18 @@ function DetailBody({
               }}
             >
               {strings.detail.useInWorkflow}
+            </Button>
+          )}
+          {timelineKind !== null && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-cs-gallery-detail-insert-timeline=""
+              onClick={() => {
+                actions.insertIntoTimeline(item.id, timelineKind);
+              }}
+            >
+              {strings.detail.insertIntoTimeline}
             </Button>
           )}
           {item.kind === "image" && (

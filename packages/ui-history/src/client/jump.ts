@@ -3,6 +3,7 @@
 import type { WireState } from "@cs/api/wire";
 import type {} from "@cs/canvas/types";
 import type { ProjectRecord, RecordInput } from "@cs/project/types";
+import type {} from "@cs/timeline/types";
 import type { ViewJump } from "./contract.ts";
 import {
   CANVAS_VIEW_ID,
@@ -11,6 +12,7 @@ import {
   GALLERY_VIEW_ID,
   GENERATION_VIEW_ID,
   MANAGE_VIEW_ID,
+  TIMELINE_VIEW_ID,
   WORKFLOW_VIEW_ID,
 } from "./ids.ts";
 
@@ -189,6 +191,62 @@ function isManageOperation(operation: string): boolean {
   );
 }
 
+function firstStringProp(
+  obj: Readonly<Record<string, unknown>> | undefined,
+  key: string,
+): string | null {
+  if (obj === undefined) return null;
+  const value = obj[key];
+  if (!Array.isArray(value)) return null;
+  const first: unknown = value[0];
+  return typeof first === "string" && first !== "" ? first : null;
+}
+
+function liveTimelineJump(
+  operation: string,
+  params: Readonly<Record<string, unknown>>,
+  report: Readonly<Record<string, unknown>> | undefined,
+  state: WireState,
+): ViewJump | null {
+  const timelines = state.components.timeline?.timelines ?? [];
+  const clipId = paramString(params, "clip") ?? firstStringProp(report, "clips");
+  if (clipId !== null) {
+    const owner = timelines.find((tl) => tl.clips.some((clip) => clip.id === clipId));
+    if (owner !== undefined) {
+      return { viewId: TIMELINE_VIEW_ID, target: { timelineId: owner.id, clipId } };
+    }
+    return operation === "timeline.clip_remove" && timelines.length > 0
+      ? { viewId: TIMELINE_VIEW_ID, target: {} }
+      : null;
+  }
+
+  const soundId = paramString(params, "sound") ?? firstStringProp(report, "sounds");
+  if (soundId !== null) {
+    const owner = timelines.find((tl) => tl.sounds.some((sound) => sound.id === soundId));
+    if (owner !== undefined) {
+      return { viewId: TIMELINE_VIEW_ID, target: { timelineId: owner.id, soundId } };
+    }
+    return operation === "timeline.sound_remove" && timelines.length > 0
+      ? { viewId: TIMELINE_VIEW_ID, target: {} }
+      : null;
+  }
+
+  const explicitTimeline =
+    paramString(params, "timeline") ??
+    (report !== undefined ? paramString(report, "timeline") : null);
+  if (explicitTimeline !== null) {
+    if (timelines.some((tl) => tl.id === explicitTimeline)) {
+      return { viewId: TIMELINE_VIEW_ID, target: { timelineId: explicitTimeline } };
+    }
+    return operation === "timeline.delete" ? { viewId: TIMELINE_VIEW_ID, target: {} } : null;
+  }
+
+  const fallback = timelines[0];
+  return fallback === undefined
+    ? null
+    : { viewId: TIMELINE_VIEW_ID, target: { timelineId: fallback.id } };
+}
+
 /**
  * Resolve the center view focus destination for a live history row (`place !== "after"`).
  * @param record - the row's record.
@@ -249,6 +307,9 @@ export function rowJumpOf(record: ProjectRecord, state: WireState | null): ViewJ
   if (operation.startsWith("canvas.")) {
     const nodeId = liveCanvasNodeId(operation, params, record.id, state);
     return { viewId: CANVAS_VIEW_ID, target: nodeId === null ? {} : { nodeId } };
+  }
+  if (operation.startsWith("timeline.")) {
+    return liveTimelineJump(operation, params, record.report, state);
   }
   if (isManageOperation(operation)) {
     return { viewId: MANAGE_VIEW_ID, target: {} };

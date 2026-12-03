@@ -187,6 +187,8 @@ export interface GalleryActions {
   cite(this: void, id: string, name: string): void;
   /** Jump to `cs-workflow` with the chosen workflow's media field pre-filled. */
   useInWorkflow(this: void, workflowId: string, fieldId: string, assetId: string): void;
+  /** Insert a video or audio asset into the active project timeline in `cs-timeline`. */
+  insertIntoTimeline(this: void, assetId: string, kind: "video" | "audio"): void;
   /** Add an image asset as a reference to a character, location, or style. */
   addToReference(this: void, input: AddReferenceInput): Promise<boolean>;
 }

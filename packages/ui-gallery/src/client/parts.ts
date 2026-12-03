@@ -36,7 +36,14 @@ export interface DetailPaneProps {
   referenceTargets: ReferenceTargets;
   actions: Pick<
     GalleryActions,
-    "review" | "move" | "tag" | "remove" | "cite" | "useInWorkflow" | "addToReference"
+    | "review"
+    | "move"
+    | "tag"
+    | "remove"
+    | "cite"
+    | "useInWorkflow"
+    | "insertIntoTimeline"
+    | "addToReference"
   >;
   onClose: () => void;
 }

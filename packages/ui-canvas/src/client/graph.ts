@@ -14,7 +14,13 @@ import type {} from "@cs/style/types";
 import { clipProducerId, clipStaleBy, soundStaleBy } from "@cs/timeline/types";
 import type { WorkflowItem } from "@cs/workflow/types";
 import { CAPTION_HEIGHT, type CanvasCard, type CanvasViewport, type NodeBox } from "../shared.ts";
-import { CHARACTER_VIEW_ID, DOCUMENT_VIEW_ID, GALLERY_VIEW_ID, GENERATION_VIEW_ID } from "./ids.ts";
+import {
+  CHARACTER_VIEW_ID,
+  DOCUMENT_VIEW_ID,
+  GALLERY_VIEW_ID,
+  GENERATION_VIEW_ID,
+  TIMELINE_VIEW_ID,
+} from "./ids.ts";
 import { strings } from "./strings.ts";
 
 export const MIN_ZOOM = 0.25;
@@ -1167,7 +1173,7 @@ export function targetForNode(
   if (node.kind === CANVAS_NODE_KINDS.timeline && node.itemId !== null) {
     return {
       cite: { kind: "timeline", id: node.itemId, label: node.title },
-      screen: null,
+      screen: { viewId: TIMELINE_VIEW_ID, target: { timelineId: node.itemId } },
     };
   }
   const output = node.assets[0];

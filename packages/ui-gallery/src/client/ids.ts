@@ -6,6 +6,9 @@ export const GALLERY_VIEW_ID = "cs-gallery";
 /** The center view id of the workflow screen (`@cs/ui-workflow`). */
 export const WORKFLOW_VIEW_ID = "cs-workflow";
 
+/** The center view id of the timeline editor (`@cs/ui-timeline`). */
+export const TIMELINE_VIEW_ID = "cs-timeline";
+
 /** The role select option value for entering a custom role label. */
 export const REFERENCE_ROLE_NEW = "*new";
 
@@ -24,8 +27,8 @@ export {
   RIGHT_ASSETS_TAB_KIND,
 } from "@cs/ui-shell/service";
 
-/** The gallery's place among the project views: first. */
-export const GALLERY_VIEW_ORDER = 10;
+/** The gallery's place among the project views: after Canvas (`5`) and Timeline (`10`). */
+export const GALLERY_VIEW_ORDER = 15;
 
 /** `GalleryFilter.folder`: every asset, whatever its folder. No record id starts with `*`. */
 export const FOLDER_ALL = "*all";
