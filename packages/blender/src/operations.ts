@@ -485,6 +485,8 @@ export function blenderOperations(deps: BlenderDeps): OperationSpec[] {
     },
     outputs: [{ role: "output", type: "any" }],
     resource: "none",
+    // Makes results: the call guards of the drama team (`@cs/roles`) read it.
+    pipelineStage: "production",
     background: true,
     resumable: true,
     agent: (state) => (state.components.blender?.settings.agent_run === true ? "run" : "propose"),

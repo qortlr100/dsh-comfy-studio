@@ -297,6 +297,7 @@ async function start(bound = true): Promise<Fixture> {
     agentSummaries: () => [],
     turnOf: () => null,
     chatFolder: () => null,
+    checkFolder: () => undefined,
   };
   let calls = 0;
   return {

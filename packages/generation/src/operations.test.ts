@@ -85,6 +85,7 @@ describe("the operation table", () => {
       background: true,
       deterministic: false,
       resumable: true,
+      pipelineStage: "production",
     });
     expect(run.inputs["media"]).toMatchObject({ type: "any", many: true });
     expect(run.inputs["media"]?.required).toBeUndefined();
@@ -102,6 +103,9 @@ describe("the operation table", () => {
     });
     for (const name of [GEN_OPERATIONS.targets, GEN_OPERATIONS.list, GEN_OPERATIONS.get]) {
       expect(spec(name)).toMatchObject({ readOnly: true, resource: "none" });
+    }
+    for (const name of [GEN_OPERATIONS.settings, GEN_OPERATIONS.targets, GEN_OPERATIONS.list]) {
+      expect(spec(name).pipelineStage).toBeUndefined();
     }
     for (const name of Object.values(GEN_OPERATIONS)) {
       expect(wordsOf(spec(name).description)).toBeLessThanOrEqual(110);

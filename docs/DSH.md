@@ -636,9 +636,21 @@ dsh 웹(`dsh-web-app` 번들)에서 에이전트가 가질 도구·스킬·페�
 - 예약 도구가 있는 프리셋의 에이전트가 예약을 만들면 그 예약의 새 세션은 만든 세션의 프리셋으로 돈다(**소스 확인**). dsh의 Automation tasks 화면에서 만든 예약의 새 세션이 어느 프리셋으로 도는지는 보지 않았다(**미확인**).
 - **호스트 플러그인은 `ctx.schedule`로 예약을 만든다**(`@cs/schedule`, 2-3i). `create({ title, prompt, timing: { kind: "rrule", rrule }, target }, actorSessionId?, signal?)`의 `target`은 `{ kind: "session", sessionId }`이거나 `{ kind: "new" | "new_once", create: { cwd, agentPreset } }`다. `agentPreset`은 프리셋 id 문자열이다. `edit({ id, action: "update", patch: { title?, prompt?, timing?, active? } })`와 `edit({ id, action: "delete" })`, `view({ id })`가 있고, 없는 예약은 던지지 않고 `{ code: "schedule_not_found" }`로 답한다. 상태는 `active`·`paused`·`ended`다. 예약의 기록은 `$DSH_HOME/storages` 아래에 있다. 여기까지 **띄워 확인**(2026-11-29, 조합 시험 `schedule.test.ts`: 만들기, 폴더와 프리셋이 저장되는 것, 멈춤, 삭제). 예약에는 만든 이나 꼬리표를 적는 칸이 없다(**소스 확인**). 되풀이 규칙의 하한은 1분이고(`FREQ=SECONDLY`는 거절), 첫 배달은 지금 뒤의 첫 때다(지난 `DTSTART`는 되풀이 규칙에서 괜찮고, 앞날의 때가 하나도 없는 규칙은 `not_future`로 거절한다. **소스 확인**). dsh의 예약 도구는 위임된 에이전트(위임 깊이 > 0)의 호출을 거절한다. 깊이는 세션 헤더의 `delegationDepth`와 에이전트 옵션의 `subagentDepth` 가운데 큰 값이다(**소스 확인**. 맨 위 에이전트가 0으로 읽히는 것은 **띄워 확인**, `preset-store.test.ts`와 `schedule.test.ts`).
 - **MCP 서버의 도구는 프리셋을 가리지 않는다.** 호스트 행 `mcp-manager`에 붙인 서버의 도구는 우리 에이전트에게도 간다. 파일을 쓰거나 명령을 실행하는 도구를 가진 MCP 서버를 붙이면 "셸·파일 없음"이 깨진다. 붙일 서버를 고를 때 본다.
-- `subagent`의 `cwd` 인자로 자식을 다른 폴더에서 띄울 수 있다(**소스 확인**: 업스트림 `packages/subagent/tool-subagent/src/index.ts`. 설정으로 끌 수 없다). 프로젝트 계층은 세션의 작업 폴더로 프로젝트를 찾으므로 자식이 다른 프로젝트의 연산을 부를 수 있다. 연산을 거치므로 기록은 남는다.
+- `subagent`의 `cwd` 인자로 자식을 다른 폴더에서 띄울 수 있다(**소스 확인**: 업스트림 `packages/subagent/tool-subagent/src/index.ts`. 설정으로 끌 수 없다). 8-1부터 프로젝트 계층이 그런 자식의 `cs_*` 호출을 거절한다(위임 폴더 울타리. 아래 "역할 프리셋과 위임").
 - `persona`의 `includeRuntimeContext`는 기본값(켬)이다. 끄면 파일 정책과 승인 줄이 빠지지만 서브에이전트의 자식에게 가는 위임 깊이와 권한 범위의 안내도 같이 빠진다(**띄워 확인(실험)**).
 - 파일 정책(작업 폴더 안 쓰기 허용 등)은 `sandbox-policy` 행의 것이고 사용자가 입력창의 칩으로 세션마다 바꾼다. 하위 폴더를 빼는 설정은 없다. `tool-fs`는 `write: false`, `edit: false`로 읽기 전용이 되지만 `bash`에는 그런 설정이 없다(**소스 확인**). 우리 프리셋에는 둘 다 없으므로 걸리지 않는다.
+
+### 역할 프리셋과 위임 (8-1)
+
+8-1에서 역할 프리셋 다섯(`cs-director`·`cs-writer`·`cs-planner`·`cs-producer`·`cs-reviewer`)을 번들에 더했다. 표와 규칙은 `docs/ARCHITECTURE.md` "역할과 호출 가드"다. dsh 0.2.2-rc.5에서 확인한 것:
+
+- `tool-subagent`의 행 설정: `agentPreset`(자식의 기본 프리셋, 선택), `allowedAgentPresets`(준 때만 도구에 `agent_preset` 열거 인자가 생긴다. id만 실리고 설명은 없다), `modelSelection`(도구에 `provider`·`model`·`reasoning_effort`), `modelDiscovery`(`list_subagent_models`. 한 범위에 한 행만), `maxDepth`(기본 1). `spawn` 프로바이더만 프리셋 지정을 받는다(**소스 확인**: 업스트림 `packages/subagent/tool-subagent/src/index.ts`, `preset-selection.ts`. 2026-12-03).
+- **`allowedAgentPresets`로 준 자식은 그 프리셋의 페르소나와 도구로 돈다**(**띄워 확인**: `tests/integration/roles.test.ts`·`preset.test.ts`. 자식의 요청에 역할의 페르소나가 실리고 위임 도구가 없다. 2026-12-03). `agent_preset` 없이 띄운 자식은 부모의 프리셋으로 돈다.
+- **`modelSelection: true`만으로는 다른 모델을 고르지 못한다.** 세션에 기록된 정책(dsh 설정의 서브에이전트 모델 선택: 켜기와 허용 모델 목록)이 없으면 부모의 경로만 허용된다. 정책은 새 최상위 세션에 기록되고 자식이 물려받는다(**소스 확인**: `model-selection.ts`, `model-selection-settings.ts`). 정책을 켠 채 다른 모델로 위임하는 것은 보지 않았다(**미확인**).
+- 자식은 진짜 세션이다(`origin: "subagent"`, `parentSession`). 세션 머리의 `cwd`는 늘 부모의 것이고, 모델이 준 `cwd`는 그 뒤에 `workingDirectory.set`으로 적용된다. 실효 폴더는 `ctx.workingDirectory.get(session)`이다(**소스 확인**: 업스트림 `packages/subagent/subagent/src/manager.ts`, `child-agent.ts`). 그래서 프로젝트 계층이 실효 폴더를 견줘 거절한다(**띄워 확인**: `roles.test.ts`).
+- 세션의 지금 프리셋은 호스트에서 `ctx.agentPresets.presetForSession(session)`(문자열 또는 null), 도구 실행 문맥에서는 `exec.agent.session`으로 닿는다. 브라우저에서 프리셋 목록은 `ctx.get("remote.agentPresets").list()`다(**띄워 확인**: 셸의 새 채팅 메뉴).
+- dsh는 프리셋이 다른 빈 세션을 다시 쓰지 않는다: 범용의 빈 채팅이 있어도 메뉴에서 디렉터를 고르면 새 세션이 생긴다(**띄워 확인**: `preset.test.ts`).
+- 프리셋 행에는 숨김 표시가 없다. 역할 프리셋도 dsh 설정의 Agent presets 목록에 보인다(**소스 확인**).
 
 ## dsh가 이미 주는 기능
 
@@ -783,6 +795,8 @@ DreamVerse 화면 패키지 중 셋은 0.2.2-rc.5에 없는 이름을 써서 그
 | CSS 클래스 접미사 | `[data-slot="sidebar"] button[class*="_brand "]`, `[class$="_brand"]`의 포인터 입력을 끈다. 브랜드를 눌러도 새 세션이 열리지 않는다 | 브랜드가 `<해시>_brand` 클래스의 `<button>`이고 누르면 `startSession()`을 부른다. 접힌 사이드바에는 그 버튼이 없다(**소스 확인**: 업스트림 `packages/client/ui-sidebar/src/client/SidebarRoot.tsx`). 키보드(Tab, Enter)로는 여전히 눌린다 |
 | `<head>`의 제목과 아이콘 고쳐 쓰기 | 브라우저 탭 제목을 홈과 dsh의 페이지(Plugins 등)에서 `ComfyStudio`, 프로젝트가 열려 있으면 `<프로젝트 이름> — ComfyStudio`로 둔다(셸의 저장소와 `ctx.layout.panelInfo`에서 셈한다, `tab-title.ts`). `<head>`를 지켜보는 `MutationObserver`가 누가 제목을 바꾸면 우리 것으로 다시 쓴다(우리가 쓴 것은 이미 우리 것이라 다시 쓰지 않으므로 돌고 돌지 않는다). 아이콘은 우리 마크의 SVG data URL(`mark.ts`, 색을 박아 넣었다: 사각형 `#0f1115`, 글자 `#f9fafb`)을 가진 `<link rel="icon">` 하나만 둔다. dsh의 아이콘 링크는 자리를 기억해 두고 빼며, 나중에 나타나는 아이콘 링크도 빼고, 우리 링크가 지워지거나 `href`가 바뀌면 되돌린다. 플러그인이 내려가면 dsh가 마지막에 쓴 제목과 dsh의 아이콘 링크가 제자리로 돌아온다 | 제목을 쓰는 것이 ui-layout의 `DocumentTitle` 하나다. 주 세션의 제목이 바뀌거나 가운데의 패널이 바뀔 때만 React 효과에서 `document.title`을 쓴다: 패널이 없으면 `<주 세션 제목> — DeepSeek Harness`, 있거나 세션에 제목이 없으면 `DeepSeek Harness`(빌드에 박힌 문자열이다). 읽지 않은 수나 활동 표시는 넣지 않는다(**소스 확인**: `@deepseek-ai/dsh-client-ui-layout`의 `lib/client.js`, 업스트림 `packages/client/ui-layout/src/client/DocumentTitle.tsx`). 아이콘은 dsh 웹이 내보내는 `index.html`(`@deepseek-ai/dsh-web-frontend`의 `dist/index.html`)의 `<link rel="icon">` 둘(`favicon.svg`는 라이트, `favicon-dark.svg`는 다크 `prefers-color-scheme`)이고, 실행 중에 아이콘 링크를 건드리는 dsh 코드는 없다(**소스 확인**: 클라이언트 패키지와 웹 번들에서 `rel="icon"`, `favicon`, `document.title`을 찾았다). **띄워 확인**(2026-11-30, 조합 시험): dsh가 제목이 생긴 채팅에서 `<채팅 제목> — DeepSeek Harness`를, Plugins에서 `DeepSeek Harness`를 실제로 쓰고 탭은 우리 것으로 남는다. 다크에서도 아이콘은 우리 것 하나다. 셸 번들을 띄운 채 이 장치만 빼고 다시 빌드하면(새로고침 없이 플러그인이 다시 실린다) 제목이 `DeepSeek Harness`로, 아이콘이 dsh의 두 링크로 돌아오고 콘솔 오류가 없다(이 확인은 시험으로 남기지 않았다) |
 
+**호스트 쪽에서 dsh의 내부를 읽는 곳이 하나 더 있다**(8-1): `packages/project/src/dsh-session.ts`가 도구 실행 문맥의 세션 머리(`origin`, `cwd`)와 `agentPresets.presetForSession`, `workingDirectory.get`을 이름과 모양으로 읽는다(그 패키지들에 의존하지 않는다). 서비스가 없거나 모양이 다르면 null이고, 그때 위임 폴더 울타리는 거절하지 않고 역할의 규칙은 걸리지 않는다. 버전을 올릴 때 `tests/integration/roles.test.ts`가 깨지면 이 파일을 본다.
+
 셋째 장치에서 dsh의 것으로 남긴 것: 홈 화면에 추가할 때 쓰는 `apple-touch-icon`(PNG), 웹 매니페스트(이름 `DeepSeek Harness`, 아이콘 PNG), `apple-mobile-web-app-title`(`DSH`). 바꾸려면 PNG 파일이나 매니페스트를 갈아 끼워야 한다. 설정은 페이지가 아니라 창(`role="dialog"`)이라 dsh도 제목을 바꾸지 않고, 우리 탭 제목도 그 아래 페이지의 것이 남는다. 설정 창이 열렸는지를 알리는 공개된 값은 없다(**소스 확인**: `@deepseek-ai/dsh-client-ui-settings`의 계약은 열기·닫기 함수만 준다).
 
 DreamVerse가 CSS로 숨기거나 막는 기본 요소(`packages/dv/ui-shell/src/client/chrome.tsx`, **소스 확인(DreamVerse)**). 우리는 이 가운데 브랜드 누르기만 막는다. 아래는 추린 것이고, 선택자가 0.2.2-rc.5에서 맞는지는 첫 줄과 셋째 줄만 확인했다. 첫 줄(새 세션 버튼)은 0.2.2-rc.5에서는 슬롯 `sidebar.session.action`으로 바꿀 수 있어 장치가 필요 없다.
@@ -798,6 +812,8 @@ span[class$="_brandMark"]:has(> [data-slot="sidebar.brand.mark"]:empty) { displa
 
 ## 함정
 
+- 브라우저 절반에서 `inject`에 적지 않은 서비스를 `ctx.remote`처럼 속성으로 읽으면 던진다(`cannot get property "remote" without inject`). 있을 수도 없을 수도 있는 서비스는 `ctx.get("remote.agentPresets")`처럼 `get`으로 읽는다(8-1에서 밟았다, **띄워 확인**, 2026-12-03).
+- dsh는 위임된 자식의 과제 글 끝에 자기 안내 문장을 공백 없이 붙인다("…writerYour final answer…"). 가짜 LLM이 과제 글의 마지막 낱말로 자식을 가르면 낱말이 붙어 버린다. 가르는 낱말 뒤에 다른 낱말을 둔다(8-1의 조합 시험에서 밟았다, 2026-12-03).
 - 새 프로필을 처음 열면 "Preview Notice" 창(버튼은 `Continue`)과 "Get started" 창(API 키·로그인, `Close`로 닫는다)이 차례로 뜬다. 첫 창이 떠 있는 동안 페이지 전체가 inert라 클릭이 막힌다.
 - Preview Notice 창은 페이지 로드가 끝난(`networkidle`) 뒤에 뜬다(2026-11-27에 잰 것은 약 24ms 뒤). 로드 직후에 `count()`로 있는지 보면 0이 나와 닫지 못하고 지나간다(2026-11-26에 그렇게 됐다). 창이 뜨기를 기다린 뒤 닫는다. 조합 시험의 `openPage`가 그렇게 한다.
 - 두 창을 설정으로 끄는 길이 소스에 있다: Preview Notice는 `ui-settings-general` 행의 `welcomeNoticeVersion`이 지금 판(`2026-09-28.1`)과 같으면 뜨지 않고, Get started는 `ui-settings-models` 행의 `credentialOnboarding: false`로 끈다(**소스 확인**. 띄워 보지 않았다. 패치는 행의 `config` 전체를 바꾸므로 그 행의 다른 키도 같이 적어야 한다).

@@ -610,6 +610,7 @@ describe("agent preset", () => {
 
   it.each([
     ["already on our preset", "s1", true, AGENT_PRESET],
+    ["on a role preset of ours", "s1", true, "cs-director"],
     ["with a conversation", "s1", false, "standard"],
     ["outside every project", "w1", true, "standard"],
     ["reporting no preset", "s1", true, undefined],

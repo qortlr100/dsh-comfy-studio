@@ -386,3 +386,35 @@
     font-size: 16px;
   }
 }
+
+/* The new-chat menu: wider than the project menu, an item may carry a second line. */
+.presetMenu {
+  min-width: 220px;
+}
+
+.presetItem {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  height: auto;
+  min-height: 30px;
+  padding: 5px 10px;
+  white-space: normal;
+}
+
+.presetNote {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* A chat row's preset name, shown for the chats that do not run the general preset. */
+.presetTag {
+  flex: none;
+  max-width: 72px;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

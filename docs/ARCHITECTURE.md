@@ -154,10 +154,13 @@ export function apply(ctx: Context): void {
 - 연산이 곧 에이전트 도구다. 프로젝트 계층이 등록된 연산을 도구로 내놓는다.
 - 에이전트가 그 밖에 무엇을 가질지는 **에이전트 프리셋**이 정한다. dsh의 기본 프리셋(`standard`)은 셸과 파일 도구를 준다. 그 도구가 있으면 에이전트가 기록을 거치지 않고 프로젝트 폴더를 고치거나 지울 수 있다.
 - **우리 프리셋 `comfy-studio`는 셸과 파일 도구를 주지 않는다**(1-4에서 사용자가 정했다, 2026-11-28). 번들(`packages/bundle/cordis.patch.yml`)에 있고 기본 프리셋이다. 에이전트가 dsh에서 받는 것은 스킬(`skill`), 사용자에게 묻기(`ask_user_question`), 웹 가져오기(`web_fetch`), 할 일(`todo_write`), 서브에이전트(`subagent`, `list_agents`, `send_message`, `wait_agent`) 여덟 개이고, 검색 서버를 준 때는 웹 검색(`web_search`)이 더해진다(2-3h. 검색 백엔드는 우리 플러그인 `@cs/web-search`가 dsh의 검색 자리에 꽂는 SearXNG다. `CS_SEARXNG_URL`이 없으면 도구가 없다. 검색 결과는 밖에서 온 글로 표시되어 모델에게 간다). dsh의 예약 도구는 넣지 않았다(모든 예약을 고치고 승인 없이 지운다. 예약은 사용자가 Automation tasks 화면에서 만든다). 조합 시험 `tests/integration/preset.test.ts`가 도구 목록이 정확히 이것과 우리 도구인지 본다. 구성과 근거는 `docs/DSH.md` "에이전트 프리셋"에 있다.
-- **우리 화면의 버튼이 만드는 세션은 늘 이 프리셋이다.** 셸이 세션을 만들 때 프리셋을 명시한다. dsh의 기본 제공 프리셋은 끄지 않았다(끄면 그 프리셋의 기존 세션에 글이 보내지지 않는다).
+- **우리 화면의 버튼이 만드는 세션은 늘 우리 프리셋 가운데 하나다.** 셸이 세션을 만들 때 프리셋을 명시한다: "새 채팅"은 범용 프리셋이고, 그 옆의 메뉴(8-1, `data-cs-new-chat-menu`)에서 디렉터 팀과 개별 역할을 고른다(호스트의 프리셋 목록에 있는 것만 보인다). 범용이 아닌 프리셋의 채팅은 내비게이터의 줄에 이름표가 붙는다. 셸이 빈 채팅을 되돌리는 것은 우리 프리셋(`CS_AGENT_PRESETS`) 밖의 프리셋일 때뿐이다(**띄워 확인**, `preset.test.ts`, 2026-12-03). dsh의 기본 제공 프리셋은 끄지 않았다(끄면 그 프리셋의 기존 세션에 글이 보내지지 않는다).
 - **dsh 자체의 진입점은 설정의 기본 프리셋을 따른다**(브랜드에 키보드로 Enter, 새 세션 단축키, 새 브라우저의 시작 복원, Automation tasks의 New task). 기본값은 번들이 우리 것으로 두지만 사용자가 설정에서 바꿀 수 있다. 그래서 **셸이 프로젝트의 빈 채팅을 지켜보다가 우리 프리셋이 아니면 우리 것으로 되돌린다**(사용자가 정했다, 2026-11-28. `packages/ui-shell/src/client/follow.ts`의 `followAgentPreset`). 남는 것: 만들자마자 글이 들어가는 세션(예약이 실행되며 만드는 새 세션)과 이미 대화가 있는 세션은 가진 프리셋 그대로다. 사용자가 기본값을 `standard`로 바꾼 home에서만 생긴다.
 - 프로젝트 문서는 파일이 아니라 기능 컴포넌트의 연산으로 만든다(`docs/LEGACY.md` "대응표").
 - **에이전트의 실행 취소·다시 실행은 자기가 만든 단계만 넘는다**(사용자가 정함, 2026-11-30. `docs/DECISIONS.md` "확정"). `cs_proj_undo`(`to`로 한 단계로 가기 포함)와 `cs_proj_redo`가 넘는 단계(지금 위치와 목표 사이, 둘 가운데 뒤의 것까지)마다 기록의 `actor`가 `agent`이고 `session`이 부르는 세션인지 본다. 아닌 단계가 하나라도 있으면 움직이지 않고 `agent_not_allowed`로 거절한다: 화면이나 화면용 API로 한 사용자의 단계, 승인된 제안의 단계(승인한 사용자의 origin으로 실행된다), 다른 채팅의 에이전트 단계, `system` 단계. 같은 세션이면 턴이 달라도 넘는다. 거절 문장은 누가 만든 단계인지와 사용자가 앱에서 되돌리거나 다시 실행할 수 있다는 것을 말한다("This move would undo step <기록> (<연산>), which the user made. You move the history only across steps that your own calls in this conversation made; the user can undo or redo that step in the app."). 세션으로 좁힌 까닭: 다른 채팅의 단계도 그 채팅에서 사용자가 시킨 일이고 이 에이전트는 그 대화를 보지 못한다(갱신 메시지도 `another chat`으로 따로 적는다). 사용자의 이동(`POST /api/cs/undo`·`/redo`, 기록 화면의 이동)에는 이 가드가 없다. 장치는 `packages/project/src/proj-tools.ts`의 `refuseGuardedMove`이고 아래 "제안과 승인"의 `propose`·`none` 가드와 같은 자리다. 기록 형식은 바뀌지 않았다(기록마다 `actor`와 `session`이 이미 있다). 단위 시험(`proj-tools.test.ts`)과 조합 시험(`tests/integration/chat.test.ts`: 화면용 API로 만든 단계를 가짜 LLM의 `cs_proj_undo`가 넘지 못하고 상태가 그대로다)으로 **띄워 확인**(2026-11-30). 서브에이전트가 만든 단계는 자식 세션의 것이라 부모 에이전트도 넘지 못한다(**소스 확인**, 2026-11-30).
+
+- **도구 호출 가드와 연산의 단계 선언**(8-1, **띄워 확인**, 조합 시험 `tests/integration/roles.test.ts`, 2026-12-03): 연산은 제작 흐름의 어느 단계인지 선언할 수 있다(`OperationSpec.pipelineStage`: `production` | `review`. 읽기 연산에는 선언하지 못한다). 다른 플러그인은 `ctx.csProject.registerCallGuard(guard)`로 가드를 등록한다: 가드는 에이전트가 부른 읽기 아닌 연산마다, 인자 검사·`prepareToolCall`·제안 쓰기보다 먼저 돌고, 받는 것은 연산의 이름과 선언한 단계, 부른 세션(`presetId`, 위임으로 시작됐는지), 상태뿐이다. 이유를 돌려주면 그 호출은 `agent_not_allowed`로 거절되고 제안도 남지 않는다. 가드가 던지면 거절한다(닫힌 쪽으로 실패). 프로젝트 계층은 역할도 다른 기능 컴포넌트의 연산 이름도 모른다. 규칙은 아래 "역할과 호출 가드"의 `@cs/roles`가 가진다.
+- **위임 폴더 울타리**(8-1, **띄워 확인**, 같은 시험): 우리 도구(`cs_*`. 읽기와 `cs_proj_*` 포함)를 부른 세션의 실효 작업 폴더가 세션이 시작된 폴더와 다르면 거절한다. dsh의 `subagent` 도구는 `cwd` 인자로 자식을 다른 폴더에서 띄울 수 있는데, 자식의 세션 머리는 부모의 폴더를 그대로 가져서 프로젝트 계층이 그 자식을 부모의 프로젝트로 풀었다. 두 폴더는 `realpath`로 견주고, dsh의 서비스가 없거나 값을 모르면 거절하지 않는다. dsh의 내부(세션 머리의 칸, `agentPresets`·`workingDirectory` 서비스)를 읽는 곳은 `packages/project/src/dsh-session.ts` 한 파일이다.
 
 ### 제안과 승인
 
@@ -508,6 +511,27 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 | `review.submit` | 바로 실행 | 판정을 기록하고 대상마다 지금 판정을 바꾼다 |
 | `review.resolve` | 제안 | 미해결 판정(`fail`·`needs_human`)의 대상을 풀린 것으로 표시한다. 미해결이 아닌 대상은 거절한다 |
 | `review.list` | 읽기 | 미해결 대상을 원인 단계별로(고칠 점 포함), 사람 확인 대상, 최근 검수 20개 |
+
+### 역할과 호출 가드 — `@cs/roles`
+
+8-1에서 만들었다(번들 행 `cs-roles`). 드라마 제작 팀의 다섯 역할이 어느 에이전트 프리셋인지의 표와, 역할에 맞지 않는 호출을 막는 규칙을 가진 호스트 플러그인이다. 도구도 데이터도 없다. 아래는 단위 시험과 가짜 LLM의 멀티턴 위임 조합 시험 `tests/integration/roles.test.ts`·`preset.test.ts`로 확인했다(**띄워 확인**, 2026-12-03). 실제 모델이 역할을 맞게 고르고 거절 문장을 읽고 따르는지는 보지 않았다(**미확인**). 상세는 `docs/archive/PLAN_8-1.md`.
+
+| 프리셋 | 역할 | 맡는 일 | 위임 도구 |
+| --- | --- | --- | --- |
+| `comfy-studio` | 없음(스튜디오 범용) | 지금까지처럼 혼자 전부. 아래 규칙이 걸리지 않는다. 새 채팅의 기본 | `subagent`(자식은 같은 프리셋) |
+| `cs-director` | 디렉터 | 이야기 → 사용자 확인 → 연출 → 사용자 확인 → 제작 → 검수 → 원인 단계의 역할에게 재작업을 지휘 | `subagent`(`agent_preset`으로 아래 넷 가운데 고른다), `list_subagent_models` |
+| `cs-writer` | 작가(`story`) | 시놉시스, 캐릭터·장소의 제안, 회차 대본 | 없음 |
+| `cs-planner` | 연출자(`direction`) | 화풍, 씬·샷 리스트 | 없음 |
+| `cs-producer` | 제작 작업자(`production`) | 워크플로 실행, 연속 샷, 외부 이미지, Blender, 대사 음성, 타임라인 | 없음 |
+| `cs-reviewer` | 검수자 | 결과물을 기준 문서와 대조해 `cs_review_submit` | 없음 |
+
+- **여섯 프리셋 모두 셸과 파일 도구가 없다.** 역할 프리셋은 `comfy-studio`와 같은 행 구성에서 페르소나만 다르다(`packages/bundle/cordis.patch.yml`). 페르소나는 역할의 일, 하지 않을 일(가드가 거절하는 호출), 끝낼 때 돌려줄 보고를 적는다. 프리셋 id의 한 곳은 `@cs/roles/types`(`GENERAL_PRESET`, `ROLE_PRESETS`, `CS_AGENT_PRESETS`)이고 브라우저도 읽는다.
+- **규칙 셋**(`guard.ts`의 순수 함수 `refuseCall`. 연산의 이름이 아니라 연산이 선언한 `pipelineStage`를 본다. 역할 프리셋의 세션에만 걸리고, 범용 프리셋과 dsh의 프리셋 세션에는 걸리지 않는다):
+  1. 만드는 연산(`production`: `gen.run`·`image.generate`·`blender.render`·`speech.synthesize`)은 제작 작업자와 디렉터만 부른다.
+  2. 판정의 기록(`review`: `review.submit`)은 검수자만 부른다. 만든 역할도 디렉터도 자기 결과를 통과시키지 못한다.
+  3. **단계 보류**: `story`나 `direction`이 원인인 미해결 반려가 있으면(`@cs/review/types`의 `openIssueTargets`) 만드는 연산을 거절한다(디렉터 포함). 문장은 대상과 원인 단계, 고칠 역할을 적고, 검수자의 재검수 통과나 사용자의 "해결됨으로 표시"로 풀린다고 알린다.
+- **디렉터의 위임**: `tool-subagent`의 `allowedAgentPresets`가 네 역할이고 `modelSelection`·`modelDiscovery`를 켰다. 기본 프리셋(`agentPreset`)은 두지 않았다: `agent_preset` 없이 띄운 자식은 디렉터 프리셋으로 돌므로 페르소나가 늘 역할을 적게 한다. **다른 모델로 위임하려면 사용자가 dsh 설정의 서브에이전트 모델 선택을 켜고 허용 모델을 적어야 한다**(없으면 자식은 부모의 모델로 돈다. **소스 확인**).
+- 의존은 한 방향이다: `@cs/roles` → `@cs/project`(가드 자리), `@cs/review/types`(미해결 반려).
 
 ### 내보내기와 백업 — `@cs/export`
 
@@ -1066,6 +1090,7 @@ packages/
   character/         @cs/character     캐릭터 기능 컴포넌트(2-3e): 프로필(제안 후 승인), 역할별 레퍼런스, 다른 프로젝트에서 복사
   document/          @cs/document      프로젝트 문서 기능 컴포넌트(2-3g): 글 문서와 링크, 부분 수정, 버전
   timeline/          @cs/timeline      멀티트랙 타임라인 기능 컴포넌트(6-2): 25종 타임라인·클립·사운드·자막 연산, 플레이스홀더·stale 추적, ffmpeg MP4/SRT 내보내기, ZIP 어댑터
+  roles/             @cs/roles         역할과 호출 가드(8-1): 프리셋 id → 역할의 표, 역할·단계 보류 규칙의 가드. 도구와 데이터가 없다
   review/            @cs/review        검수 판정 기능 컴포넌트(8-0): 대상별 판정과 원인 단계, 히스토리 밖 기록, 미해결 반려의 요약
   canvas/            @cs/canvas        캔버스 데이터 계층(7-2): 의존 역전 Maker/Placeable/AssetDeleter 등록, 자동 배치·버전 병합 리듀서, 4종 캔버스 연산
   comfy-servers/     @cs/comfy-servers 서버 등록(4-1): dsh home의 저장소에 서버 목록, 자격 증명 저장소에 키, 연결 테스트와 모델 목록의 라우트, 모델 파일의 계열 지정(7-4). 에이전트 도구가 없다

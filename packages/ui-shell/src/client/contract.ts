@@ -127,8 +127,16 @@ export interface ShellActions {
   openProject(this: void, projectId: string, sessionId?: string): void;
   /** Make one chat session the dsh main session. */
   openSession(this: void, sessionId: string): void;
-  /** Open the project's blank chat session, creating one when it has none. */
-  newChat(this: void, projectId: string): void;
+  /**
+   * Open the project's blank chat session, creating one when it has none. It runs under
+   * `presetId` when that is one of our agent presets, else under the general preset.
+   */
+  newChat(this: void, projectId: string, presetId?: string): void;
+  /**
+   * The ids of our agent presets the host has, in the new-chat menu's order. Resolves to an empty
+   * list when the host's roster cannot be read; never rejects.
+   */
+  presets(this: void): Promise<readonly string[]>;
   /** Show the home page. */
   goHome(this: void): void;
   /** Choose a center view tab for the open project. */

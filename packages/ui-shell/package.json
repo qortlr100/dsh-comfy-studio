@@ -32,6 +32,7 @@
   "devDependencies": {
     "@cs/api": "workspace:*",
     "@cs/project": "workspace:*",
+    "@cs/roles": "workspace:*",
     "@cs/ui-kit": "workspace:*",
     "@deepseek-ai/cordis": "4.1.0",
     "@deepseek-ai/dsh-api-session-controller": "0.2.2-rc.5",

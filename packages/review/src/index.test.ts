@@ -97,11 +97,13 @@ describe("CsReview", () => {
     expect(byName.get(REVIEW_OPERATIONS.submit)).toMatchObject({
       agent: "run",
       outsideHistory: true,
+      pipelineStage: "review",
     });
     expect(byName.get(REVIEW_OPERATIONS.resolve)).toMatchObject({
       agent: "propose",
       outsideHistory: true,
     });
+    expect(byName.get(REVIEW_OPERATIONS.resolve)?.pipelineStage).toBeUndefined();
     expect(byName.get(REVIEW_OPERATIONS.list)).toMatchObject({ readOnly: true });
   });
 

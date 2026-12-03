@@ -9,13 +9,9 @@ import type {} from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-layout/client";
 import type {} from "@deepseek-ai/dsh-client-ui-sidebar-right/client";
 import type {} from "@deepseek-ai/dsh-client-ui-workspace/client";
-import {
-  AGENT_PRESET,
-  CHAT_TAB_KIND,
-  RIGHT_ASSETS_TAB_KIND,
-  RIGHT_HISTORY_TAB_KIND,
-} from "./ids.ts";
-import type { SessionInfo, WorkspaceRow } from "./navigation.ts";
+import { CS_AGENT_PRESETS, GENERAL_PRESET } from "@cs/roles/types";
+import { CHAT_TAB_KIND, RIGHT_ASSETS_TAB_KIND, RIGHT_HISTORY_TAB_KIND } from "./ids.ts";
+import { presetOfProjection, type SessionInfo, type WorkspaceRow } from "./navigation.ts";
 import type { ContentPage } from "./search.ts";
 import { strings } from "./strings.ts";
 import { claimFirstVisit, pageStorage } from "./visit.ts";
@@ -68,11 +64,16 @@ export interface ShellHost {
   openSession(sessionId: string): void;
   /**
    * Make the workspace's blank session (reused or created by dsh) the main session. The call
-   * names our agent preset (`AGENT_PRESET`), so the session runs it whatever default the user
-   * picked in dsh's settings. Rejects with `strings.workspaceNotReady` when the workspace is not
-   * listed.
+   * names one of our agent presets (`presetId` when it is one of `CS_AGENT_PRESETS`, else the
+   * general preset), so the session runs it whatever default the user picked in dsh's settings.
+   * Rejects with `strings.workspaceNotReady` when the workspace is not listed.
    */
-  openWorkspace(workspaceId: string): Promise<void>;
+  openWorkspace(workspaceId: string, presetId?: string): Promise<void>;
+  /**
+   * The ids of the agent presets the host can compose sessions from (its roster, minus presets
+   * it reports broken). Rejects when the roster cannot be read.
+   */
+  agentPresets?(): Promise<readonly string[]>;
   /**
    * The agent preset a session runs, as dsh's session list reports it. Undefined when the
    * session is unlisted or its row reports no preset yet. Never throws.
@@ -197,7 +198,7 @@ export function hostOf(ctx: Context): ShellHost {
       if (typed === undefined) throw new Error(strings.unknownSession);
       ctx.uiWorkspace.openSession(typed);
     },
-    async openWorkspace(workspaceId) {
+    async openWorkspace(workspaceId, presetId) {
       const typed = workspaces
         .getSnapshot()
         .items.find((item) => item.workspaceId === workspaceId)?.workspaceId;
@@ -206,19 +207,53 @@ export function hostOf(ctx: Context): ShellHost {
       // (upstream packages/client/ui-workspace/src/client/navigation.ts `createInWorkspace`).
       // dsh's own entry points name no preset and follow the registry default instead; the
       // shell's `followAgentPreset` (follow.ts) puts a blank project chat back on ours.
-      await ctx.uiWorkspace.openWorkspace(typed, undefined, { agentPreset: AGENT_PRESET });
+      const agentPreset =
+        presetId !== undefined && CS_AGENT_PRESETS.includes(presetId) ? presetId : GENERAL_PRESET;
+      await ctx.uiWorkspace.openWorkspace(typed, undefined, { agentPreset });
+    },
+    async agentPresets() {
+      // `ctx.remote.agentPresets.list()` is dsh's own roster read (upstream ui-agent-preset
+      // `section-store.ts`). `@deepseek-ai/dsh-api-remotes` is not one of our type packages, so
+      // the service is reached by guards instead of its declaration. The shell does not inject
+      // `remote` (it must load without it), and reading an uninjected service off `ctx` throws, so
+      // the namespace is read with `ctx.get`: the mounted namespace service `remote.agentPresets`
+      // (what upstream ui-agent-preset injects), else the `agentPresets` member of `remote`.
+      const mounted: unknown = ctx.get("remote.agentPresets");
+      const remote: unknown = mounted === undefined ? ctx.get("remote") : undefined;
+      const presets: unknown =
+        mounted !== undefined
+          ? mounted
+          : typeof remote === "object" && remote !== null
+            ? Reflect.get(remote, "agentPresets")
+            : null;
+      const list: unknown =
+        typeof presets === "object" && presets !== null ? Reflect.get(presets, "list") : null;
+      if (typeof list !== "function") throw new Error(strings.unexpectedAnswer);
+      const result: unknown = await Reflect.apply(list, presets, []);
+      if (typeof result !== "object" || result === null || Reflect.get(result, "ok") !== true) {
+        throw new Error(strings.unexpectedAnswer);
+      }
+      const value: unknown = Reflect.get(result, "value");
+      const rows: unknown =
+        typeof value === "object" && value !== null ? Reflect.get(value, "presets") : null;
+      if (!Array.isArray(rows)) throw new Error(strings.unexpectedAnswer);
+      const ids: string[] = [];
+      const items: unknown[] = rows;
+      for (const row of items) {
+        if (typeof row !== "object" || row === null) continue;
+        const id: unknown = Reflect.get(row, "id");
+        if (typeof id === "string" && Reflect.get(row, "broken") === undefined) ids.push(id);
+      }
+      return ids;
     },
     sessionPreset(sessionId) {
       const typed = typedSession(sessionId);
       const values = typed === undefined ? undefined : sessions.getSnapshot().byId[typed];
-      const projected = values?.projectionValues;
       // `agentPreset` is the preset registry's session projection, carried on every list row
       // (declared in @deepseek-ai/dsh-agent-preset-registry/types; dsh's ui-workspace and
       // ui-agent-preset read it the same way). That package is not one of our type packages,
       // so the key is read by a guard instead of its declaration.
-      const value: unknown =
-        projected === undefined ? undefined : Reflect.get(projected, "agentPreset");
-      return typeof value === "string" ? value : undefined;
+      return presetOfProjection(values?.projectionValues);
     },
     async selectPreset(workspaceId, sessionId, preset) {
       const workspace = workspaces

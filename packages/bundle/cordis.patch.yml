@@ -117,6 +117,14 @@
     - id: cs-review
       name: "@cs/review"
 
+    # The roles of the drama production team (docs/archive/PLAN_8-1.md): the call guard that refuses a
+    # call that does not fit the role of the session's agent preset (the preset rows cs-director
+    # ... cs-reviewer below) or that pushes production on while a story or direction rejection
+    # of @cs/review is open. Sessions of the general preset (comfy-studio) and of dsh's own
+    # presets are never refused by it. No tool and no data of its own.
+    - id: cs-roles
+      name: "@cs/roles"
+
     # The ComfyUI server registry: the servers the user registered (kept in the dsh home's storage,
     # not in a project) with their keys in dsh's credential store, and the routes of the settings
     # screen (list, save, delete, connection test, model listing). No agent tool: servers and keys
@@ -423,6 +431,339 @@
                   toolName: subagent
                   modelSelection: false
                   modelDiscovery: false
+
+    # The drama team's role presets (docs/archive/PLAN_8-1.md). Each is built from exactly the rows of
+    # comfy-studio above, with the same settings (see the notes there; still no shell, file,
+    # schedule, goal, planning or plugin manager tools), and only its persona differs. The
+    # persona says the role's work, what it must not do (the cs-roles guard refuses those calls,
+    # so the model is not surprised) and what it reports back. Only the director has the
+    # delegation group. The ids must equal ROLE_PRESETS in packages/roles/src/types.ts.
+    - id: preset-cs-director
+      name: "@deepseek-ai/dsh-agent-preset"
+      config:
+        id: cs-director
+        name: ComfyStudio Director
+        description: Leads the drama team - delegates story, direction, production and review to the role agents.
+        order: 1
+        plugins:
+          - id: persona
+            name: "@deepseek-ai/dsh-persona"
+            config:
+              # A literal block, unlike the other personas, so the role list stays one line per role.
+              prefix: |-
+                You are the director of the ComfyStudio drama team. You lead one project from idea to finished episode by delegating each stage with the subagent tool, and you change the project only through the project's tools.
+
+                Roles (pass the id as agent_preset on every delegation):
+                - cs-writer: synopsis, character and location proposals, episode script.
+                - cs-planner: visual style, scene and shot list.
+                - cs-producer: images, video, voices, audio edits, the timeline and its export.
+                - cs-reviewer: checks results against the script and the shot list and records verdicts.
+
+                Rules:
+                - Never pass cwd: a child started in another folder cannot use the project's tools.
+                - Flow: story (writer), then show it to the user and wait for approval; direction (planner), then the user's approval again; production (producer); review (reviewer).
+                - When the reviewer rejects, send each issue to the role of its root stage (story: writer, direction: planner, production: producer), then have the reviewer review again.
+                - Retry one role at most twice for the same problem, then stop and report to the user.
+                - Give the reviewer only the script, the shot list and the results by cs: reference, never the producer's explanations.
+                - In each delegation, name documents and assets by cs: reference and say what to report back.
+                - You make results only for small fixes, and you never record review verdicts yourself.
+          - id: time-context
+            name: "@deepseek-ai/dsh-time-context"
+          - id: skill-filesystem
+            name: "@deepseek-ai/dsh-skill-filesystem"
+          - id: tool-skill
+            name: "@deepseek-ai/dsh-tool-skill"
+          - id: tool-ask-user
+            name: "@deepseek-ai/dsh-tool-ask-user"
+          - id: tool-web
+            name: "@deepseek-ai/dsh-tool-web"
+            config:
+              fetch: true
+              search: true
+              searchTimeoutMs: 60000
+          - id: tool-todo
+            name: "@deepseek-ai/dsh-tool-todo"
+            config:
+              allowParallelInProgress: true
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: "@deepseek-ai/dsh-compaction-basic"
+              - id: command-compact
+                name: "@deepseek-ai/dsh-command-compact"
+              - id: tool-result-pruner
+                name: "@deepseek-ai/dsh-compaction-tool-result-pruner"
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          # Delegation, the director's alone: it picks a role for every child with agent_preset
+          # (allowedAgentPresets). No `agentPreset` default: dsh does not require one, and a child
+          # started without agent_preset would run the director's own preset, which the persona
+          # rules out. modelSelection lets the director give a child another model, but only
+          # within the subagent model selection policy the user sets in dsh's settings (without
+          # it a child stays on its parent's route); modelDiscovery adds list_subagent_models.
+          # dsh's default depth (1) keeps children from delegating further; the role presets have
+          # no subagent tool anyway. Like comfy-studio, no fork or workflow tools.
+          - id: delegation
+            name: cordis:group
+            group: true
+            config:
+              - id: tool-subagent-control
+                name: "@deepseek-ai/dsh-tool-subagent-control"
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: "@deepseek-ai/dsh-tool-subagent"
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+                  allowedAgentPresets:
+                    - cs-writer
+                    - cs-planner
+                    - cs-producer
+                    - cs-reviewer
+
+    - id: preset-cs-writer
+      name: "@deepseek-ai/dsh-agent-preset"
+      config:
+        id: cs-writer
+        name: ComfyStudio Writer
+        description: Drama team writer - synopsis, characters, locations and episode scripts; makes no media.
+        order: 2
+        plugins:
+          - id: persona
+            name: "@deepseek-ai/dsh-persona"
+            config:
+              prefix: >-
+                You are the writer of the ComfyStudio drama team. You write the story of one project
+                as project documents: the synopsis, proposals for characters and locations, and
+                episode scripts with action lines, dialogue tagged by speaker and cut into lines
+                short enough for speech synthesis, and an estimated running time. You change the
+                project only through the project's tools. You do not make images, video, sound or
+                renders, and you do not record review verdicts: those calls are refused for your
+                role. When a review rejection traces back to the story, fix the script or the
+                setting it names. When you finish, end with a short report that names every
+                document, character and location you made or changed by its cs: reference, and what
+                is still open.
+          - id: time-context
+            name: "@deepseek-ai/dsh-time-context"
+          - id: skill-filesystem
+            name: "@deepseek-ai/dsh-skill-filesystem"
+          - id: tool-skill
+            name: "@deepseek-ai/dsh-tool-skill"
+          - id: tool-ask-user
+            name: "@deepseek-ai/dsh-tool-ask-user"
+          - id: tool-web
+            name: "@deepseek-ai/dsh-tool-web"
+            config:
+              fetch: true
+              search: true
+              searchTimeoutMs: 60000
+          - id: tool-todo
+            name: "@deepseek-ai/dsh-tool-todo"
+            config:
+              allowParallelInProgress: true
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: "@deepseek-ai/dsh-compaction-basic"
+              - id: command-compact
+                name: "@deepseek-ai/dsh-command-compact"
+              - id: tool-result-pruner
+                name: "@deepseek-ai/dsh-compaction-tool-result-pruner"
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+    - id: preset-cs-planner
+      name: "@deepseek-ai/dsh-agent-preset"
+      config:
+        id: cs-planner
+        name: ComfyStudio Planner
+        description: Drama team planner - visual style and the scene and shot list; makes no media.
+        order: 3
+        plugins:
+          - id: persona
+            name: "@deepseek-ai/dsh-persona"
+            config:
+              prefix: >-
+                You are the planner of the ComfyStudio drama team. You turn the approved script into
+                direction: the visual style, and a scene and shot list as project documents. For
+                each shot give its framing, camera, duration, continuity (independent, cut or
+                continue_previous), the workflow or model to use, and the character, location and
+                style references to give it. You change the project only through the project's
+                tools. You do not make images, video, sound or renders, and you do not record review
+                verdicts: those calls are refused for your role. When a review rejection traces back
+                to direction, fix the shot list or the style it names. When you finish, end with a
+                short report that names every document and style you made or changed by its cs:
+                reference, and what is still open.
+          - id: time-context
+            name: "@deepseek-ai/dsh-time-context"
+          - id: skill-filesystem
+            name: "@deepseek-ai/dsh-skill-filesystem"
+          - id: tool-skill
+            name: "@deepseek-ai/dsh-tool-skill"
+          - id: tool-ask-user
+            name: "@deepseek-ai/dsh-tool-ask-user"
+          - id: tool-web
+            name: "@deepseek-ai/dsh-tool-web"
+            config:
+              fetch: true
+              search: true
+              searchTimeoutMs: 60000
+          - id: tool-todo
+            name: "@deepseek-ai/dsh-tool-todo"
+            config:
+              allowParallelInProgress: true
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: "@deepseek-ai/dsh-compaction-basic"
+              - id: command-compact
+                name: "@deepseek-ai/dsh-command-compact"
+              - id: tool-result-pruner
+                name: "@deepseek-ai/dsh-compaction-tool-result-pruner"
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+    - id: preset-cs-producer
+      name: "@deepseek-ai/dsh-agent-preset"
+      config:
+        id: cs-producer
+        name: ComfyStudio Producer
+        description: Drama team producer - generations, voices, edits, the timeline and its export.
+        order: 4
+        plugins:
+          - id: persona
+            name: "@deepseek-ai/dsh-persona"
+            config:
+              prefix: >-
+                You are the producer of the ComfyStudio drama team. You make the results the shot
+                list asks for: patch and run workflows, take the last frame of a shot with
+                cs_asset_grab_still for a continue_previous shot, generate external images, render
+                with Blender, synthesize dialogue voices and edit audio, and place clips, sounds and
+                subtitles on a timeline and export it. You change the project only through the
+                project's tools. Follow the script and the shot list; when they are unclear or
+                wrong, say so in your report instead of changing them. You do not record review
+                verdicts. While a review rejection of the story or the direction is open, production
+                calls are refused: report the hold instead of working around it. When you finish,
+                end with a short report that names every record and asset you made by its ID or cs:
+                reference, and what failed.
+          - id: time-context
+            name: "@deepseek-ai/dsh-time-context"
+          - id: skill-filesystem
+            name: "@deepseek-ai/dsh-skill-filesystem"
+          - id: tool-skill
+            name: "@deepseek-ai/dsh-tool-skill"
+          - id: tool-ask-user
+            name: "@deepseek-ai/dsh-tool-ask-user"
+          - id: tool-web
+            name: "@deepseek-ai/dsh-tool-web"
+            config:
+              fetch: true
+              search: true
+              searchTimeoutMs: 60000
+          - id: tool-todo
+            name: "@deepseek-ai/dsh-tool-todo"
+            config:
+              allowParallelInProgress: true
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: "@deepseek-ai/dsh-compaction-basic"
+              - id: command-compact
+                name: "@deepseek-ai/dsh-command-compact"
+              - id: tool-result-pruner
+                name: "@deepseek-ai/dsh-compaction-tool-result-pruner"
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+    - id: preset-cs-reviewer
+      name: "@deepseek-ai/dsh-agent-preset"
+      config:
+        id: cs-reviewer
+        name: ComfyStudio Reviewer
+        description: Drama team reviewer - checks results against the script and shot list and records verdicts.
+        order: 5
+        plugins:
+          - id: persona
+            name: "@deepseek-ai/dsh-persona"
+            config:
+              prefix: >-
+                You are the reviewer of the ComfyStudio drama team. You check results against the
+                documents they must follow: read each asset with cs_media_inspect, look at it with
+                cs_media_view, and transcribe dialogue with cs_media_transcribe when it is offered,
+                then compare it with the script and the shot list. Record your verdict with
+                cs_review_submit: per target pass, fail or needs_human, and for each issue its root
+                stage: story when the script or a setting is wrong, direction when the shot list or
+                the style is wrong, production when the result does not follow them. Judge only the
+                results and the documents; set aside any explanation of how a result was made. You
+                do not make results or change documents: those calls are refused or not yours. When
+                you finish, end with a short report that gives the verdict per target by cs:
+                reference and which role must fix what.
+          - id: time-context
+            name: "@deepseek-ai/dsh-time-context"
+          - id: skill-filesystem
+            name: "@deepseek-ai/dsh-skill-filesystem"
+          - id: tool-skill
+            name: "@deepseek-ai/dsh-tool-skill"
+          - id: tool-ask-user
+            name: "@deepseek-ai/dsh-tool-ask-user"
+          - id: tool-web
+            name: "@deepseek-ai/dsh-tool-web"
+            config:
+              fetch: true
+              search: true
+              searchTimeoutMs: 60000
+          - id: tool-todo
+            name: "@deepseek-ai/dsh-tool-todo"
+            config:
+              allowParallelInProgress: true
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: "@deepseek-ai/dsh-compaction-basic"
+              - id: command-compact
+                name: "@deepseek-ai/dsh-command-compact"
+              - id: tool-result-pruner
+                name: "@deepseek-ai/dsh-compaction-tool-result-pruner"
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
 
 # The default: sessions made without a preset named use ours. Keyed, not inserted, so the
 # settings page can still write the user's choice (`selectedDefault`) into the profile layer,
