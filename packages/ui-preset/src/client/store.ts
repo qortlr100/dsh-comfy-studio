@@ -10,7 +10,7 @@
 import { PRESET_ROUTES } from "@cs/preset/types";
 import type { ViewApi } from "@cs/ui-shell/service";
 import type { PresetSnapshot, PresetStore } from "./contract.ts";
-import { isPresetInfo, isProposal, listOf } from "./guards.ts";
+import { isProposal, listOf, readPresetList } from "./guards.ts";
 
 /** The part of the view API the store reads with. */
 export type PresetReader = Pick<ViewApi, "get">;
@@ -19,6 +19,7 @@ export type PresetReader = Pick<ViewApi, "get">;
 export const EMPTY_SNAPSHOT: PresetSnapshot = {
   presets: null,
   proposals: null,
+  familyChoices: [],
   phase: "idle",
   error: null,
   revision: 0,
@@ -64,9 +65,9 @@ export function createPresetStore(api: PresetReader): PresetStore {
       ]);
       if (seq < landed) return;
       landed = seq;
-      const presets = listOf(list, isPresetInfo);
+      const parsed = readPresetList(list);
       const proposalList = listOf(proposals, isProposal);
-      if (presets === null || proposalList === null) {
+      if (parsed === null || proposalList === null) {
         set({
           ...snapshot,
           phase: "failed",
@@ -76,8 +77,9 @@ export function createPresetStore(api: PresetReader): PresetStore {
         return;
       }
       set({
-        presets,
+        presets: parsed.presets,
         proposals: proposalList,
+        familyChoices: parsed.familyChoices,
         phase: "ready",
         error: null,
         revision: snapshot.revision + 1,

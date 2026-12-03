@@ -10,11 +10,11 @@ import type { PresetActions, PresetStore, PresetWrite } from "./contract.ts";
 import {
   failureCode,
   isPreset,
-  isPresetInfo,
   isProposal,
   isVersion,
   isVersionInfo,
   listOf,
+  readTemplates,
 } from "./guards.ts";
 import { strings } from "./strings.ts";
 
@@ -132,9 +132,9 @@ export function createPresetActions(shell: PresetShell, store: PresetRefresher):
 
     addTemplates: async () => {
       const result = await writing(async () => {
-        const made = listOf(await shell.api.post(PRESET_ROUTES.templates, {}), isPresetInfo);
+        const made = readTemplates(await shell.api.post(PRESET_ROUTES.templates, {}));
         if (made === null) throw malformed(PRESET_ROUTES.templates);
-        return made.length;
+        return made;
       });
       return "value" in result ? result.value : null;
     },

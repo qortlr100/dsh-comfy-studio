@@ -2,10 +2,11 @@
 // through and the new text marked, a whole new text folded when it is long, and the new name or
 // description. Drawn the same in the view and in the chat cards.
 // Test handles: `data-cs-preset-change`, `data-cs-preset-edit="<index>"`, `-old`, `-new`,
-// `data-cs-preset-change-content`, `data-cs-preset-fold-toggle`.
+// `data-cs-preset-change-content`, `data-cs-preset-fold-toggle`,
+// `data-cs-preset-tag-change="families|roles|kinds"` (with `-before` and `-after` inside).
 
 import { useState } from "react";
-import type { ProposalChange } from "./contract.ts";
+import type { ProposalChange, TagChange } from "./contract.ts";
 import { foldedText, isLong } from "./model.ts";
 import styles from "./ProposalChangeView.module.css";
 import { strings } from "./strings.ts";
@@ -36,6 +37,18 @@ export function FoldableText({ text, label }: { text: string; label?: string }) 
       )}
     </div>
   );
+}
+
+/**
+ * @param field - a tag field.
+ * @param values - its values.
+ * @returns them as the screen names them, joined; the empty text for none.
+ */
+function tagText(field: TagChange["field"], values: readonly string[]): string {
+  const c = strings.context;
+  if (values.length === 0) return c.none;
+  const labels = field === "roles" ? c.roleLabels : field === "kinds" ? c.kindLabels : null;
+  return values.map((value) => labels?.[value] ?? value).join(", ");
 }
 
 export interface ProposalChangeViewProps {
@@ -71,6 +84,22 @@ export function ProposalChangeView({ change, action }: ProposalChangeViewProps) 
           <span className={styles.value}>{p.inlineYes}</span>
         </div>
       )}
+      {change.tags.map((tag) => (
+        <div key={tag.field} className={styles.line} data-cs-preset-tag-change={tag.field}>
+          <span className={styles.label}>{strings.context.changeLabel(tag.field)}</span>
+          {tag.before !== null && (
+            <>
+              <span className={styles.value} data-cs-preset-tag-change-before="">
+                {tagText(tag.field, tag.before)}
+              </span>
+              <span aria-hidden="true">→</span>
+            </>
+          )}
+          <span className={styles.value} data-cs-preset-tag-change-after="">
+            {tagText(tag.field, tag.after)}
+          </span>
+        </div>
+      ))}
       {change.edits?.map((edit, index) => (
         <div key={index} className={styles.edit} data-cs-preset-edit={String(index)}>
           <span className={styles.label}>{p.editLabel(index)}</span>

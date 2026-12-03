@@ -29,7 +29,13 @@ import {
 } from "./agent-context.ts";
 import { presetRoutes } from "./routes.ts";
 import { presetSchema, proposalSchema, versionSchema } from "./schemas.ts";
-import { PresetStore, type DecideResult, type PresetChange, type StoreTable } from "./store.ts";
+import {
+  PresetStore,
+  type DecideResult,
+  type PresetChange,
+  type StoreTable,
+  type TemplatesResult,
+} from "./store.ts";
 import { presetTools } from "./tools.ts";
 import { PRESET_DOMAIN } from "./types.ts";
 import type {
@@ -52,6 +58,7 @@ export {
   type PresetChange,
   type ProposeOutcome,
   type ProposeReason,
+  type TemplatesResult,
 } from "./store.ts";
 
 declare module "@deepseek-ai/cordis" {
@@ -245,8 +252,8 @@ export default class CsPreset extends Service {
     return this.ready().decide(id, decision, "user");
   }
 
-  /** Add the built-in note presets that are missing. @returns the presets created. */
-  ensureTemplates(): Promise<Preset[]> {
+  /** Add the built-in presets that are missing. @returns the presets created and the names skipped. */
+  ensureTemplates(): Promise<TemplatesResult> {
     return this.ready().ensureTemplates();
   }
 

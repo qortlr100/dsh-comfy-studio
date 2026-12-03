@@ -37,6 +37,9 @@ interface WirePreset {
   enabled: boolean;
   inline: boolean;
   auto_improve: boolean;
+  families?: string[];
+  roles?: string[];
+  kinds?: string[];
 }
 
 interface WireProposal {
@@ -58,6 +61,15 @@ const CALLS: Record<string, { name: string; arguments: Record<string, unknown> }
       preset: "Fox rules",
       edits: [{ old_text: "red fur", new_text: "orange fur" }],
       note: "the user corrected the colour",
+    },
+  },
+  tags: {
+    name: "cs_preset_update",
+    arguments: {
+      preset: "Fox rules",
+      roles: ["reviewer"],
+      kinds: [],
+      note: "tag it for checking",
     },
   },
   tail: {
@@ -110,7 +122,8 @@ test("the preset tab makes, edits, versions, decides proposals and deletes", asy
 
     const preset = (id: string): Promise<WirePreset> =>
       getJson<WirePreset>(page, `/api/cs/preset?id=${id}`);
-    const presets = (): Promise<WirePreset[]> => getJson<WirePreset[]>(page, "/api/cs/presets");
+    const presets = async (): Promise<WirePreset[]> =>
+      (await getJson<{ presets: WirePreset[] }>(page, "/api/cs/presets")).presets;
 
     // Make a preset from the tab.
     await view.locator("[data-cs-preset-new]").click();
@@ -177,6 +190,24 @@ test("the preset tab makes, edits, versions, decides proposals and deletes", asy
       .poll(() => editor.locator("[data-cs-preset-content]").inputValue(), step)
       .toBe(RULES);
 
+    // The "맥락" section: pick a kind, a role and a family with the chips; the save sends them.
+    const chip = (field: string, value: string): Locator =>
+      editor.locator(`[data-cs-preset-context="${field}"] [data-cs-preset-chip="${value}"]`);
+    await chip("kinds", "character").click();
+    await chip("roles", "producer").click();
+    await chip("families", "sdxl").click();
+    expect((await preset(made.id)).kinds).toBeUndefined();
+    await editor.locator("[data-cs-preset-save]").click();
+    await expect.poll(async () => (await preset(made.id)).kinds, step).toEqual(["character"]);
+    expect(await preset(made.id)).toMatchObject({ roles: ["producer"], families: ["sdxl"] });
+    await expect.poll(() => row.locator("[data-cs-preset-tag]").count(), step).toBe(3);
+    expect(await chip("kinds", "character").getAttribute("aria-pressed")).toBe("true");
+    // Taking a chip off and saving removes the tag.
+    await chip("families", "sdxl").click();
+    await editor.locator("[data-cs-preset-save]").click();
+    await expect.poll(async () => (await preset(made.id)).families, step).toBeUndefined();
+    await expect.poll(() => row.locator("[data-cs-preset-tag]").count(), step).toBe(2);
+
     // The agent proposes an edit (a fake-model turn): it waits in the proposal list.
     await send(page, "cs-turn:colour fix the colour");
     await seeText(chat, "proposed it (colour)");
@@ -225,12 +256,52 @@ test("the preset tab makes, edits, versions, decides proposals and deletes", asy
     expect((await preset(made.id)).content).toBe(RULES.replace("red fur", "orange fur"));
     await expect.poll(() => view.locator("[data-cs-preset-pending-count]").count(), step).toBe(0);
 
-    // The built-in notes: two presets the first time, none the second.
+    // An agent's tag change is a proposal card that shows the tags before and after.
+    await send(page, "cs-turn:tags tag it");
+    await seeText(chat, "proposed it (tags)");
+    await waitIdle(page);
+    const [tags] = await getJson<WireProposal[]>(page, "/api/cs/preset/proposals?status=pending");
+    if (tags === undefined) throw new Error("No proposal is pending.");
+    const tagsCard = panel.locator(`[data-cs-preset-proposal="${tags.id}"]`);
+    await tagsCard.waitFor(step);
+    const rolesChange = tagsCard.locator('[data-cs-preset-tag-change="roles"]');
+    expect(await rolesChange.locator("[data-cs-preset-tag-change-before]").textContent()).toBe(
+      "제작 작업자",
+    );
+    expect(await rolesChange.locator("[data-cs-preset-tag-change-after]").textContent()).toBe(
+      "검수자",
+    );
+    expect(
+      await tagsCard
+        .locator('[data-cs-preset-tag-change="kinds"] [data-cs-preset-tag-change-after]')
+        .textContent(),
+    ).toBe("없음");
+    await tagsCard.locator("[data-cs-preset-proposal-accept]").click();
+    await expect.poll(async () => (await preset(made.id)).roles, step).toEqual(["reviewer"]);
+    expect((await preset(made.id)).kinds).toBeUndefined();
+
+    // The default templates: what they add is told first; five presets the first time (the notes and
+    // the three drama recipes), none the second, and the result says what was made and skipped.
+    expect(await view.locator("[data-cs-preset-templates-help]").textContent()).toContain(
+      "캐릭터 시트",
+    );
     await view.locator("[data-cs-preset-templates]").click();
-    await expect.poll(async () => (await presets()).length, step).toBe(3);
-    await expect.poll(() => view.locator("[data-cs-preset-row]").count(), step).toBe(3);
+    await expect.poll(async () => (await presets()).length, step).toBe(6);
+    await expect.poll(() => view.locator("[data-cs-preset-row]").count(), step).toBe(6);
+    const created = view.locator("[data-cs-preset-templates-note]");
+    await created.waitFor(step);
+    expect(await created.textContent()).toContain("5개를 넣었습니다");
+    const recipe = (await presets()).find((entry) => entry.name === "캐릭터 시트 레시피");
+    if (recipe === undefined) throw new Error("The recipe was not added.");
+    expect(recipe).toMatchObject({ inline: false, kinds: ["character"], roles: ["producer"] });
+    const recipeRow = view.locator(`[data-cs-preset-row="${recipe.id}"]`);
+    await expect.poll(() => recipeRow.locator("[data-cs-preset-tag]").count(), step).toBe(2);
+    expect(await recipeRow.locator("[data-cs-preset-tags]").textContent()).toContain("캐릭터");
     await view.locator("[data-cs-preset-templates]").click();
-    await view.locator("[data-cs-preset-templates-note]").waitFor(step);
+    await expect
+      .poll(() => view.locator("[data-cs-preset-templates-note]").textContent(), step)
+      .toContain("이미 다 있습니다");
+    expect(await presets()).toHaveLength(6);
 
     // Delete through the confirm dialog.
     await row.click();

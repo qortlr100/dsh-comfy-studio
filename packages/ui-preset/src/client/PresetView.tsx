@@ -4,7 +4,7 @@
 // reads the store again when it mounts. Nothing here touches the network: reads and changes go
 // through `actions`. Under 640px of its own width it shows the list or the detail, not both.
 // Test handles: `data-cs-preset-view="<project>"`, `data-cs-preset-new`, `-templates`,
-// `-templates-note`, `data-cs-preset-detail`, `data-cs-preset-back`, `data-cs-preset-empty`.
+// `-templates-note`, `-templates-help`, `data-cs-preset-detail`, `data-cs-preset-back`, `data-cs-preset-empty`.
 
 import { Button, IconChevronLeftOutlineRegular } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { InjectFace, PropsRuntime } from "@deepseek-ai/dsh-client-ui-slots";
@@ -34,7 +34,7 @@ const NONE: Selection = { kind: "none" };
 export function PresetView({ projectId, actions, usePresets }: PresetViewProps) {
   const snapshot = usePresets((value) => value);
   const [selection, setSelection] = useState<Selection>(NONE);
-  const [templatesNote, setTemplatesNote] = useState(false);
+  const [templatesNote, setTemplatesNote] = useState<string | null>(null);
   const [addingTemplates, setAddingTemplates] = useState(false);
 
   // Presets are not in the project state and no stream event reports them: read on opening.
@@ -67,7 +67,7 @@ export function PresetView({ projectId, actions, usePresets }: PresetViewProps) 
   );
 
   const select = (next: Selection): void => {
-    setTemplatesNote(false);
+    setTemplatesNote(null);
     setSelection(next);
   };
 
@@ -77,7 +77,9 @@ export function PresetView({ projectId, actions, usePresets }: PresetViewProps) 
     const send = async (): Promise<void> => {
       const made = await actions.addTemplates();
       setAddingTemplates(false);
-      setTemplatesNote(made === 0);
+      setTemplatesNote(
+        made === null ? null : strings.header.templatesResult(made.created, made.skipped),
+      );
     };
     void send();
   };
@@ -111,9 +113,12 @@ export function PresetView({ projectId, actions, usePresets }: PresetViewProps) 
           </Button>
         </div>
       </header>
-      {templatesNote && (
+      <p className={styles.scope} data-cs-preset-templates-help="">
+        {strings.header.templatesHelp}
+      </p>
+      {templatesNote !== null && (
         <p className={styles.note} data-cs-preset-templates-note="">
-          {strings.header.templatesNone}
+          {templatesNote}
         </p>
       )}
       {content}
@@ -142,6 +147,7 @@ export function PresetView({ projectId, actions, usePresets }: PresetViewProps) 
         row={null}
         pending={[]}
         actions={actions}
+        familyChoices={snapshot.familyChoices}
         onCreated={(id) => {
           select({ kind: "preset", id });
         }}
@@ -157,6 +163,7 @@ export function PresetView({ projectId, actions, usePresets }: PresetViewProps) 
         row={selectedRow}
         pending={ownPending}
         actions={actions}
+        familyChoices={snapshot.familyChoices}
         onCreated={(id) => {
           select({ kind: "preset", id });
         }}
@@ -191,7 +198,13 @@ export function PresetView({ projectId, actions, usePresets }: PresetViewProps) 
   return root(
     <div className={cx(styles.body, open && styles.withDetail)}>
       <aside className={styles.list}>
-        <PresetList rows={rows} pendingTotal={total} selection={selection} onSelect={select} />
+        <PresetList
+          rows={rows}
+          familyChoices={snapshot.familyChoices}
+          pendingTotal={total}
+          selection={selection}
+          onSelect={select}
+        />
         {rows.length === 0 && <p className={styles.listEmpty}>{strings.states.emptyTitle}</p>}
       </aside>
       <section className={styles.detail} data-cs-preset-detail={open ? selection.kind : "none"}>

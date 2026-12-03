@@ -5,10 +5,13 @@
 // draft the user has not touched follows it, a touched one stays and says the stored text moved.
 // Test handles: `data-cs-preset-editor="<id|new>"`, `data-cs-preset-name`, `-description`,
 // `-content`, `data-cs-preset-name-error`, `data-cs-preset-switch="enabled|inline|auto_improve"`,
-// `data-cs-preset-save`, `-revert`, `-delete`, `-stale`, `data-cs-preset-editor-pending`.
+// `data-cs-preset-save`, `-revert`, `-delete`, `-stale`, `data-cs-preset-editor-pending`,
+// `data-cs-preset-context="families|roles|kinds"` (the "맥락" section's chip groups; each chip is
+// `data-cs-preset-chip="<value>"`), `data-cs-preset-context-error`.
 
 import { Button, Input, Switch } from "@deepseek-ai/dsh-client-ui-primitives";
-import { PRESET_LIMITS } from "@cs/preset/types";
+import { PRESET_KINDS, PRESET_LIMITS, PRESET_ROLES } from "@cs/preset/types";
+import type { PresetFamilyChoice } from "@cs/preset/types";
 import { ConfirmDialog, Field, Section, Spinner, TextArea } from "@cs/ui-kit";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -21,11 +24,14 @@ import {
   draftAfterSave,
   draftOf,
   draftProblems,
+  toggleTag,
 } from "./model.ts";
 import type { DraftProblem, EditState, PresetDraft } from "./model.ts";
 import styles from "./PresetEditor.module.css";
 import { ProposalCard } from "./ProposalCard.tsx";
 import { strings } from "./strings.ts";
+import { TagPicker } from "./TagPicker.tsx";
+import type { TagOption } from "./TagPicker.tsx";
 import { Versions } from "./Versions.tsx";
 
 export interface PresetEditorProps {
@@ -34,6 +40,8 @@ export interface PresetEditorProps {
   /** This preset's pending proposals. */
   pending: readonly ProposalView[];
   actions: PresetActions;
+  /** The model families the "맥락" section offers. */
+  familyChoices: readonly PresetFamilyChoice[];
   /** A new preset was created. */
   onCreated: (id: string) => void;
   /** The preset was deleted. */
@@ -72,7 +80,14 @@ function SwitchRow({
  * @param props - the row, its pending proposals, the actions and the two callbacks.
  * @returns the element.
  */
-export function PresetEditor({ row, pending, actions, onCreated, onDeleted }: PresetEditorProps) {
+export function PresetEditor({
+  row,
+  pending,
+  actions,
+  familyChoices,
+  onCreated,
+  onDeleted,
+}: PresetEditorProps) {
   const e = strings.editor;
   const id = row?.id ?? null;
   const updatedAt = row?.updatedAt ?? null;
@@ -124,6 +139,24 @@ export function PresetEditor({ row, pending, actions, onCreated, onDeleted }: Pr
     <span data-cs-preset-name-error={problems.name}>{problemText(problems.name)}</span>
   ) : undefined;
 
+  const c = strings.context;
+  // A family the preset carries that the host no longer offers still shows, by its id, so it can be taken off.
+  const familyOptions: TagOption[] = familyChoices.map((choice) => ({
+    value: choice.id,
+    label: choice.name,
+  }));
+  for (const family of draft.families)
+    if (!familyOptions.some((option) => option.value === family))
+      familyOptions.push({ value: family, label: family });
+  const roleOptions: TagOption[] = PRESET_ROLES.map((value) => ({
+    value,
+    label: c.roleLabels[value] ?? value,
+  }));
+  const kindOptions: TagOption[] = PRESET_KINDS.map((value) => ({
+    value,
+    label: c.kindLabels[value] ?? value,
+  }));
+
   const change = (next: Partial<PresetDraft>): void => {
     setEdit((current) => ({ ...current, draft: { ...current.draft, ...next } }));
   };
@@ -144,6 +177,9 @@ export function PresetEditor({ row, pending, actions, onCreated, onDeleted }: Pr
           enabled: draft.enabled,
           inline: draft.inline,
           auto_improve: draft.autoImprove,
+          ...(draft.families.length === 0 ? {} : { families: [...draft.families] }),
+          ...(draft.roles.length === 0 ? {} : { roles: [...draft.roles] }),
+          ...(draft.kinds.length === 0 ? {} : { kinds: [...draft.kinds] }),
         });
         setSaving(false);
         if (result.ok) onCreated(result.preset.id);
@@ -251,6 +287,54 @@ export function PresetEditor({ row, pending, actions, onCreated, onDeleted }: Pr
             }}
           />
         </Field>
+        <Section title={c.title} description={c.hint} data-cs-preset-context-section="">
+          <div className={styles.contextFields}>
+            <Field
+              label={c.families}
+              hint={c.familiesHint}
+              error={
+                problems.families === undefined ? undefined : (
+                  <span data-cs-preset-context-error="families">{e.problems.tooMany}</span>
+                )
+              }
+            >
+              <TagPicker
+                field="families"
+                label={c.families}
+                options={familyOptions}
+                selected={draft.families}
+                disabled={saving}
+                onToggle={(value) => {
+                  change({ families: toggleTag(draft.families, value) });
+                }}
+              />
+            </Field>
+            <Field label={c.roles}>
+              <TagPicker
+                field="roles"
+                label={c.roles}
+                options={roleOptions}
+                selected={draft.roles}
+                disabled={saving}
+                onToggle={(value) => {
+                  change({ roles: toggleTag(draft.roles, value) });
+                }}
+              />
+            </Field>
+            <Field label={c.kinds}>
+              <TagPicker
+                field="kinds"
+                label={c.kinds}
+                options={kindOptions}
+                selected={draft.kinds}
+                disabled={saving}
+                onToggle={(value) => {
+                  change({ kinds: toggleTag(draft.kinds, value) });
+                }}
+              />
+            </Field>
+          </div>
+        </Section>
         <div className={styles.switches}>
           <SwitchRow
             field="enabled"

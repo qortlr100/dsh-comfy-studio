@@ -77,9 +77,12 @@ describe("preset tools", () => {
       "content",
       "description",
       "edits",
+      "families",
+      "kinds",
       "name",
       "note",
       "preset",
+      "roles",
     ]);
   });
 
@@ -264,5 +267,55 @@ describe("delegationDepth", () => {
       { session: { header: {} }, options: { subagentDepth: 0.5 } },
     ])
       expect(delegationDepth(agent)).toBeNull();
+  });
+});
+
+describe("preset tools with context tags", () => {
+  it("proposes a create with tags and stores them on the proposal", async () => {
+    const { store, call } = setup();
+    const value = await call(PRESET_TOOLS.create, {
+      name: "Shots",
+      description: "d",
+      content: "c",
+      kinds: ["shot"],
+      roles: ["planner"],
+      note: "n",
+    });
+    expect(value.status).toBe("proposed");
+    expect(store.proposals()[0]).toMatchObject({ kinds: ["shot"], roles: ["planner"] });
+  });
+
+  it("makes a call with a tag a proposal even when auto-improve would apply the edits", async () => {
+    const { store, call } = setup();
+    const preset = await store.create({ name: "Rules", content: "- one\n", auto_improve: true });
+    const edits = [{ old_text: "- one", new_text: "- two" }];
+    const withTag = await call(PRESET_TOOLS.update, {
+      preset: preset.id,
+      edits,
+      kinds: ["audio"],
+      note: "n",
+    });
+    expect(withTag.status).toBe("proposed");
+    expect(store.require(preset.id).content).toBe("- one\n");
+    const withEmptyTag = await call(PRESET_TOOLS.update, {
+      preset: preset.id,
+      edits,
+      roles: [],
+      note: "n",
+    });
+    expect(withEmptyTag.status).toBe("proposed");
+    const plain = await call(PRESET_TOOLS.update, { preset: preset.id, edits, note: "n" });
+    expect(plain.status).toBe("applied");
+  });
+
+  it("refuses an unknown tag value", async () => {
+    const { store, call } = setup();
+    const preset = await store.create({ name: "Rules", content: "c" });
+    const error = await failureOf(
+      call(PRESET_TOOLS.update, { preset: preset.id, kinds: ["music"], note: "n" }),
+    );
+    // dsh checks the enum of the schema before the store runs.
+    expect(error.message).toContain("kinds");
+    expect(store.proposals()).toEqual([]);
   });
 });

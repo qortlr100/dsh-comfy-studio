@@ -792,6 +792,9 @@ importers:
 
   packages/preset:
     dependencies:
+      '@cs/comfy':
+        specifier: workspace:*
+        version: link:../comfy
       '@cs/project':
         specifier: workspace:*
         version: link:../project

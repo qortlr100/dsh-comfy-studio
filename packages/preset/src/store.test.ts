@@ -234,32 +234,57 @@ describe("presets as the user", () => {
     expect((await refusal(store.remove(preset.id))).code).toBe("unknown_preset");
   });
 
-  it("adds the built-in note presets that are missing", async () => {
+  it("adds the built-in presets that are missing and reports what it skipped", async () => {
     const { store } = setup();
-    const created = await store.ensureTemplates();
-    expect(created.map((preset) => preset.name)).toEqual(PRESET_TEMPLATES.map((t) => t.name));
-    for (const preset of created)
-      expect(preset).toMatchObject({ inline: true, auto_improve: false, enabled: true });
-    expect(await store.ensureTemplates()).toEqual([]);
-    await store.remove(defined(created[1]).id);
-    expect((await store.ensureTemplates()).map((preset) => preset.name)).toEqual([
-      PRESET_TEMPLATES[1]?.name,
-    ]);
+    const first = await store.ensureTemplates();
+    const names = PRESET_TEMPLATES.map((t) => t.name);
+    expect(first.created.map((preset) => preset.name)).toEqual(names);
+    expect(first.skipped).toEqual([]);
+    for (const [index, preset] of first.created.entries()) {
+      expect(preset).toMatchObject({
+        inline: PRESET_TEMPLATES[index]?.inline,
+        auto_improve: false,
+        enabled: true,
+      });
+    }
+    // The notes are inline; the three drama recipes are skills with their tags.
+    expect(first.created.map((preset) => preset.inline)).toEqual([true, true, false, false, false]);
+    expect(first.created[2]).toMatchObject({ kinds: ["character"], roles: ["producer"] });
+    expect(first.created[3]).toMatchObject({ kinds: ["location"], roles: ["producer"] });
+    expect(first.created[4]).toMatchObject({ kinds: ["shot"], roles: ["planner", "producer"] });
+    expect(first.created[0]?.kinds).toBeUndefined();
+    const again = await store.ensureTemplates();
+    expect(again.created).toEqual([]);
+    expect(again.skipped).toEqual(names);
+    expect(store.list()).toHaveLength(names.length);
+    await store.remove(defined(first.created[1]).id);
+    const third = await store.ensureTemplates();
+    expect(third.created.map((preset) => preset.name)).toEqual([PRESET_TEMPLATES[1]?.name]);
+    expect(third.skipped).toHaveLength(names.length - 1);
+  });
+
+  it("skips a template whose name exists in another case or form", async () => {
+    const { store } = setup();
+    await seed(store, { name: " 캐릭터 시트 레시피 " });
+    await seed(store, { name: "작업 메모".normalize("NFD").toUpperCase(), content: "x" });
+    const result = await store.ensureTemplates();
+    expect(result.skipped).toEqual(["작업 메모", "캐릭터 시트 레시피"]);
+    expect(result.created).toHaveLength(PRESET_TEMPLATES.length - 2);
   });
 
   it("leaves a built-in note preset that exists as it is, even with auto-improve on", async () => {
     const { store } = setup();
-    const [first] = await store.ensureTemplates();
-    const memo = defined(first);
+    const { created } = await store.ensureTemplates();
+    const memo = defined(created[0]);
     await store.update({ id: memo.id, auto_improve: true, content: "mine" });
-    expect(await store.ensureTemplates()).toEqual([]);
+    expect((await store.ensureTemplates()).created).toEqual([]);
     expect(store.require(memo.id)).toMatchObject({ auto_improve: true, content: "mine" });
   });
 
   it("turns an agent's partial edit of a built-in note into a proposal until the user switches it on", async () => {
     const { store } = setup();
-    const [first] = await store.ensureTemplates();
-    const memo = defined(first);
+    const { created } = await store.ensureTemplates();
+    const memo = defined(created[0]);
     const change = edit("여기에 적는다.", "여기에 적는다.\n\n- 시드는 고정한다.");
     const held = await store.proposeUpdate({ preset: memo.id, edits: change, note: "n" }, inTurn());
     expect(held.kind).toBe("proposed");
@@ -1278,5 +1303,143 @@ describe("deleting a preset that fails part-way", () => {
     expect(tables.versions.records.size).toBe(0);
     await store.remove(preset.id);
     expect(store.get(preset.id)).toBeUndefined();
+  });
+});
+
+describe("context tags", () => {
+  it("cleans, de-duplicates and stores the tags of a new preset; an empty field is not stored", async () => {
+    const { store } = setup();
+    const preset = await store.create({
+      name: "Tagged",
+      content: "c",
+      families: [" sdxl ", "flux1", "sdxl", ""],
+      roles: ["producer", "producer"],
+      kinds: [],
+    });
+    expect(preset.families).toEqual(["sdxl", "flux1"]);
+    expect(preset.roles).toEqual(["producer"]);
+    expect(preset).not.toHaveProperty("kinds");
+    const plain = await store.create({ name: "Plain", content: "c" });
+    expect(plain).not.toHaveProperty("families");
+    expect(plain).not.toHaveProperty("roles");
+  });
+
+  it("refuses an unknown family, role or kind and more than twelve values with a clear sentence", async () => {
+    const { store } = setup();
+    const family = await refusal(store.create({ name: "A", content: "c", families: ["nope"] }));
+    expect(family.code).toBe("invalid_params");
+    expect(family.message).toContain('Unknown model family "nope"');
+    expect(family.message).toContain("sdxl");
+    expect(
+      (await refusal(store.create({ name: "B", content: "c", roles: ["boss"] }))).message,
+    ).toContain("director, writer, planner, producer, reviewer");
+    expect(
+      (await refusal(store.create({ name: "C", content: "c", kinds: ["music"] }))).message,
+    ).toContain("character, location, style, shot, audio");
+    const many = Array.from({ length: 13 }, (_, index) => `kind${String(index)}`);
+    expect(
+      (await refusal(store.create({ name: "D", content: "c", families: many }))).message,
+    ).toContain("the most is 12");
+    expect(store.list()).toEqual([]);
+  });
+
+  it("changes tags as the user: a given field replaces, an empty one removes, the rest stay; no version", async () => {
+    const { store, tables } = setup();
+    const preset = await store.create({
+      name: "T",
+      content: "c",
+      kinds: ["shot"],
+      roles: ["planner"],
+    });
+    const updated = await store.update({ id: preset.id, kinds: ["character", "audio"], roles: [] });
+    expect(updated.kinds).toEqual(["character", "audio"]);
+    expect(updated).not.toHaveProperty("roles");
+    expect(tables.versions.records.size).toBe(0);
+    const kept = await store.update({ id: preset.id, description: "d" });
+    expect(kept.kinds).toEqual(["character", "audio"]);
+    // A restore brings back name and content only; the tags stay as they are now.
+    await store.update({ id: preset.id, content: "two" });
+    const restored = await store.restore(preset.id, 1);
+    expect(restored).toMatchObject({ content: "c", kinds: ["character", "audio"] });
+    expect(JSON.stringify([...tables.versions.records.values()])).not.toContain("character");
+  });
+
+  it("reads a record from before the tags", async () => {
+    const { store, tables } = setup();
+    const preset = await seed(store);
+    expect(tables.presets.records.get(preset.id)).not.toHaveProperty("families");
+    expect(store.require(preset.id).kinds).toBeUndefined();
+  });
+
+  it("proposes a tag change instead of applying it, even under auto-improve, and applies it on accept", async () => {
+    const { store, tables } = setup();
+    const preset = await seed(store, { auto_improve: true });
+    const outcome = await store.proposeUpdate(
+      {
+        preset: preset.id,
+        edits: edit("- one", "- one!"),
+        kinds: ["character"],
+        note: "tag it",
+      },
+      inTurn(),
+    );
+    const proposal = proposed(outcome);
+    expect(outcome).toMatchObject({ reason: "approval" });
+    expect(proposal.kinds).toEqual(["character"]);
+    expect(store.require(preset.id).content).toBe(preset.content);
+    const decided = await store.decide(proposal.id, "accept", "user");
+    expect(decided.preset).toMatchObject({ kinds: ["character"] });
+    expect(decided.preset?.content).toContain("- one!");
+    expect(tables.versions.records.size).toBe(1);
+  });
+
+  it("proposes only the tag fields that differ, and refuses a call that changes nothing", async () => {
+    const { store } = setup();
+    const preset = await store.create({ name: "T", content: "c", roles: ["writer"] });
+    const refused = await refusal(
+      store.proposeUpdate({ preset: preset.id, roles: ["writer"], note: "n" }, inTurn()),
+    );
+    expect(refused.message).toContain("exactly as it is");
+    const proposal = proposed(
+      await store.proposeUpdate(
+        { preset: preset.id, roles: ["writer"], families: ["flux1"], note: "n" },
+        inTurn(),
+      ),
+    );
+    expect(proposal.families).toEqual(["flux1"]);
+    expect(proposal).not.toHaveProperty("roles");
+    const empty = proposed(
+      await store.proposeUpdate({ preset: preset.id, roles: [], note: "n" }, inTurn("2")),
+    );
+    expect(empty.roles).toEqual([]);
+    const applied = await store.decide(empty.id, "accept", "user");
+    expect(applied.preset).not.toHaveProperty("roles");
+  });
+
+  it("stores the tags of a proposed new preset and gives them to the preset on accept", async () => {
+    const { store } = setup();
+    const proposal = proposed(
+      await store.proposeCreate(
+        {
+          name: "New",
+          description: "d",
+          content: "c",
+          roles: ["director"],
+          kinds: ["shot", "shot"],
+          note: "n",
+        },
+        inTurn(),
+      ),
+    );
+    expect(proposal).toMatchObject({ roles: ["director"], kinds: ["shot"] });
+    const { preset } = await store.decide(proposal.id, "accept", "user");
+    expect(preset).toMatchObject({ roles: ["director"], kinds: ["shot"] });
+    await refusal(
+      store.proposeCreate(
+        { name: "Bad", description: "", content: "c", kinds: ["music"], note: "n" },
+        inTurn(),
+      ),
+    );
+    expect(store.proposals("pending")).toEqual([]);
   });
 });

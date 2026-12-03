@@ -41,7 +41,7 @@ export const PRESET_ROUTES = {
   proposals: "/api/cs/preset/proposals",
   /** POST `{id, decision}`: accept or reject a proposal. */
   decide: "/api/cs/preset/proposal/decide",
-  /** POST: add the built-in note presets that are missing; answers the presets it made (`PresetInfo[]`). */
+  /** POST: add the built-in presets that are missing; answers {@link PresetTemplatesAnswer}. */
   templates: "/api/cs/preset/templates",
 } as const;
 
@@ -69,6 +69,32 @@ export const PRESET_LIMITS = {
   inlineSectionChars: 40_000,
 } as const;
 
+/** The roles a preset may be tagged with: who does the work the preset helps with. */
+export const PRESET_ROLES = ["director", "writer", "planner", "producer", "reviewer"] as const;
+
+/** One role tag. */
+export type PresetRole = (typeof PRESET_ROLES)[number];
+
+/** The kinds of work a preset may be tagged with. */
+export const PRESET_KINDS = ["character", "location", "style", "shot", "audio"] as const;
+
+/** One kind tag. */
+export type PresetKind = (typeof PRESET_KINDS)[number];
+
+/** The limits of the context tags. */
+export const PRESET_CONTEXT_LIMITS = { perField: 12 } as const;
+
+/**
+ * The context tags of a preset: guidance for the agent, never a filter (every agent sees every enabled preset).
+ * A field that is empty is absent.
+ */
+export interface PresetContext {
+  /** Model family IDs (`@cs/comfy/model-families`). */
+  families?: string[];
+  roles?: PresetRole[];
+  kinds?: PresetKind[];
+}
+
 /** One preset. */
 export interface Preset {
   /** Ten characters, lower-case letters and digits. */
@@ -85,6 +111,12 @@ export interface Preset {
   inline: boolean;
   /** An agent's partial edits apply without the user's accept. */
   auto_improve: boolean;
+  /** Model family IDs the preset is about; absent for none (and on records from before the tags). */
+  families?: string[];
+  /** Roles the preset is for; absent for none. */
+  roles?: PresetRole[];
+  /** Kinds of work the preset is for; absent for none. */
+  kinds?: PresetKind[];
   /** The first eight hex characters of the SHA-256 of the content. */
   rev: string;
   created_at: string;
@@ -159,6 +191,13 @@ export interface PresetProposal {
   description?: string;
   /** For a create: whether the preset is inline. */
   inline?: boolean;
+  /**
+   * Context tag changes. For a create: the tags the preset gets. For an update: the whole new list of that field;
+   * an empty list removes the field. Tags are not versioned: a change of them leaves no version.
+   */
+  families?: string[];
+  roles?: PresetRole[];
+  kinds?: PresetKind[];
   /** The preset's rev when the proposal was made; null for a create. */
   base_rev: string | null;
   status: PresetProposalStatus;
@@ -184,6 +223,9 @@ export interface PresetCreateBody {
   enabled?: boolean;
   inline?: boolean;
   auto_improve?: boolean;
+  families?: string[];
+  roles?: string[];
+  kinds?: string[];
 }
 
 /** The body of an update request (`POST /api/cs/preset/update`): the fields to change. */
@@ -195,6 +237,48 @@ export interface PresetUpdateBody {
   enabled?: boolean;
   inline?: boolean;
   auto_improve?: boolean;
+  /** The whole new list of the field; an empty list removes it. */
+  families?: string[];
+  roles?: string[];
+  kinds?: string[];
+}
+
+/** One model family a preset may be tagged with. */
+export interface PresetFamilyChoice {
+  id: string;
+  name: string;
+}
+
+/** The answer of `GET /api/cs/presets`: the presets and the families the editor offers. */
+export interface PresetListAnswer {
+  presets: PresetInfo[];
+  family_choices: PresetFamilyChoice[];
+}
+
+/** The answer of `POST /api/cs/preset/templates`. */
+export interface PresetTemplatesAnswer {
+  /** The presets this call created. */
+  presets: PresetInfo[];
+  /** The names created. */
+  created: string[];
+  /** The names skipped because a preset of that name exists. */
+  skipped: string[];
+}
+
+/**
+ * The structured line that tells the agent what a preset is for, in the skill description and the prompt section.
+ * @param preset - a preset's tags.
+ * @returns for example `For: kinds character; roles producer; families sdxl, flux.`; null when it has no tag.
+ */
+export function contextLine(preset: PresetContext): string | null {
+  const parts: string[] = [];
+  if (preset.kinds !== undefined && preset.kinds.length > 0)
+    parts.push(`kinds ${preset.kinds.join(", ")}`);
+  if (preset.roles !== undefined && preset.roles.length > 0)
+    parts.push(`roles ${preset.roles.join(", ")}`);
+  if (preset.families !== undefined && preset.families.length > 0)
+    parts.push(`families ${preset.families.join(", ")}`);
+  return parts.length === 0 ? null : `For: ${parts.join("; ")}.`;
 }
 
 /** The answer of a decide request: the proposal after the decision and, when it applied, the preset. */

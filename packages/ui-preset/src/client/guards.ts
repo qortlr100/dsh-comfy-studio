@@ -4,6 +4,7 @@
 import type {
   Preset,
   PresetEdit,
+  PresetFamilyChoice,
   PresetInfo,
   PresetProposal,
   PresetProposalStatus,
@@ -43,6 +44,19 @@ function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isString);
+}
+
+/** The context tags, which an old record or answer does not have. */
+function hasTagFields(value: Record<string, unknown>): boolean {
+  return (
+    isOptional(value["families"], isStringList) &&
+    isOptional(value["roles"], isStringList) &&
+    isOptional(value["kinds"], isStringList)
+  );
+}
+
 /** The fields a preset and its list entry share. */
 function hasPresetFields(value: Record<string, unknown>): boolean {
   return (
@@ -54,7 +68,8 @@ function hasPresetFields(value: Record<string, unknown>): boolean {
     isBoolean(value["auto_improve"]) &&
     isString(value["rev"]) &&
     isString(value["created_at"]) &&
-    isString(value["updated_at"])
+    isString(value["updated_at"]) &&
+    hasTagFields(value)
   );
 }
 
@@ -66,6 +81,49 @@ export function isPreset(value: unknown): value is Preset {
 /** @returns whether the value is a list entry (`GET /api/cs/presets`). */
 export function isPresetInfo(value: unknown): value is PresetInfo {
   return isObject(value) && hasPresetFields(value) && typeof value["chars"] === "number";
+}
+
+/** @returns whether the value is a family the editor offers. */
+function isFamilyChoice(value: unknown): value is PresetFamilyChoice {
+  return isObject(value) && isString(value["id"]) && isString(value["name"]);
+}
+
+/** What the list route answers, read. */
+export interface PresetListRead {
+  readonly presets: PresetInfo[];
+  readonly familyChoices: PresetFamilyChoice[];
+}
+
+/**
+ * @param value - the answer of `GET /api/cs/presets`: `{presets, family_choices}`, or the bare list of an older host.
+ * @returns the entries and the families, or null when the answer is neither.
+ */
+export function readPresetList(value: unknown): PresetListRead | null {
+  if (Array.isArray(value)) return { presets: value.filter(isPresetInfo), familyChoices: [] };
+  if (!isObject(value)) return null;
+  const presets = listOf(value["presets"], isPresetInfo);
+  if (presets === null) return null;
+  return { presets, familyChoices: listOf(value["family_choices"], isFamilyChoice) ?? [] };
+}
+
+/** What the templates route made and skipped, by name. */
+export interface TemplatesRead {
+  readonly created: readonly string[];
+  readonly skipped: readonly string[];
+}
+
+/**
+ * @param value - the answer of `POST /api/cs/preset/templates`: `{presets, created, skipped}`, or the bare list of the
+ *   presets made by an older host.
+ * @returns the names made and skipped, or null when the answer is neither.
+ */
+export function readTemplates(value: unknown): TemplatesRead | null {
+  if (Array.isArray(value))
+    return { created: value.filter(isPresetInfo).map((preset) => preset.name), skipped: [] };
+  if (!isObject(value)) return null;
+  const { created, skipped } = value;
+  if (!isStringList(created) || !isStringList(skipped)) return null;
+  return { created, skipped };
 }
 
 /** @returns whether the value is one exact-match edit. */
@@ -98,6 +156,7 @@ export function isProposal(value: unknown): value is PresetProposal {
     isOptional(value["name"], isString) &&
     isOptional(value["description"], isString) &&
     isOptional(value["inline"], isBoolean) &&
+    hasTagFields(value) &&
     isStatus(value["status"]) &&
     isOptional(value["error"], isString) &&
     isString(value["created_at"]) &&

@@ -37,6 +37,7 @@ import type { SkillRegistration } from "@deepseek-ai/dsh-skill";
 import type {} from "@deepseek-ai/dsh-system-prompt";
 import type { PresetStore } from "./store.ts";
 import {
+  contextLine,
   PRESET_LIMITS,
   PRESET_SKILL_PREFIX,
   PRESET_TOOLS,
@@ -72,13 +73,30 @@ export function skillName(preset: Pick<Preset, "id">): string {
 }
 
 /**
+ * @param preset - a preset.
+ * @returns the skill's description: the name and description, then the structured context line when it has tags. The
+ *   listing truncates at 500 characters; the description is capped at 400 first (so the line, which is short, stays).
+ */
+export function skillDescription(preset: Preset): string {
+  const head = preset.description === "" ? preset.name : `${preset.name} — ${preset.description}`;
+  const line = contextLine(preset);
+  if (line === null) return head;
+  const room = Math.max(0, SKILL_DESCRIPTION_CHARS - line.length - 1);
+  const shown = head.length > room ? `${head.slice(0, Math.max(0, room - 1))}…` : head;
+  return `${shown} ${line}`;
+}
+
+/** The most characters of a skill description the listing is sure to show (the listing cuts at 500). */
+const SKILL_DESCRIPTION_CHARS = 480;
+
+/**
  * @param preset - an enabled preset.
  * @returns its skill: the name and description in the listing, the content as the body, for the model only.
  */
 export function skillOf(preset: Preset): SkillRegistration {
   return {
     name: skillName(preset),
-    description: preset.description === "" ? preset.name : `${preset.name} — ${preset.description}`,
+    description: skillDescription(preset),
     source: SKILL_SOURCE,
     content: preset.content,
     invocation: { modelInvocable: true, userInvocable: false },
@@ -87,7 +105,7 @@ export function skillOf(preset: Preset): SkillRegistration {
 
 /** @returns what a preset's skill shows; a change of it means registering the skill again. */
 function signatureOf(preset: Preset): string {
-  return JSON.stringify([preset.name, preset.description, preset.content]);
+  return JSON.stringify([preset.name, preset.description, preset.content, contextLine(preset)]);
 }
 
 /**
@@ -138,7 +156,7 @@ export function presetSection(presets: readonly Preset[]): string {
     ...inline.filter((preset) => preset.auto_improve),
   ];
   const notes = ordered.some((preset) => preset.auto_improve);
-  const lead = [
+  let lead = [
     "# Saved presets",
     "Presets are the user's saved rules and notes. Each is the user's standing instruction and comes before " +
       "general guidance" +
@@ -153,17 +171,23 @@ export function presetSection(presets: readonly Preset[]): string {
       : "The presets below are always loaded. The other presets are in the skill list: read one with the skill tool " +
         "before work it covers.",
   ].join("\n");
+  const tagged = enabled.some((preset) => contextLine(preset) !== null);
+  if (tagged)
+    lead +=
+      '\nA "For:" line says what a preset is for (kinds of work, roles, model families). It is guidance, not a filter: read a preset that fits your work even when your role is not named.';
   let room = PRESET_LIMITS.inlineSectionChars;
   const blocks = ordered.map((preset) => {
     const mark = preset.auto_improve ? `, ${NOTES_MARK}` : "";
     const heading = `## ${preset.name} (${skillName(preset)}, rev ${preset.rev}${mark})`;
+    const line = contextLine(preset);
+    const head = line === null ? heading : `${heading}\n${line}`;
     if (preset.content.length > room)
       return (
-        `${heading}\n\nIts text is not loaded here: the always-loaded presets are over ` +
+        `${head}\n\nIts text is not loaded here: the always-loaded presets are over ` +
         `${String(PRESET_LIMITS.inlineSectionChars)} characters. Read it with the skill tool as ${skillName(preset)}.`
       );
     room -= preset.content.length;
-    return `${heading}\n\n${preset.content}`;
+    return `${head}\n\n${preset.content}`;
   });
   return [lead, ...blocks].join("\n\n");
 }

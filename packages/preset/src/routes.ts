@@ -4,10 +4,10 @@
  * {@link PresetErrorBody} with a status by its code: 400 `invalid_params`, 404 `unknown_*`, 409 `name_taken` and
  * `busy`, 403 `agent_not_allowed`. Lists carry no content.
  *
- * Answers: `GET list` → `PresetInfo[]`; `GET one` → `Preset`; `POST one` (create), `update`, `restore` → `Preset`;
+ * Answers: `GET list` → `PresetListAnswer` (the presets and the model families the editor offers); `GET one` → `Preset`; `POST one` (create), `update`, `restore` → `Preset`;
  * `delete` → `{deleted: id}`; `GET versions` → `PresetVersionInfo[]` newest first, or with `seq` one `PresetVersion`;
- * `GET proposals` → `PresetProposal[]` newest first; `decide` → `PresetDecideAnswer`; `templates` → `PresetInfo[]`
- * of the presets it created.
+ * `GET proposals` → `PresetProposal[]` newest first; `decide` → `PresetDecideAnswer`; `templates` → `PresetTemplatesAnswer`
+ * (the presets it created and the names it created and skipped).
  *
  * @module @cs/preset/routes
  */
@@ -21,12 +21,15 @@ import {
   statusSchema,
   updateBodySchema,
 } from "./schemas.ts";
+import { familyChoices } from "./context.ts";
 import { PresetError, presetInfo, versionInfo, type PresetStore } from "./store.ts";
 import {
   PRESET_ROUTES,
   type PresetDecideAnswer,
   type PresetErrorBody,
   type PresetErrorCode,
+  type PresetListAnswer,
+  type PresetTemplatesAnswer,
 } from "./types.ts";
 
 /** What the routes ask of the host. */
@@ -145,7 +148,10 @@ export function presetRoutes(deps: RouteDeps): ConnectionFetchRoute[] {
     run: (request: Request) => unknown,
   ): ConnectionFetchRoute => ({ path, methods, requestBody: "buffered", fetch: guarded(run) });
   return [
-    route(PRESET_ROUTES.list, ["GET"], () => store.list().map(presetInfo)),
+    route(PRESET_ROUTES.list, ["GET"], (): PresetListAnswer => ({
+      presets: store.list().map(presetInfo),
+      family_choices: familyChoices(),
+    })),
     route(PRESET_ROUTES.one, ["GET", "POST"], async (request) =>
       request.method === "GET"
         ? store.require(required(request, "id"))
@@ -191,8 +197,13 @@ export function presetRoutes(deps: RouteDeps): ConnectionFetchRoute[] {
       };
       return answer;
     }),
-    route(PRESET_ROUTES.templates, ["POST"], async () =>
-      (await store.ensureTemplates()).map(presetInfo),
-    ),
+    route(PRESET_ROUTES.templates, ["POST"], async (): Promise<PresetTemplatesAnswer> => {
+      const { created, skipped } = await store.ensureTemplates();
+      return {
+        presets: created.map(presetInfo),
+        created: created.map((preset) => preset.name),
+        skipped,
+      };
+    }),
   ];
 }

@@ -9,6 +9,7 @@ import type {
   Preset,
   PresetCreateBody,
   PresetEdit,
+  PresetFamilyChoice,
   PresetInfo,
   PresetProposal,
   PresetProposalStatus,
@@ -17,6 +18,7 @@ import type {
   PresetVersionInfo,
 } from "@cs/preset/types";
 import type { Observable } from "@cs/ui-shell/service";
+import type { TemplatesRead } from "./guards.ts";
 
 /** What the store holds. One object per change. */
 export interface PresetSnapshot {
@@ -24,6 +26,8 @@ export interface PresetSnapshot {
   readonly presets: readonly PresetInfo[] | null;
   /** Every proposal, newest first, as the last good read answered; null before the first. */
   readonly proposals: readonly PresetProposal[] | null;
+  /** The model families the editor offers as tags; empty until the first read, and with an older host. */
+  readonly familyChoices: readonly PresetFamilyChoice[];
   /**
    * `idle`: nothing read yet. `loading`: the first read is under way. `ready`: the lists are the
    * last read. `failed`: the last read failed; the lists keep the last good ones.
@@ -54,11 +58,24 @@ export interface PresetRow {
   readonly enabled: boolean;
   readonly inline: boolean;
   readonly autoImprove: boolean;
+  /** The context tags; empty for none. */
+  readonly families: readonly string[];
+  readonly roles: readonly string[];
+  readonly kinds: readonly string[];
   /** Characters of the content. */
   readonly chars: number;
   /** The agent's proposals for it that wait for the user. */
   readonly pending: number;
   readonly updatedAt: string;
+}
+
+/** One context tag field a proposal changes: the whole new list, and the list before when it is known. */
+export interface TagChange {
+  readonly field: "families" | "roles" | "kinds";
+  /** The preset's list now, for a pending update of a preset that exists; null otherwise (a create, or decided). */
+  readonly before: readonly string[] | null;
+  /** The new list; empty removes the tag. */
+  readonly after: readonly string[];
 }
 
 /** What a proposal would change, ready to draw. Every part is null when the proposal leaves it as it is. */
@@ -72,6 +89,8 @@ export interface ProposalChange {
   readonly description: string | null;
   /** For a create: whether the new preset is always loaded. */
   readonly inline: boolean | null;
+  /** The context tag fields it changes, in the order families, roles, kinds. */
+  readonly tags: readonly TagChange[];
 }
 
 /** One proposal as the view and the chat cards draw it. */
@@ -124,8 +143,8 @@ export interface PresetActions {
   remove(this: void, id: string): Promise<boolean>;
   /** `POST /api/cs/preset/restore`: bring a version's text back. */
   restore(this: void, id: string, seq: number): Promise<Preset | null>;
-  /** `POST /api/cs/preset/templates`: add the missing built-in note presets; how many it made. */
-  addTemplates(this: void): Promise<number | null>;
+  /** `POST /api/cs/preset/templates`: add the missing built-in presets; the names made and skipped. */
+  addTemplates(this: void): Promise<TemplatesRead | null>;
   /**
    * `POST /api/cs/preset/proposal/decide`. A second call for a proposal whose decision is on its
    * way sends nothing and resolves false.
