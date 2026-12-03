@@ -54,7 +54,16 @@ test("the procedures are in the model's skill list, load with the skill tool, an
     await seeText(visibleChat(page), "loaded (load)");
     await waitIdle(page);
 
-    expect(PROCEDURES.length).toBeGreaterThanOrEqual(8);
+    // Every skill file is checked below; the unit test pins the files to the registered procedures, so a
+    // registered procedure is always among them (the drama procedures of stage 8-3 included).
+    expect(PROCEDURES.map((procedure) => procedure.name)).toEqual(
+      expect.arrayContaining([
+        "cs-drama-directing",
+        "cs-shot-continuity",
+        "cs-timeline-editing",
+        "cs-locations-styles",
+      ]),
+    );
     const [first] = agentRequests(llm, "load");
     const listed = (first?.messages ?? [])
       .filter((message) => message.role === "user")
@@ -75,7 +84,8 @@ test("the procedures are in the model's skill list, load with the skill tool, an
     // Every tool a procedure names exists. The run tool and the workflow's server reads are there only
     // with a generation provider, the transcription tool only with a configured transcription server,
     // the speech tools only with a configured TTS provider, and the Blender tools only with a configured
-    // render worker.
+    // render worker. The image API tools likewise exist only with a configured image provider. A tool that
+    // exists only under a configuration is added here by name, never by loosening the check.
     const tools = new Set([
       ...(first?.tools ?? []),
       GEN_RUN_TOOL,

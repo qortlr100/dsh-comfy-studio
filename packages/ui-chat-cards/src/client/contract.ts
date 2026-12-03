@@ -7,6 +7,7 @@ import type { AssetKind } from "@cs/asset/types";
 import type { RecordStatus } from "@cs/project/types";
 import type { IssueSeverity, ReviewStage, ReviewVerdict } from "@cs/review/types";
 import type { Observable, OperationInfo, ProjectFeed } from "@cs/ui-shell/service";
+import type { TurnTails } from "./turn-tails.ts";
 
 /** One output in a tool result's meta. */
 export interface ToolOutput {
@@ -101,7 +102,10 @@ export interface ProposalCard {
   readonly lines: readonly SummaryLine[];
   /** The call the accepted proposal ran; null otherwise. */
   readonly result: ResultCard | null;
-  /** Whether the buttons show: the proposal is pending and belongs to the session the card is drawn in. */
+  /**
+   * Whether the buttons show: the proposal is pending and belongs to the session the card is drawn in, or a child
+   * session that one delegated to (`parent_session`).
+   */
   readonly decidable: boolean;
   /** Where clicking "열기" jumps, or null when no target view applies. */
   readonly jump: ViewJump | null;
@@ -133,7 +137,11 @@ export interface ReviewCardIssue {
 export interface ReviewCardItem {
   /** The target as stored (`cs:<kind>/<id>` or plain text). */
   readonly target: string;
-  readonly verdict: ReviewVerdict;
+  /**
+   * This review's verdict of the target; null when the card does not know it: a card read from the state (a
+   * delegated child's review) knows only the targets whose current verdict is still this review's.
+   */
+  readonly verdict: ReviewVerdict | null;
   /** The review's note; null when it gave none. */
   readonly note: string | null;
   readonly issues: readonly ReviewCardIssue[];
@@ -142,19 +150,35 @@ export interface ReviewCardItem {
   readonly jump: ViewJump | null;
 }
 
-/** The card of a `review.submit` call: the review as the call gave it, marked with where each target stands now. */
+/**
+ * The card of a `review.submit` call: the review as the call gave it, marked with where each target stands now. For a
+ * review a delegated child made (its call is in the child's session, not in this chat), the card is read from the
+ * `review` slice instead: what the state still holds of it.
+ */
 export interface ReviewCard {
   readonly kind: "review";
   /** The `review.submit` record. */
   readonly record: string;
   /** The operation's Korean label, or its name when it has none. */
   readonly label: string;
-  /** The overall verdict, computed from the items. */
+  /** The overall verdict, computed from the items (for a card read from the state, the slice's verdict). */
   readonly verdict: ReviewVerdict;
+  /** How many items have each verdict; for a card read from the state, of the items whose verdict it knows. */
   readonly counts: Readonly<Record<ReviewVerdict, number>>;
   /** The review's summary; null when it gave none. */
   readonly summary: string | null;
   readonly items: readonly ReviewCardItem[];
+}
+
+/**
+ * What the chat of a session draws of the sessions it delegated to (subagent children), after its last turn: their
+ * pending proposals, which the user decides here, and their latest reviews.
+ */
+export interface DelegatedTail {
+  /** The pending proposals whose `parent_session` is this chat's session, oldest first. */
+  readonly proposals: readonly ProposalCard[];
+  /** The latest reviews whose `parent_session` is this chat's session, newest last. */
+  readonly reviews: readonly ReviewCard[];
 }
 
 /** What follows a finished turn: its proposals, and the assets its calls made. */
@@ -188,9 +212,13 @@ export interface ChatCardActions {
 /** What the registrations hand the React components. Built once in `apply`. */
 export interface ChatCardsInjected {
   actions: ChatCardActions;
-  /** Reach a component as `useProject` and `useOperations`, each taking a selector. */
+  /** Where the tails of closed turns say which turns they draw (turn-tails.ts). */
+  turnTails: TurnTails;
+  /** Reach a component as `useProject`, `useOperations` and `useLastTurns`, each taking a selector. */
   hooks: {
     project: Observable<ProjectFeed>;
     operations: Observable<readonly OperationInfo[]>;
+    /** Each chat session's highest drawn closed turn. */
+    lastTurns: Observable<ReadonlyMap<string, number>>;
   };
 }

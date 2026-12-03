@@ -17,6 +17,7 @@ import {
   PROPOSED,
   agentTools,
   cardOf,
+  delegatedProposalsOf,
   operationOfTool,
   readToolMeta,
   tailOf,
@@ -435,6 +436,16 @@ describe("cardOf: proposal", () => {
     const orphan = feedOf({ proposals: [proposal("p1", { session: null })] });
     expect(cardOf(proposed(), orphan, "s1", OPERATIONS)).toMatchObject({ decidable: false });
   });
+  it("is decidable in the session that delegated to the proposing child", () => {
+    const feed = feedOf({
+      proposals: [
+        proposal("p1", { session: sessionId("child"), parent_session: sessionId("top") }),
+      ],
+    });
+    expect(cardOf(proposed(), feed, "top", OPERATIONS)).toMatchObject({ decidable: true });
+    expect(cardOf(proposed(), feed, "child", OPERATIONS)).toMatchObject({ decidable: true });
+    expect(cardOf(proposed(), feed, "s1", OPERATIONS)).toMatchObject({ decidable: false });
+  });
   it("is not decidable once decided", () => {
     for (const status of ["accepted", "rejected"] as const) {
       const feed = feedOf({ proposals: [proposal("p1", { status })] });
@@ -656,5 +667,28 @@ describe("tailOf", () => {
       target: { recordId: "r1" },
     });
     expect(card.kind === "result" ? card.outputs[0]?.inLibrary : null).toBe(true);
+  });
+});
+
+describe("delegatedProposalsOf", () => {
+  it("is empty without a state", () => {
+    expect(delegatedProposalsOf(feedOf(null), "top", OPERATIONS)).toEqual([]);
+  });
+  it("lists the pending proposals of the sessions this chat delegated to, oldest first, decidable", () => {
+    const child = { session: sessionId("child"), parent_session: sessionId("top") };
+    const feed = feedOf({
+      proposals: [
+        proposal("late", { ...child, created_at: "2026-01-02T00:00:00.000Z" }),
+        proposal("early", { ...child, turn: turnId("4") }),
+        proposal("decided", { ...child, status: "accepted" }),
+        proposal("other-parent", { session: sessionId("child2"), parent_session: sessionId("x") }),
+        proposal("own", { session: sessionId("top") }),
+      ],
+    });
+    const cards = delegatedProposalsOf(feed, "top", OPERATIONS);
+    expect(cards.map((card) => card.id)).toEqual(["early", "late"]);
+    expect(cards.every((card) => card.decidable && card.status === "pending")).toBe(true);
+    expect(cards[0]).toMatchObject({ label: "에셋 삭제", reason: "clean up" });
+    expect(delegatedProposalsOf(feed, "child", OPERATIONS)).toEqual([]);
   });
 });

@@ -364,6 +364,52 @@ export function selectedPresets(home: TestHome, sessionId: string): string[] {
   return [];
 }
 
+/** What the first line of a session's log says about the session (seen on 0.2.2-rc.5). */
+export interface SessionHead {
+  /** The preset the session was created on; a later `agent-preset/selected` may move it. */
+  agentPreset: string | null;
+  /** The session that delegated this one; null for a top-level chat. */
+  parentSession: string | null;
+  /** `subagent` for a delegated child; null when the head names none. */
+  origin: string | null;
+}
+
+/**
+ * The head of a session's log (`$DSH_HOME/sessions/<folder key>/<session id>/session.v4.jsonl.zstd`, line `"type":
+ * "session"`): its preset at creation and the session that delegated it. Undefined while the log is missing or
+ * mid-write. A chat started on a preset from the shell's menu and a delegated child record their preset only here,
+ * not as `agent-preset/selected` (see {@link selectedPresets}).
+ */
+export function sessionHead(home: TestHome, sessionId: string): SessionHead | undefined {
+  const root = join(home.dshHome, "sessions");
+  if (!existsSync(root)) return undefined;
+  for (const folder of readdirSync(root)) {
+    const log = join(root, folder, sessionId, "session.v4.jsonl.zstd");
+    if (!existsSync(log)) continue;
+    let head: unknown;
+    try {
+      head = JSON.parse(
+        zstdDecompressSync(readFileSync(log)).toString("utf8").split("\n")[0] ?? "",
+      );
+    } catch {
+      return undefined;
+    }
+    if (typeof head !== "object" || head === null || Reflect.get(head, "type") !== "session") {
+      return undefined;
+    }
+    const text = (key: string): string | null => {
+      const value: unknown = Reflect.get(head, key);
+      return typeof value === "string" ? value : null;
+    };
+    return {
+      agentPreset: text("agentPreset"),
+      parentSession: text("parentSession"),
+      origin: text("origin"),
+    };
+  }
+  return undefined;
+}
+
 const dirs: string[] = [];
 
 /** Deletes the patch files and folders made so far. Call it from `afterEach`. */

@@ -233,6 +233,12 @@ export interface ProjectRecord {
   turn: TurnId | null;
   /** The chat session of the turn, or of the human's edit; null when the action has no chat session. */
   session: SessionId | null;
+  /**
+   * For a record an agent's call wrote in a session a delegation started (a subagent child): the top session of the
+   * delegation chain, whose chat the user reads. Absent for every other record, and in records written before it
+   * existed.
+   */
+  parent_session?: SessionId;
   /** The agent's tool-call ID that made the record; null when the human acted directly. */
   tool_call: string | null;
   /** Why: the agent's `reason` argument, or a short description of the human's gesture, such as "add tag "keep" to asset 3". */
@@ -289,6 +295,11 @@ export interface RecordOrigin {
   surface: Surface;
   /** The chat session the action belongs to; null for an action outside any chat session. */
   session: SessionId | null;
+  /**
+   * The top session of the delegation chain when `session` is a subagent child that a delegation started; absent
+   * otherwise. Records and proposals copy it.
+   */
+  parent_session?: SessionId;
   /** The agent turn; null for direct human actions. */
   turn: TurnId | null;
   /** The agent's tool-call ID; null when the human acted directly. */
@@ -417,6 +428,8 @@ export interface Proposal {
   /** The agent's reason. */
   intent: string;
   session: SessionId | null;
+  /** The top session of the delegation chain when a subagent child proposed it (`ProjectRecord.parent_session`). */
+  parent_session?: SessionId;
   turn: TurnId | null;
   tool_call: string | null;
   created_at: string;

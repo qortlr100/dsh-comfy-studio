@@ -135,7 +135,17 @@ export function listReport(slice: ReviewSlice): ReviewListReport {
   return {
     open,
     needs_human: human,
-    recent: slice.reviews.slice(-REVIEW_LIMITS.listReviews).toReversed(),
+    // Who made a review is for the screens; the agent's list leaves the session IDs out.
+    recent: slice.reviews
+      .slice(-REVIEW_LIMITS.listReviews)
+      .toReversed()
+      .map(({ id, verdict, summary, targets, at }) => ({
+        id,
+        verdict,
+        ...(summary === undefined ? {} : { summary }),
+        targets,
+        at,
+      })),
   };
 }
 

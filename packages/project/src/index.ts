@@ -65,7 +65,14 @@ import type {} from "@deepseek-ai/dsh-system-prompt";
 import type {} from "@deepseek-ai/dsh-tools";
 import z from "@deepseek-ai/schemastery";
 import { PROMPT_SECTION, projectContext } from "./agent-context.ts";
-import { AgentTools, parseInputRef, parseInputs, refuseWith, turnOf } from "./agent-tools.ts";
+import {
+  AgentTools,
+  parentSessionOf,
+  parseInputRef,
+  parseInputs,
+  refuseWith,
+  turnOf,
+} from "./agent-tools.ts";
 import { CallGuards, refuseForeignFolder } from "./call-guards.ts";
 import { callerSession } from "./dsh-session.ts";
 import { History } from "./history.ts";
@@ -374,6 +381,7 @@ export default class CsProject extends Service {
       agentSummaries: (state: ProjectState, session) =>
         this.reducers.agentSummaries(state, this.currentAssetStore(), session),
       turnOf: (exec) => turnOf(ctx, exec),
+      parentSessionOf: (exec) => parentSessionOf(callerSession(ctx, exec, warn)),
       chatFolder: (session) => this.chatFolder(session),
       checkFolder: (exec) => {
         refuseWith(refuseForeignFolder(callerSession(ctx, exec, warn)));

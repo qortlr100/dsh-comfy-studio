@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "Work procedures: the order of work across the feature components' tools (generate, edit a workflow, write prompts, characters, assets, documents, presets, schedules), written as dsh skills an agent loads when a task fits.",
+  "description": "Work procedures: the order of work across the feature components' tools (drama directing, shot continuity, timelines, generate, edit a workflow, write prompts, characters, locations and styles, assets, documents, presets, schedules, media checks, Blender), written as dsh skills an agent loads when a task fits.",
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",

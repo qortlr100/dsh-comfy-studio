@@ -41,6 +41,8 @@ interface DshFacts {
   working: Map<string, string>;
   /** Sessions whose header says a delegation started them. */
   delegated: Set<string>;
+  /** The `parentSession` a delegated session's header names. */
+  parents: Map<string, string>;
 }
 
 interface Fixture {
@@ -62,13 +64,19 @@ async function start(dshServices = true): Promise<Fixture> {
   const context = new Context();
   contexts.push(context);
   const services = provideChatServices(context);
-  const facts: DshFacts = { presets: new Map(), working: new Map(), delegated: new Set() };
+  const facts: DshFacts = {
+    presets: new Map(),
+    working: new Map(),
+    delegated: new Set(),
+    parents: new Map(),
+  };
   // Each stand-in session carries the header the chat stand-in records for it.
-  const headerOf = (id: string): { cwd?: string; origin?: "subagent" } => ({
+  const headerOf = (id: string): { cwd?: string; origin?: "subagent"; parentSession?: string } => ({
     ...(services.chats.get(id)?.header.cwd === undefined
       ? {}
       : { cwd: services.chats.get(id)?.header.cwd }),
     ...(facts.delegated.has(id) ? { origin: "subagent" as const } : {}),
+    ...(facts.parents.has(id) ? { parentSession: facts.parents.get(id) } : {}),
   });
   if (dshServices) {
     context.provide(
@@ -236,6 +244,38 @@ describe("call guards", () => {
         session: { id: "s1", presetId: null, delegated: false },
       },
     ]);
+  });
+
+  it("writes the top session of a delegation chain as the parent_session of a delegated call's record and proposal", async () => {
+    const fixture = await start();
+    fixture.project.registerOperation(operation({ name: "asset.make", component: "asset" }).spec);
+    fixture.project.registerOperation(
+      operation({ name: "asset.delete", component: "asset", agent: "propose" }).spec,
+    );
+    const projectId = await boundProject(fixture);
+    // s1 is the child of "mid", itself the child of the chat "top" the user reads.
+    const folder = fixture.services.chats.get("s1")?.header.cwd ?? "";
+    fixture.services.chats.open("mid", folder);
+    fixture.services.chats.setHeader("mid", { origin: "subagent", parentSession: "top" });
+    fixture.services.chats.open("top", folder);
+    fixture.facts.delegated.add("s1");
+    fixture.facts.parents.set("s1", "mid");
+    await fixture.call("cs_asset_make", { reason: "make", prompt: "a" });
+    const proposed = await fixture.call("cs_asset_delete", { reason: "delete" });
+    expect(proposed.isError).toBe(false);
+    // A header that names a parent without a delegation's origin (an ordinary fork) has no parent session.
+    fixture.facts.delegated.delete("s1");
+    await fixture.call("cs_asset_make", { reason: "make", prompt: "b" });
+    const made = fixture.project
+      .listRecords(projectId)
+      .filter((record) => record.operation === "asset.make");
+    expect(made.map((record) => [record.session, record.parent_session])).toEqual([
+      ["s1", "top"],
+      ["s1", undefined],
+    ]);
+    expect(Object.hasOwn(made[1] ?? {}, "parent_session")).toBe(false);
+    const [proposal] = Object.values(fixture.project.getState(projectId).components.proj.proposals);
+    expect(proposal).toMatchObject({ session: "s1", parent_session: "top", status: "pending" });
   });
 
   it("refuses a call a guard refuses before it runs or proposes, writes nothing, and lets it through once removed", async () => {

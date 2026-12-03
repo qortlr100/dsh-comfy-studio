@@ -651,6 +651,8 @@ dsh 웹(`dsh-web-app` 번들)에서 에이전트가 가질 도구·스킬·페�
 - 세션의 지금 프리셋은 호스트에서 `ctx.agentPresets.presetForSession(session)`(문자열 또는 null), 도구 실행 문맥에서는 `exec.agent.session`으로 닿는다. 브라우저에서 프리셋 목록은 `ctx.get("remote.agentPresets").list()`다(**띄워 확인**: 셸의 새 채팅 메뉴).
 - dsh는 프리셋이 다른 빈 세션을 다시 쓰지 않는다: 범용의 빈 채팅이 있어도 메뉴에서 디렉터를 고르면 새 세션이 생긴다(**띄워 확인**: `preset.test.ts`).
 - 프리셋 행에는 숨김 표시가 없다. 역할 프리셋도 dsh 설정의 Agent presets 목록에 보인다(**소스 확인**).
+- **자식 세션이 한 일은 부모의 채팅에 보이지 않는다**(**띄워 확인**: `tests/integration/drama-goal.test.ts`, 2026-12-03). 부모의 대화에는 `subagent` 호출의 줄("Create subagent"와 설명)과 자식의 마지막 글만 있고, 자식이 부른 도구의 줄(우리 카드가 그려지는 자리)은 자식의 세션에만 있다. 자식 세션을 여는 길은 우리 화면에 없다. 그래서 자식의 제안과 검수는 프로젝트 계층이 기록에 적는 `parent_session`으로 부모의 채팅에 모아 그린다(`docs/ARCHITECTURE.md` "채팅 안의 카드"의 "하위 에이전트의 제안과 검수").
+- **`conversation.chat.turnTail` 슬롯은 자기 턴만 받는다**(`turn`의 번호와 상태, `sessionId`). 마지막 턴인지, 세션에 턴이 몇 개인지는 props에 없고, 턴 목록(`useChat`)은 dsh의 대화 뷰 안에만 있다(**띄워 확인**, 2026-12-03). "대화의 끝에 한 번" 그릴 것은 꼬리들이 그려진 턴을 서로 알려 가장 큰 번호가 그린다(`packages/ui-chat-cards/src/client/turn-tails.ts`).
 
 ## dsh가 이미 주는 기능
 

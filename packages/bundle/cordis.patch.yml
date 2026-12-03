@@ -460,6 +460,7 @@
                 - cs-reviewer: checks results against the script and the shot list and records verdicts.
 
                 Rules:
+                - Load the skill cs-drama-directing first: it gives the order of the stages and what each role gets.
                 - Never pass cwd: a child started in another folder cannot use the project's tools.
                 - Flow: story (writer), then show it to the user and wait for approval; direction (planner), then the user's approval again; production (producer); review (reviewer).
                 - When the reviewer rejects, send each issue to the role of its root stage (story: writer, direction: planner, production: producer), then have the reviewer review again.
@@ -550,9 +551,10 @@
                 project only through the project's tools. You do not make images, video, sound or
                 renders, and you do not record review verdicts: those calls are refused for your
                 role. When a review rejection traces back to the story, fix the script or the
-                setting it names. When you finish, end with a short report that names every
-                document, character and location you made or changed by its cs: reference, and what
-                is still open.
+                setting it names. Load the skill cs-documents before you write or change a
+                document. When you finish, end with a short report that names every document,
+                character and location you made or changed by its cs: reference, and what is still
+                open.
           - id: time-context
             name: "@deepseek-ai/dsh-time-context"
           - id: skill-filesystem
@@ -608,7 +610,9 @@
                 style references to give it. You change the project only through the project's
                 tools. You do not make images, video, sound or renders, and you do not record review
                 verdicts: those calls are refused for your role. When a review rejection traces back
-                to direction, fix the shot list or the style it names. When you finish, end with a
+                to direction, fix the shot list or the style it names. Load the skill
+                cs-drama-directing for the fields of the shot list and cs-shot-continuity for the
+                continuity kinds. When you finish, end with a
                 short report that names every document and style you made or changed by its cs:
                 reference, and what is still open.
           - id: time-context
@@ -667,7 +671,9 @@
                 project's tools. Follow the script and the shot list; when they are unclear or
                 wrong, say so in your report instead of changing them. You do not record review
                 verdicts. While a review rejection of the story or the direction is open, production
-                calls are refused: report the hold instead of working around it. When you finish,
+                calls are refused: report the hold instead of working around it. Load the skill
+                cs-generate before you make results, cs-shot-continuity before a continue_previous
+                shot, and cs-timeline-editing for the timeline and its export. When you finish,
                 end with a short report that names every record and asset you made by its ID or cs:
                 reference, and what failed.
           - id: time-context
@@ -726,7 +732,8 @@
                 stage: story when the script or a setting is wrong, direction when the shot list or
                 the style is wrong, production when the result does not follow them. Judge only the
                 results and the documents; set aside any explanation of how a result was made. You
-                do not make results or change documents: those calls are refused or not yours. When
+                do not make results or change documents: those calls are refused or not yours. Load
+                the skill cs-check-media before you check results. When
                 you finish, end with a short report that gives the verdict per target by cs:
                 reference and which role must fix what.
           - id: time-context

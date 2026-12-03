@@ -188,7 +188,27 @@ export interface FakeScript {
   hold: boolean;
   /** When false the `/ws` upgrade is refused (a server without a usable socket). Default true. */
   ws: boolean;
+  /**
+   * When set, makes the file each output node of a run produces (a video, say): its extension and bytes. Called once
+   * per output file with the prompt, the node and the file's number from 1; null keeps the default PNG.
+   */
+  output?: ((prompt: FakePrompt, node: string, index: number) => FakeOutputFile | null) | undefined;
 }
+
+/** A file a run's output node produces in place of the default PNG (see `FakeScript.output`). */
+export interface FakeOutputFile {
+  /** The file name's extension without the dot, such as `mp4`; `/view` answers its media type. */
+  ext: string;
+  bytes: Uint8Array;
+}
+
+/** The media types `/view` answers by extension; anything else is served as bytes. */
+const VIEW_TYPES: Readonly<Record<string, string>> = {
+  png: "image/png",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  wav: "audio/wav",
+};
 
 /** A prompt the fake accepted. */
 export interface FakePrompt {
@@ -562,8 +582,10 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
           const type = plan.outputType ?? OUTPUT_CLASSES[cls] ?? "output";
           const files: OutputFile[] = [];
           for (let i = 1; i <= plan.outputs; i++) {
-            const filename = `fake-${run.number}-${id}-${i}.png`;
-            produced.set(`${type}/${filename}`, fakeOutput(filename));
+            const made =
+              plan.output?.({ id: run.id, clientId: run.clientId, graph }, id, i) ?? null;
+            const filename = `fake-${run.number}-${id}-${i}.${made?.ext ?? "png"}`;
+            produced.set(`${type}/${filename}`, made?.bytes ?? fakeOutput(filename));
             files.push({ filename, subfolder: "", type });
           }
           outputs[id] = { images: files };
@@ -820,7 +842,12 @@ export async function startFakeComfy(options: FakeComfyOptions = {}): Promise<Fa
         return;
       }
       views.push(file);
-      response.writeHead(200, { "content-type": "image/png", "content-length": bytes.length });
+      const ext = /\.([a-z0-9]+)$/i.exec(file.filename)?.[1]?.toLowerCase() ?? "";
+      const type = Object.hasOwn(VIEW_TYPES, ext) ? VIEW_TYPES[ext] : undefined;
+      response.writeHead(200, {
+        "content-type": type ?? "application/octet-stream",
+        "content-length": bytes.length,
+      });
       response.end(bytes);
       return;
     }

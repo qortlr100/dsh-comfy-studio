@@ -248,7 +248,9 @@ function proposalOf(
     inputs: proposalInputs(proposal, lookup),
     lines: summarize(proposal.operation, proposal.params),
     result,
-    decidable: proposal.status === "pending" && proposal.session === sessionId,
+    decidable:
+      proposal.status === "pending" &&
+      (proposal.session === sessionId || proposal.parent_session === sessionId),
     jump,
   };
 }
@@ -328,4 +330,30 @@ export function tailOf(
     }
   }
   return { proposals, outputs };
+}
+
+/**
+ * The pending proposals of the sessions a chat delegated to: the child sessions whose calls name this chat's session
+ * as their `parent_session`. The navigator lists no child session and its chat is nowhere on screen, so the user
+ * decides them in this chat.
+ * @param feed - the shell's feed of the open project.
+ * @param sessionId - the chat session.
+ * @param operations - the registered operations, for labels.
+ * @returns the cards, oldest first; each is decidable here.
+ */
+export function delegatedProposalsOf(
+  feed: ProjectFeed,
+  sessionId: string,
+  operations: readonly OperationInfo[],
+): ProposalCard[] {
+  const lookup = lookupOf(feed);
+  return lookup.proposals
+    .filter(
+      (proposal) =>
+        proposal.status === "pending" &&
+        proposal.parent_session === sessionId &&
+        proposal.session !== sessionId,
+    )
+    .toSorted(byAge)
+    .map((proposal) => proposalOf(proposal, sessionId, lookup, operations));
 }

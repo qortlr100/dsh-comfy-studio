@@ -5,7 +5,7 @@
  *
  * @module @cs/review/types
  */
-import type { RecordId } from "@cs/project/types";
+import type { RecordId, SessionId } from "@cs/project/types";
 
 /** The component key, operation prefix and state slice key. */
 export const REVIEW_COMPONENT = "review";
@@ -107,8 +107,8 @@ export interface ReviewListReport {
   open: Record<ReviewStage, ReviewListTarget[]>;
   /** The targets whose current verdict is `needs_human` and that are not resolved. */
   needs_human: ReviewListTarget[];
-  /** The last `listReviews` reviews, newest first. */
-  recent: ReviewSlice["reviews"];
+  /** The last `listReviews` reviews, newest first, without the sessions that made them. */
+  recent: Array<Omit<ReviewSlice["reviews"][number], "session" | "parent_session">>;
 }
 
 /** The current verdict of one target: the one of the last review that covered it. */
@@ -124,13 +124,19 @@ export interface ReviewTargetState {
 
 /** The `review` state slice. */
 export interface ReviewSlice {
-  /** The last `reviewsKept` reviews, oldest first: record ID, overall verdict, summary, targets. */
+  /**
+   * The last `reviewsKept` reviews, oldest first: record ID, overall verdict, summary, targets, and who made it: the
+   * record's chat session and, for a session a delegation started, the top session of the delegation chain (both
+   * from the record's origin; absent when the record has none, and in slices of records written before they existed).
+   */
   reviews: Array<{
     id: RecordId;
     verdict: ReviewVerdict;
     summary?: string;
     targets: string[];
     at: string;
+    session?: SessionId;
+    parent_session?: SessionId;
   }>;
   /** Target key (`t:` + NFC, trim, lower case; see {@link targetKey}) → current verdict. */
   targets: Record<string, ReviewTargetState>;

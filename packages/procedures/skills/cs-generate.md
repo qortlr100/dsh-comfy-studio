@@ -10,7 +10,7 @@ Use this to run a ComfyUI workflow, generate or edit images when `cs_image_targe
 6. Pass media inputs (`cs_asset_list` or prior outputs) by field ID. Use `cs_asset_grab_still`, `cs_asset_cut_segment`, `cs_audioedit_split`, or `cs_audioedit_speed` for edits (background: `cs_proj_wait` before passing outputs).
 7. Use model files from the graph, choices, or `cs_workflow_model_files`; suggest same-family substitutes if missing.
 8. Run `cs_workflow_readiness`. Missing nodes/models: stop and report. Family warnings do not block; report them.
-9. Call `cs_gen_run` (small `count`), passing `characters`, `locations`, `styles`, and `source_docs`. Retakes set `retake_of` (`replace: true` marks consumers stale).
+9. Call `cs_gen_run` (small `count`), passing `characters`, `locations`, `styles`, and `source_docs`. Retakes set `retake_of` (`replace: true` marks consumers stale). A `continue_previous` shot follows `cs-shot-continuity`.
 10. External image API (with `cs_image_targets`): inspect options with `cs_image_targets`, then call `cs_image_generate` (pass `inputs.images` and optional PNG `inputs.mask` for edits; link `characters`, `locations`, `styles`, `source_docs`, and `retake_of`/`replace: true`).
 11. External TTS (with `cs_speech_voices`): check voices with `cs_speech_voices`, match character `voice_hint` from `cs_char_get`, and call `cs_speech_synthesize` with `characters` and `source_docs` (`retake_of`/`replace: true` for retakes).
 12. For proposals, explain and wait; otherwise call `cs_proj_wait`, then `cs_gen_get` for workflow batches.

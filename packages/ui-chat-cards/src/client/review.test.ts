@@ -1,16 +1,31 @@
 import type { WireState } from "@cs/api/wire";
-import type { ProjectId, RecordId } from "@cs/project/types";
+import type { ProjectId, RecordId, SessionId } from "@cs/project/types";
 import { targetKey, type ReviewSlice, type ReviewTargetState } from "@cs/review/types";
 import type { OperationInfo } from "@cs/ui-shell/service";
 import { describe, expect, it } from "vitest";
 import type { ToolMeta } from "./contract.ts";
-import { countsText, readReviewItems, reviewCardOf, targetMarkOf } from "./review.ts";
+import {
+  DELEGATED_REVIEWS_SHOWN,
+  countsText,
+  delegatedReviewsOf,
+  readReviewItems,
+  reviewCardFromState,
+  reviewCardOf,
+  targetMarkOf,
+} from "./review.ts";
 
 function isRecordId(value: string): value is RecordId {
   return value !== "";
 }
 function recordId(value: string): RecordId {
   if (!isRecordId(value)) throw new Error("empty");
+  return value;
+}
+function isSessionId(value: string): value is SessionId {
+  return value !== "";
+}
+function sessionId(value: string): SessionId {
+  if (!isSessionId(value)) throw new Error("empty");
   return value;
 }
 function isProjectId(value: string): value is ProjectId {
@@ -186,5 +201,150 @@ describe("reviewCardOf", () => {
   it("writes the counts that occur", () => {
     expect(countsText({ pass: 1, fail: 2, needs_human: 0 })).toBe("통과 1 · 반려 2");
     expect(countsText({ pass: 0, fail: 0, needs_human: 3 })).toBe("사람 확인 3");
+  });
+});
+
+/** One entry of `ReviewSlice.reviews`. */
+function reviewEntry(
+  id: string,
+  verdict: ReviewTargetState["verdict"],
+  targets: string[],
+  extra: { summary?: string; session?: string; parent?: string } = {},
+): ReviewSlice["reviews"][number] {
+  return {
+    id: recordId(id),
+    verdict,
+    ...(extra.summary === undefined ? {} : { summary: extra.summary }),
+    targets,
+    at: "2026-12-03T00:00:00.000Z",
+    ...(extra.session === undefined ? {} : { session: sessionId(extra.session) }),
+    ...(extra.parent === undefined ? {} : { parent_session: sessionId(extra.parent) }),
+  };
+}
+
+/** r1 passed cs:record/a and failed Shot 2; r2 passed Shot 2 again. `current` is Shot 2's current verdict. */
+function twoReviews(current: ReviewTargetState): ReviewSlice {
+  return {
+    reviews: [
+      reviewEntry("r1", "fail", ["cs:record/a", "Shot 2"], { summary: " Shot 2 breaks. " }),
+      reviewEntry("r2", "pass", ["Shot 2"]),
+    ],
+    targets: {
+      [targetKey("cs:record/a")]: target("cs:record/a", "r1", "pass"),
+      [targetKey("Shot 2")]: current,
+    },
+  };
+}
+
+describe("reviewCardFromState", () => {
+  const failed: ReviewTargetState = {
+    target: "Shot 2",
+    review: recordId("r1"),
+    verdict: "fail",
+    note: " jumpy ",
+    issues: [
+      {
+        severity: "major",
+        category: "continuity",
+        detail: "The colour jumps.",
+        fix: "Retake it.",
+        root_stage: "production",
+      },
+    ],
+  };
+
+  it("gives the targets this review still holds in full, with the slice's verdict and summary", () => {
+    const card = reviewCardFromState(stateWith(twoReviews(failed)), "r1", operations);
+    expect(card).toEqual({
+      kind: "review",
+      record: "r1",
+      label: "검수 판정 기록",
+      verdict: "fail",
+      counts: { pass: 1, fail: 1, needs_human: 0 },
+      summary: "Shot 2 breaks.",
+      items: [
+        {
+          target: "cs:record/a",
+          verdict: "pass",
+          note: null,
+          issues: [],
+          mark: "settled",
+          jump: null,
+        },
+        {
+          target: "Shot 2",
+          verdict: "fail",
+          note: "jumpy",
+          issues: [
+            {
+              severity: "major",
+              category: "continuity",
+              detail: "The colour jumps.",
+              fix: "Retake it.",
+              stage: "production",
+            },
+          ],
+          mark: "open",
+          jump: null,
+        },
+      ],
+    });
+  });
+
+  it("gives a target a later review covered by name only, superseded, and counts what it knows", () => {
+    const state = stateWith(twoReviews(target("shot 2", "r2", "pass")));
+    const first = reviewCardFromState(state, "r1", operations);
+    expect(first?.verdict).toBe("fail");
+    expect(first?.counts).toEqual({ pass: 1, fail: 0, needs_human: 0 });
+    expect(first?.items[1]).toEqual({
+      target: "Shot 2",
+      verdict: null,
+      note: null,
+      issues: [],
+      mark: "superseded",
+      jump: null,
+    });
+    const second = reviewCardFromState(state, "r2", operations);
+    expect(second?.items).toEqual([
+      expect.objectContaining({ target: "shot 2", verdict: "pass", mark: "settled" }),
+    ]);
+  });
+
+  it("marks a resolved target and one the slice no longer holds", () => {
+    const resolved = { ...failed, resolved_by: recordId("x") };
+    expect(
+      reviewCardFromState(stateWith(twoReviews(resolved)), "r1", operations)?.items[1]?.mark,
+    ).toBe("resolved");
+    const lost: ReviewSlice = { reviews: [reviewEntry("r1", "fail", ["gone"])], targets: {} };
+    expect(reviewCardFromState(stateWith(lost), "r1", operations)?.items).toEqual([
+      expect.objectContaining({ target: "gone", verdict: null, mark: "unknown" }),
+    ]);
+  });
+
+  it("is null when the state does not list the review, and names an unregistered operation", () => {
+    expect(reviewCardFromState(null, "r1", operations)).toBeNull();
+    expect(reviewCardFromState(stateWith(undefined), "r1", operations)).toBeNull();
+    expect(reviewCardFromState(stateWith(twoReviews(failed)), "r9", operations)).toBeNull();
+    expect(reviewCardFromState(stateWith(twoReviews(failed)), "r1", [])?.label).toBe(
+      "review.submit",
+    );
+  });
+});
+
+describe("delegatedReviewsOf", () => {
+  it("gives the last reviews whose parent_session is this chat's session, newest last", () => {
+    const reviews = [
+      reviewEntry("own", "pass", ["a"], { session: "top" }),
+      ...Array.from({ length: DELEGATED_REVIEWS_SHOWN + 1 }, (_, index) =>
+        reviewEntry(`c${String(index)}`, "pass", ["a"], { session: "child", parent: "top" }),
+      ),
+      reviewEntry("elsewhere", "pass", ["a"], { session: "child2", parent: "other" }),
+      reviewEntry("old", "pass", ["a"]),
+    ];
+    const state = stateWith({ reviews, targets: { [targetKey("a")]: target("a", "c3", "pass") } });
+    const cards = delegatedReviewsOf(state, "top", operations);
+    expect(cards.map((card) => card.record)).toEqual(["c1", "c2", "c3"]);
+    expect(delegatedReviewsOf(state, "child", operations)).toEqual([]);
+    expect(delegatedReviewsOf(null, "top", operations)).toEqual([]);
   });
 });

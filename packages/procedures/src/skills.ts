@@ -25,6 +25,11 @@ export const DESCRIPTION_CHARS = 200;
 /** The procedures, in the order an agent would meet them in a project's work. */
 export const PROCEDURES: readonly Procedure[] = [
   {
+    name: "cs-drama-directing",
+    description:
+      "Load before making a drama scene or episode from an idea: story, check-ins, shot list, references, shots, dialogue, review and rework by role, timeline and export.",
+  },
+  {
     name: "cs-generate",
     description:
       "Load before making images, video or audio by running a workflow: choosing the workflow and target, setting fields, media inputs, running, reporting results by ID.",
@@ -43,6 +48,21 @@ export const PROCEDURES: readonly Procedure[] = [
     name: "cs-characters",
     description:
       "Load when a request involves a named character: reading the profile, using its tags and reference images, adding references, proposing profile changes.",
+  },
+  {
+    name: "cs-locations-styles",
+    description:
+      "Load when a request involves a location or a visual style: reading the profile, its tags and references, lineage, proposing changes, shared library imports.",
+  },
+  {
+    name: "cs-shot-continuity",
+    description:
+      "Load before a shot marked continue_previous: reading the previous shot's ending, its last frame as input, the continuity state, checking the boundary after.",
+  },
+  {
+    name: "cs-timeline-editing",
+    description:
+      "Load when shots, dialogue, music or subtitles go on a timeline, a timeline must change, or an episode is exported: edits, stale clips, proposals.",
   },
   {
     name: "cs-organise-assets",
