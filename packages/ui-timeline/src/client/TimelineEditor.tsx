@@ -322,7 +322,12 @@ export function TimelineEditor({
   );
   const { clips, tracks: videoTrackCount, end: videoEnd } = placedClips;
   const { sounds, tracks: soundTrackCount, end: soundEnd } = placedSounds;
+  // The lanes show every block, sounds past the last clip included.
   const span = Math.max(videoEnd, soundEnd);
+  // Playback ends where the export does: `timeline.export` cuts the mix at the video's end
+  // (`mixSounds` in @cs/timeline's ffmpeg-export.ts), so a longer sound is not previewed past it.
+  // A timeline with sounds only (which cannot be exported yet) still plays through its sounds.
+  const playEnd = videoEnd > 0 ? videoEnd : soundEnd;
   const covered = useMemo(() => coveredClips(clips), [clips]);
   const videoCandidates = useMemo(() => candidateAssetsOfKind(state, "video"), [state]);
   const audioCandidates = useMemo(() => candidateAssetsOfKind(state, "audio"), [state]);
@@ -348,7 +353,7 @@ export function TimelineEditor({
   const shownClipRef = useRef<string | null>(null);
   const gutterWidthRef = useRef(GUTTER_PX);
 
-  const player = useTimelinePlayer(timeline.id, span, playbackRate, () => {
+  const player = useTimelinePlayer(timeline.id, playEnd, playbackRate, () => {
     const activeClip = shownClipRef.current;
     if (activeClip === null) return false;
     const element = frameRef.current?.querySelector<HTMLVideoElement>(
@@ -735,7 +740,7 @@ export function TimelineEditor({
   const seekFromRulerPointer = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const rect = event.currentTarget.getBoundingClientRect();
     const nextSec = Math.max(0, (event.clientX - rect.left) / px);
-    player.seek(Math.min(span, nextSec));
+    player.seek(Math.min(playEnd, nextSec));
   };
 
   const commitClipDrag = (clip: PlacedVideoClip, drag: BlockDrag): void => {
@@ -893,7 +898,7 @@ export function TimelineEditor({
     ) {
       event.preventDefault();
       const step = event.shiftKey ? 1 : 0.1;
-      player.seek(skipTarget(player.position, event.key === "ArrowLeft" ? -step : step, span));
+      player.seek(skipTarget(player.position, event.key === "ArrowLeft" ? -step : step, playEnd));
       return;
     }
     if (lower === "s" && !event.shiftKey) {
@@ -1401,14 +1406,14 @@ export function TimelineEditor({
         <div className={styles.transport}>
           <span className={styles.timecode} data-cs-timeline-time="">
             {timecode(player.position)}{" "}
-            <span className={styles.timecodeMuted}>/ {timecode(span)}</span>
+            <span className={styles.timecodeMuted}>/ {timecode(playEnd)}</span>
           </span>
           <div className={styles.transportMain}>
             <IconButton
               icon={<TimelineIcon name="skipBack" />}
               label={strings.viewer.skipBack}
               size="sm"
-              disabled={span <= 0}
+              disabled={playEnd <= 0}
               data-cs-timeline-skip-back=""
               onClick={() => {
                 player.skip(-SKIP_SEC);
@@ -1440,7 +1445,7 @@ export function TimelineEditor({
               icon={<TimelineIcon name="skipForward" />}
               label={strings.viewer.skipForward}
               size="sm"
-              disabled={span <= 0}
+              disabled={playEnd <= 0}
               data-cs-timeline-skip-forward=""
               onClick={() => {
                 player.skip(SKIP_SEC);

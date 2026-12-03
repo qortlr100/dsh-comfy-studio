@@ -290,7 +290,8 @@ describe("ui-timeline pure model & geometry", () => {
 
     expect(trackGain(0)).toBe(1);
     expect(trackGain(-6)).toBeCloseTo(0.501187, 5);
-    expect(trackGain(-40)).toBe(0);
+    expect(trackGain(-40)).toBeCloseTo(0.01, 5);
+    expect(trackGain(-60)).toBeCloseTo(0.01, 5);
 
     expect(activeSubtitlesAt(tl.subtitles, 0.5).map((s) => s.text)).toEqual(["안녕"]);
     expect(activeSubtitlesAt(tl.subtitles, 2.0)).toEqual([]);

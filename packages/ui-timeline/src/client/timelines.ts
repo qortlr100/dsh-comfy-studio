@@ -387,11 +387,13 @@ export function clampSoundTrimEnd(
   return roundTime(Math.max(minOut, Math.min(sound.outSec + rawDeltaSec, maxOut)));
 }
 
-/** Convert dB track volume (`[-40, 0]`) into an `HTMLMediaElement.volume` multiplier `[0, 1]`. */
+/**
+ * Convert dB track volume (`[-40, 0]`) into an `HTMLMediaElement.volume` multiplier `[0, 1]`.
+ * The floor stays audible, as the exporter's `volume=-40dB` does; silence is the mute control's.
+ */
 export function trackGain(volumeDb: number): number {
-  if (!Number.isFinite(volumeDb) || volumeDb <= MIN_VOLUME_DB) return 0;
-  if (volumeDb >= 0) return 1;
-  return 10 ** (volumeDb / 20);
+  if (!Number.isFinite(volumeDb) || volumeDb >= 0) return 1;
+  return 10 ** (Math.max(MIN_VOLUME_DB, volumeDb) / 20);
 }
 
 /** Clamp skip target within `[0, totalSec]`. */
