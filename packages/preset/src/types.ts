@@ -69,7 +69,7 @@ export const PRESET_LIMITS = {
   inlineSectionChars: 40_000,
 } as const;
 
-/** The roles a preset may be tagged with: who does the work the preset helps with. */
+/** The roles a preset may be tagged with: who does the work the preset helps with. The same ids as `ROLE_IDS` of `@cs/roles/types` (a unit test holds them equal). */
 export const PRESET_ROLES = ["director", "writer", "planner", "producer", "reviewer"] as const;
 
 /** One role tag. */

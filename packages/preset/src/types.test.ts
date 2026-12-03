@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleanContext, familyChoices, mergeContext, sameContext } from "./context.ts";
-import { contextLine } from "./types.ts";
+import { ROLE_IDS } from "@cs/roles/types";
+import { contextLine, PRESET_ROLES } from "./types.ts";
 
 describe("contextLine", () => {
   it("is null without a tag and lists kinds, roles and families in that order", () => {
@@ -10,6 +11,13 @@ describe("contextLine", () => {
       contextLine({ kinds: ["character"], roles: ["producer"], families: ["sdxl", "flux1"] }),
     ).toBe("For: kinds character; roles producer; families sdxl, flux1.");
     expect(contextLine({ roles: ["planner", "producer"] })).toBe("For: roles planner, producer.");
+  });
+});
+
+describe("PRESET_ROLES", () => {
+  it("names exactly the roles of the drama team (@cs/roles)", () => {
+    // The preset store keeps its own list so that `@cs/preset` does not depend on the roles plugin at run time.
+    expect([...PRESET_ROLES]).toEqual([...ROLE_IDS]);
   });
 });
 

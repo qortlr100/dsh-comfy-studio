@@ -36,3 +36,21 @@
 - 모델 계열의 값과 규칙은 `@cs/comfy/model-families` 한 곳이다(id와 이름만 읽는다).
 - 레시피에 LLM 프로바이더·모델 파일의 이름, 사용자의 서버 환경을 적지 않는다.
 - 한국어 문자열은 `strings.ts`(화면)와 템플릿 모듈(레시피 본문), 도구 설명과 `contextLine`은 영어.
+
+## 결과 (2026-12-03)
+
+- **`@cs/preset`**: `types.ts`(`PRESET_ROLES`·`PRESET_KINDS`·`PRESET_CONTEXT_LIMITS`·`contextLine`), 새 `context.ts`(호스트 쪽 정리와 검사: trim·중복 제거·칸마다 12개, 모르는 계열·역할·종류는 고를 수 있는 값을 적은 문장으로 거절), `store.ts`·`routes.ts`·`tools.ts`·`agent-context.ts`. 스킬의 서명에 맥락 줄이 들어가 태그만 바뀌어도 스킬이 다시 등록된다. 프롬프트 절은 태그가 있는 프리셋이 있을 때만 "For 줄은 안내이고 거르지 않는다"는 문장을 머리에 더한다.
+- **버전은 태그를 싣지 않는다.** 되살리기는 이름과 본문만 되돌리고 지금의 태그는 남는다. 태그만 바꾼 제안의 승인은 버전을 남기지 않는다.
+- **레시피 셋**은 `packages/preset/src/strings.ts`에 있다(기존 메모 템플릿과 같은 자리). 단위 시험 `strings.test.ts`가 본문에 적힌 도구 이름을 허용 목록과 맞춘다. "캐릭터 시트 레시피"는 판정의 기록을 만든 쪽이 아니라 검수하는 쪽이 한다고 적는다(8-1의 규칙).
+- **`PRESET_ROLES`는 `@cs/roles/types`의 `ROLE_IDS`와 같다**(단위 시험이 지킨다. `@cs/preset`은 실행 때 역할 플러그인에 의존하지 않는다).
+- **`@cs/ui-preset`**: `TagPicker`(칩 토글. 계열도 칩이다: 열셋뿐이라 고르기 부품을 쓰지 않았다), 목록의 태그, 제안 카드의 태그 변경(`data-cs-preset-tag-change`), 기본 템플릿의 안내(`data-cs-preset-templates-help`)와 결과(`data-cs-preset-templates-note`).
+
+### 계획과 달라진 점
+
+- 목록과 템플릿 라우트의 답이 배열에서 객체로 바뀌었다(`{ presets, family_choices }`, `{ presets, created, skipped }`). 브라우저의 검사는 옛 배열 답도 받는다.
+- 채팅 카드의 태그 변경은 `preset-cards.test.ts`가 아니라 `preset-view.test.ts`가 본다(같은 `ProposalChangeView`를 쓴다).
+
+### 검증 (**띄워 확인**, 2026-12-03)
+
+- `pnpm check`와 `pnpm test:integration` 전체의 수는 PR 본문에 적는다.
+- 보지 못한 것: 실제 모델이 맥락 줄을 보고 맞는 레시피를 읽는지, 레시피대로 했을 때의 결과물.
