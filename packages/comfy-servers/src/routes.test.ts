@@ -2,8 +2,11 @@ import type { ComfyBackend } from "@cs/comfy/backend";
 import { ComfyError } from "@cs/comfy/backend";
 import type { ConnectionFetchRoute } from "@deepseek-ai/dsh-client-connection";
 import { describe, expect, it } from "vitest";
+import { MODEL_FAMILIES } from "@cs/comfy/model-families";
 import type { ServerConnection } from "./backend.ts";
+import { ModelFamilyStore } from "./families.ts";
 import { ServerRegistry } from "./registry.ts";
+import type { FamiliesRecord } from "./schemas.ts";
 import { MODEL_FOLDERS, serverRoutes, type RouteDeps } from "./routes.ts";
 import { fakeBackend, memoryCredentials, memoryTable } from "./testing/memory.ts";
 import { defined, standIn } from "./testing/support.ts";
@@ -33,13 +36,22 @@ function setup(
 ) {
   const table = memoryTable();
   const credentials = memoryCredentials();
-  const registry = new ServerRegistry(table, credentials);
+  const familyTable = memoryTable<FamiliesRecord>();
+  const families = new ModelFamilyStore(familyTable, {
+    requireServer: (id) => {
+      registry.require(id);
+    },
+  });
+  const registry = new ServerRegistry(table, credentials, {
+    onRemoved: (id) => families.forget(id),
+  });
   const connections: ServerConnection[] = [];
   const internal: string[] = [];
   const answers: string[] = [];
   const routes = new Map<string, ConnectionFetchRoute>();
   for (const route of serverRoutes({
     registry: options.registry ?? registry,
+    families,
     createBackend: (connection, signal) => {
       connections.push(connection);
       return (options.backend ?? (() => fakeBackend()))(connection, signal);
@@ -76,7 +88,17 @@ function setup(
     expect(answer.status).toBe(200);
     return standIn<ServerView>(answer.body["server"]);
   };
-  return { registry, table, credentials, connections, internal, answers, call, save };
+  return {
+    registry,
+    table,
+    credentials,
+    familyTable,
+    connections,
+    internal,
+    answers,
+    call,
+    save,
+  };
 }
 
 describe("the registry routes", () => {
@@ -331,10 +353,10 @@ describe("the model routes", () => {
   it("lists the files of a folder, or says the kind has no listing", async () => {
     const { call, save } = setup();
     const desk = await save(LOCAL);
-    expect((await call(`${SERVER_ROUTES.models}?id=${desk.id}&folder=loras`)).body).toEqual({
+    expect((await call(`${SERVER_ROUTES.models}?id=${desk.id}&folder=vae`)).body).toEqual({
       supported: true,
       ok: true,
-      files: ["loras/a.safetensors", "b.safetensors"],
+      files: ["vae/a.safetensors", "b.safetensors"],
     });
     const none = setup({ backend: () => fakeBackend({ models: null }) });
     const cloud = await none.save(CLOUD);
@@ -353,5 +375,105 @@ describe("the model routes", () => {
     expect((await call(`${SERVER_ROUTES.models}?id=${cloud.id}&folder=../etc`)).status).toBe(400);
     expect((await call(`${SERVER_ROUTES.models}?folder=loras`)).status).toBe(400);
     expect((await call(`${SERVER_ROUTES.models}?id=nosuchserv&folder=loras`)).status).toBe(404);
+  });
+});
+
+describe("the declared model families", () => {
+  const CHOICES = MODEL_FAMILIES.map((family) => ({ id: family.id, name: family.name }));
+
+  it("lists each file of a family folder with its family, and the families to choose", async () => {
+    const { call, save } = setup({
+      backend: () =>
+        fakeBackend({
+          models: () =>
+            Promise.resolve(["sdxl/juggernaut_sdxl.safetensors", "mystery.safetensors", "x.ckpt"]),
+        }),
+    });
+    const desk = await save(LOCAL);
+    const listing = `${SERVER_ROUTES.models}?id=${desk.id}&folder=checkpoints`;
+    expect((await call(listing)).body).toEqual({
+      supported: true,
+      ok: true,
+      files: ["sdxl/juggernaut_sdxl.safetensors", "mystery.safetensors", "x.ckpt"],
+      families: [
+        {
+          file: "sdxl/juggernaut_sdxl.safetensors",
+          family: "sdxl",
+          evidence: "filename",
+          detected: "sdxl",
+        },
+        { file: "mystery.safetensors", family: null, evidence: "unknown", detected: null },
+        { file: "x.ckpt", family: null, evidence: "unknown", detected: null },
+      ],
+      choices: CHOICES,
+    });
+
+    const declare = (file: string, family: string | null) =>
+      call(SERVER_ROUTES.family, { id: desk.id, folder: "checkpoints", file, family });
+    expect((await declare("mystery.safetensors", "flux1")).body).toEqual({ ok: true });
+    expect((await declare("sdxl/juggernaut_sdxl.safetensors", "chroma")).body).toEqual({
+      ok: true,
+    });
+    const declared = await call(listing);
+    expect(declared.body["families"]).toEqual([
+      {
+        file: "sdxl/juggernaut_sdxl.safetensors",
+        family: "chroma",
+        evidence: "declared",
+        detected: "sdxl",
+      },
+      { file: "mystery.safetensors", family: "flux1", evidence: "declared", detected: null },
+      { file: "x.ckpt", family: null, evidence: "unknown", detected: null },
+    ]);
+    // A declaration belongs to its folder: the same name elsewhere is told by its name.
+    const loras = await call(`${SERVER_ROUTES.models}?id=${desk.id}&folder=loras`);
+    expect(loras.body["families"]).toEqual([
+      {
+        file: "sdxl/juggernaut_sdxl.safetensors",
+        family: "sdxl",
+        evidence: "filename",
+        detected: "sdxl",
+      },
+      { file: "mystery.safetensors", family: null, evidence: "unknown", detected: null },
+      { file: "x.ckpt", family: null, evidence: "unknown", detected: null },
+    ]);
+    // `null` sets the file back to what its name tells.
+    expect((await declare("sdxl/juggernaut_sdxl.safetensors", null)).body).toEqual({ ok: true });
+    expect(
+      standIn<Array<{ evidence: string }>>((await call(listing)).body["families"]).map(
+        (item) => item.evidence,
+      ),
+    ).toEqual(["filename", "declared", "unknown"]);
+  });
+
+  it("refuses a bad declaration with a status and a code", async () => {
+    const { call, save } = setup();
+    const desk = await save(LOCAL);
+    const body = { id: desk.id, folder: "loras", file: "a.safetensors", family: "sdxl" };
+    const refused = async (sent: unknown, status: number, code: string) => {
+      const answer = await call(SERVER_ROUTES.family, sent);
+      expect({ status: answer.status, code: answer.body["code"] }).toEqual({ status, code });
+    };
+    await refused({ ...body, folder: "vae" }, 400, "invalid_request");
+    await refused({ ...body, family: "no-such-family" }, 400, "invalid_request");
+    await refused({ ...body, file: "" }, 400, "invalid_request");
+    await refused({ ...body, file: "a\nb.safetensors" }, 400, "invalid_request");
+    await refused({ ...body, extra: 1 }, 400, "invalid_request");
+    await refused({ ...body, id: "NOT-AN-ID" }, 400, "invalid_request");
+    await refused({ ...body, id: "nosuchserv" }, 404, "unknown_server");
+  });
+
+  it("deletes a server's declarations with the server", async () => {
+    const { call, save, familyTable } = setup();
+    const desk = await save(LOCAL);
+    await call(SERVER_ROUTES.family, {
+      id: desk.id,
+      folder: "loras",
+      file: "a.safetensors",
+      family: "sdxl",
+    });
+    expect(familyTable.records.has(desk.id)).toBe(true);
+    expect((await call(SERVER_ROUTES.delete, { id: desk.id })).body).toEqual({ ok: true });
+    expect(familyTable.records.has(desk.id)).toBe(false);
   });
 });

@@ -21,6 +21,7 @@ import {
   notesOf,
   parseCandidates,
   parseReadiness,
+  AUTO_FAMILY,
   parseServerRuns,
   parseServerSaved,
   readinessView,
@@ -409,6 +410,92 @@ describe("parseReadiness and readinessView", () => {
     expect(view.warnings).toEqual(["steps too low"]);
     // A file whose family is not known is not listed.
     expect(view.families).toEqual([{ file: "a.safetensors", family: "SDXL" }]);
+    expect(view.declarable).toBe(false);
+    expect(view.familyRows).toEqual([]);
+  });
+
+  it("reads an answer of an older host (no declaration fields) as not declarable", () => {
+    const answer = checked({
+      families: [
+        {
+          node: "1",
+          input: "ckpt_name",
+          file: "a.safetensors",
+          family: "sdxl",
+          family_name: "SDXL",
+          evidence: "filename",
+        },
+      ],
+    });
+    expect(answer).toMatchObject({ ok: true, declarable: false, family_choices: [] });
+    const view = readinessView(answer);
+    if (view.kind !== "checked") throw new Error("not checked");
+    expect(view.expandable).toBe(false);
+    expect(view.families).toEqual([{ file: "a.safetensors", family: "SDXL" }]);
+  });
+
+  it("offers the family section on a declarable place, once per file", () => {
+    const entry = {
+      node: "1",
+      input: "ckpt_name",
+      folder: "checkpoints",
+      file: "a.safetensors",
+      intact: true,
+      family: "sdxl",
+      family_name: "SDXL",
+      evidence: "declared",
+    };
+    const view = readinessView(
+      checked({
+        declarable: true,
+        family_choices: [{ id: "sdxl", name: "SDXL" }, { id: 3 }, "x"],
+        families: [
+          entry,
+          { ...entry, node: "2" },
+          {
+            ...entry,
+            node: "3",
+            file: "b\nc.safetensors",
+            intact: false,
+            family: null,
+            family_name: null,
+            evidence: "unknown",
+          },
+          {
+            ...entry,
+            node: "4",
+            file: "d.safetensors",
+            family: null,
+            family_name: null,
+            evidence: "conflict",
+          },
+        ],
+      }),
+    );
+    if (view.kind !== "checked") throw new Error("not checked");
+    expect(view.declarable).toBe(true);
+    expect(view.choices).toEqual([{ id: "sdxl", name: "SDXL" }]);
+    expect(view.families).toEqual([]);
+    expect(view.familyRows.map((row) => [row.file, row.intact, row.selected])).toEqual([
+      ["a.safetensors", true, "sdxl"],
+      ["b\nc.safetensors", false, AUTO_FAMILY],
+      ["d.safetensors", true, AUTO_FAMILY],
+    ]);
+    // Two files whose family is unknown or in conflict: said quietly, the workflow stays ready.
+    expect(view.headline).toBe("준비됨 · 계열을 알 수 없는 모델 파일 2개");
+    expect(view.ready).toBe(true);
+    expect(view.expandable).toBe(true);
+  });
+
+  it("reads a family entry without `intact` as cut", () => {
+    const answer = checked({
+      declarable: true,
+      families: [
+        { node: "1", input: "i", file: "a", folder: "loras", family: null, evidence: "unknown" },
+      ],
+    });
+    if (answer === null || answer.target === null || !answer.ok) throw new Error("not checked");
+    expect(answer.families[0]?.intact).toBe(false);
   });
 });
 

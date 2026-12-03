@@ -4,18 +4,20 @@
 import { Button, Input, Modal } from "@deepseek-ai/dsh-client-ui-primitives";
 import { Field, Select } from "@cs/ui-kit";
 import type { SelectOption } from "@cs/ui-kit";
-import { CHAR_LIMITS } from "@cs/character/types";
-import type { CharacterRole } from "@cs/character/types";
 import { useState } from "react";
+import type { RefRole } from "./contract.ts";
 import styles from "./Dialogs.module.css";
 import { ROLE_NEW } from "./ids.ts";
+import type { KindLimits } from "./kinds.ts";
 import { lengthOf } from "./model.ts";
 import { strings } from "./strings.ts";
 
 export interface AddReferencesDialogProps {
   /** The images picked; the dialog only counts them. */
   assets: readonly string[];
-  roles: readonly CharacterRole[];
+  roles: readonly RefRole[];
+  /** The limits of the item's kind. */
+  limits: KindLimits;
   /** Called with the role (a key, or a new name) and the note; resolves with whether it worked. */
   onSubmit: (role: string, note: string) => Promise<boolean>;
   onClose: () => void;
@@ -23,12 +25,13 @@ export interface AddReferencesDialogProps {
 
 /**
  * Draw the dialog. Mount it while it is open: it starts afresh each time.
- * @param props - the picked images, the roles and the callbacks.
+ * @param props - the picked images, the roles, their limits and the callbacks.
  * @returns the dialog.
  */
 export function AddReferencesDialog({
   assets,
   roles,
+  limits,
   onSubmit,
   onClose,
 }: AddReferencesDialogProps) {
@@ -50,12 +53,12 @@ export function AddReferencesDialog({
         ? null
         : role === ""
           ? strings.addDialog.errorRole
-          : lengthOf(role) > CHAR_LIMITS.roleLabelChars
-            ? strings.addDialog.errorRoleLong(CHAR_LIMITS.roleLabelChars)
+          : lengthOf(role) > limits.roleLabelChars
+            ? strings.addDialog.errorRoleLong(limits.roleLabelChars)
             : null,
     note:
-      lengthOf(trimmedNote) > CHAR_LIMITS.referenceNoteChars
-        ? strings.addDialog.errorNoteLong(CHAR_LIMITS.referenceNoteChars)
+      lengthOf(trimmedNote) > limits.referenceNoteChars
+        ? strings.addDialog.errorNoteLong(limits.referenceNoteChars)
         : null,
   };
   const invalid = errors.role !== null || errors.note !== null;

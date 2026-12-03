@@ -2,7 +2,7 @@
 
 Use this when you write or revise the text fields of a generation (positive prompt, negative prompt, or a video or audio description) before running a workflow.
 
-1. Find the model's family with `cs_workflow_model_family` (from file metadata when available, else file name): prompt style, negative-prompt support, and LoRA trigger words. Follow it. Without the tool (no server registered), judge the family from loader file names in `cs_workflow_graph` and say so.
+1. Find the model's family with `cs_workflow_model_family` (the family the user declared for the file first, else file metadata when available, else the file name): prompt style, negative-prompt support, and LoRA trigger words. Follow it. Without the tool (no server registered), judge the family from loader file names in `cs_workflow_graph` and say so.
 2. Match the style to the family. The tool's prompt line comes first; these notes fill in the tag families:
    - NoobAI (also v-pred): Danbooru tags only, after the quality tags the model expects. Illustrious: Danbooru tags with quality tags; short phrases are allowed.
    - Pony: its score tags first, then tags or plain description.

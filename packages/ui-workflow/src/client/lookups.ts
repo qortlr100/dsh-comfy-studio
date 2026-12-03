@@ -5,6 +5,7 @@
 
 import type {
   CandidatesAnswer,
+  FamilyChoice,
   FamilyEvidence,
   FieldCandidate,
   ImportRunParams,
@@ -243,10 +244,28 @@ function familiesOf(value: unknown): ModelFileFamily[] {
     const { family, family_name: familyName } = item;
     found.push({
       ...use,
+      folder: typeof item["folder"] === "string" ? item["folder"] : "",
+      // An answer that does not say the name is whole is read as cut: no picker is offered for it.
+      intact: item["intact"] === true,
       family: typeof family === "string" ? family : null,
       family_name: typeof familyName === "string" && familyName !== "" ? familyName : null,
       evidence: evidenceOf(item["evidence"]),
     });
+  }
+  return found;
+}
+
+/**
+ * @param value - any value.
+ * @returns the family choices in it; a malformed one is left out.
+ */
+function choicesOf(value: unknown): FamilyChoice[] {
+  if (!Array.isArray(value)) return [];
+  const found: FamilyChoice[] = [];
+  for (const item of value) {
+    if (isRecord(item) && typeof item["id"] === "string" && typeof item["name"] === "string") {
+      found.push({ id: item["id"], name: item["name"] });
+    }
   }
   return found;
 }
@@ -272,6 +291,9 @@ export function parseReadiness(value: unknown): ReadinessAnswer | null {
     unverifiable: usesOf(value["unverifiable"]),
     warnings: isStrings(value["warnings"]) ? value["warnings"] : [],
     families: familiesOf(value["families"]),
+    // An answer of an older host lacks both: it reads as not declarable, not as a failed read.
+    declarable: value["declarable"] === true,
+    family_choices: value["declarable"] === true ? choicesOf(value["family_choices"]) : [],
   };
 }
 
@@ -609,11 +631,60 @@ export type ReadinessView =
       readonly missingModels: readonly ModelFileUse[];
       readonly unverifiable: readonly ModelFileUse[];
       readonly warnings: readonly string[];
-      /** The families found, file to family name; files whose family is not known are left out. */
+      /**
+       * The families found, file to family name, for a place that keeps no declarations (the quiet
+       * lines under the headline); files whose family is not known are left out. Empty when `declarable`.
+       */
       readonly families: readonly { readonly file: string; readonly family: string }[];
-      /** Whether the line opens to the lists of what is missing. */
+      /** Whether the user can declare a family here. */
+      readonly declarable: boolean;
+      /** Every model file once (by folder and name) with its family, for the family section; empty unless `declarable`. */
+      readonly familyRows: readonly FamilyRowView[];
+      /** What the picker offers besides "auto". */
+      readonly choices: readonly FamilyChoice[];
+      /** Whether the line opens to the lists of what is missing or to the families. */
       readonly expandable: boolean;
     };
+
+/** One model file of the family section. */
+export interface FamilyRowView {
+  /** `folder/file`: one per file. */
+  readonly key: string;
+  readonly folder: string;
+  readonly file: string;
+  /** Whether `file` is the real name, so that a declaration can name it. */
+  readonly intact: boolean;
+  /** The family's name; null when it is not known. */
+  readonly name: string | null;
+  readonly evidence: FamilyEvidence;
+  /** The picker's value: the declared family's ID, or `AUTO_FAMILY`. */
+  readonly selected: string;
+}
+
+/** The picker's value of "auto": a family ID never looks like this. */
+export const AUTO_FAMILY = "__auto__";
+
+/**
+ * @param families - the model files of a readiness answer.
+ * @returns each file once (a file two nodes load is one row), in the answer's order.
+ */
+export function familyRowsOf(families: readonly ModelFileFamily[]): FamilyRowView[] {
+  const rows = new Map<string, FamilyRowView>();
+  for (const entry of families) {
+    const key = `${entry.folder}/${entry.file}`;
+    if (rows.has(key)) continue;
+    rows.set(key, {
+      key,
+      folder: entry.folder,
+      file: entry.file,
+      intact: entry.intact,
+      name: entry.family_name,
+      evidence: entry.evidence,
+      selected: entry.evidence === "declared" && entry.family !== null ? entry.family : AUTO_FAMILY,
+    });
+  }
+  return [...rows.values()];
+}
 
 /**
  * @param answer - what the readiness read came to; null when none was asked.
@@ -632,21 +703,34 @@ export function readinessView(answer: ReadinessAnswer | null): ReadinessView {
   if (answer.unverifiable.length > 0) {
     parts.push(strings.readiness.unverifiable(answer.unverifiable.length));
   }
-  const families = answer.families.flatMap((entry) =>
-    entry.family_name === null ? [] : [{ file: entry.file, family: entry.family_name }],
-  );
+  const families = answer.declarable
+    ? []
+    : answer.families.flatMap((entry) =>
+        entry.family_name === null ? [] : [{ file: entry.file, family: entry.family_name }],
+      );
+  const rows = answer.declarable ? familyRowsOf(answer.families) : [];
+  // A family nobody could tell is said quietly: it never makes the workflow "not ready".
+  const unknownFamilies = rows.filter(
+    (row) => row.evidence === "unknown" || row.evidence === "conflict",
+  ).length;
+  const lacking = parts.length;
+  if (unknownFamilies > 0) parts.push(strings.readiness.unknownFamilies(unknownFamilies));
   return {
     kind: "checked",
-    headline: parts.length === 0 ? strings.readiness.ready : parts.join(" · "),
-    ready: parts.length === 0,
+    headline: lacking === 0 ? [strings.readiness.ready, ...parts].join(" · ") : parts.join(" · "),
+    ready: lacking === 0,
     missingNodes: answer.missing_nodes,
     missingModels: answer.missing_models,
     unverifiable: answer.unverifiable,
     warnings: answer.warnings,
     families,
+    declarable: answer.declarable,
+    familyRows: rows,
+    choices: answer.family_choices,
     expandable:
       answer.missing_nodes.length > 0 ||
       answer.missing_models.length > 0 ||
-      answer.unverifiable.length > 0,
+      answer.unverifiable.length > 0 ||
+      rows.length > 0,
   };
 }

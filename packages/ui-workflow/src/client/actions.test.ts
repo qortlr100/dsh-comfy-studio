@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createWorkflowActions } from "./actions.ts";
 import type { WorkflowShell } from "./actions.ts";
 import type { RunRequest, WorkflowEntry } from "./contract.ts";
+import { declareErrorSentence } from "./strings.ts";
 
 function isRecordId(value: string): value is ProjectRecord["id"] {
   return value !== "";
@@ -44,6 +45,7 @@ interface Fake {
   checks: RunCall[];
   uploads: { path: string; query: Readonly<Record<string, string | undefined>> }[];
   gets: { path: string; query: Readonly<Record<string, string | undefined>> | undefined }[];
+  posts: { path: string; body: unknown }[];
   failures: unknown[];
   cites: Array<{ kind: string; id: string; label: string }>;
   opened: Array<{ viewId: string; target?: Readonly<Record<string, unknown>> }>;
@@ -58,6 +60,8 @@ function fakeShell(
     answer?: unknown;
     /** `get` rejects with this. */
     getFails?: Error;
+    /** `post` rejects with this. */
+    postFails?: Error;
     /** Switch to this project while the check is out. */
     leaveDuringCheck?: string;
     /** Switch to this project while the upload is out. */
@@ -70,6 +74,7 @@ function fakeShell(
   const checks: RunCall[] = [];
   const uploads: Fake["uploads"] = [];
   const gets: Fake["gets"] = [];
+  const posts: Fake["posts"] = [];
   const failures: unknown[] = [];
   const cites: Fake["cites"] = [];
   const opened: Fake["opened"] = [];
@@ -114,7 +119,12 @@ function fakeShell(
           : Promise.reject(options.getFails);
       },
       text: () => Promise.reject(new Error("unused")),
-      post: () => Promise.reject(new Error("unused")),
+      post(path, body) {
+        posts.push({ path, body });
+        return options.postFails === undefined
+          ? Promise.resolve({ ok: true })
+          : Promise.reject(options.postFails);
+      },
       upload(path, query) {
         uploads.push({ path, query });
         if (options.leaveDuringUpload !== undefined) {
@@ -139,6 +149,7 @@ function fakeShell(
     checks,
     uploads,
     gets,
+    posts,
     failures,
     cites,
     opened,
@@ -326,6 +337,50 @@ describe("createWorkflowActions", () => {
     expect(candidates.gets).toEqual([
       { path: "/api/cs/workflow/candidates", query: { project: "p", workflow: "w1" } },
     ]);
+  });
+
+  it("posts a family declaration with the project and the answer's place, and says a refusal in Korean", async () => {
+    const fake = fakeShell();
+    const actions = createWorkflowActions(fake.shell);
+    const declaration = {
+      target: { provider: "comfy", target: "one" },
+      folder: "checkpoints",
+      file: "a.safetensors",
+      family: "sdxl",
+    };
+    expect(await actions.declareFamily(declaration)).toEqual({ kind: "done" });
+    expect(fake.posts).toEqual([
+      {
+        path: "/api/cs/workflow/model-family",
+        body: {
+          project: "p",
+          provider: "comfy",
+          target: "one",
+          folder: "checkpoints",
+          file: "a.safetensors",
+          family: "sdxl",
+        },
+      },
+    ]);
+    const refused = fakeShell({
+      postFails: Object.assign(new Error("english"), { status: 409, code: "not_declarable" }),
+    });
+    expect(await createWorkflowActions(refused.shell).declareFamily(declaration)).toEqual({
+      kind: "failed",
+      message: declareErrorSentence("not_declarable"),
+    });
+    const network = fakeShell({ postFails: new TypeError("Failed to fetch") });
+    expect(await createWorkflowActions(network.shell).declareFamily(declaration)).toEqual({
+      kind: "failed",
+      message: declareErrorSentence(null),
+    });
+    for (const code of ["invalid_params", "unknown_project", "not_declarable", "declare_failed"]) {
+      expect(declareErrorSentence(code)).not.toBe(declareErrorSentence("nope"));
+      expect(declareErrorSentence(code)).toMatch(/[가-힣]/);
+    }
+    expect(refused.failures).toEqual([]);
+    fake.open(null);
+    expect(await actions.declareFamily(declaration)).toMatchObject({ kind: "failed" });
   });
 
   it("answers a failed read quietly: no toast, no sentence for a host without the route", async () => {

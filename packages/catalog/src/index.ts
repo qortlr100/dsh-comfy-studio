@@ -44,6 +44,8 @@ export const Config: z<Config> = z.object({
 
 /** The optional methods of an entry, as `summary()` names them, in the order it lists them. */
 const ABILITIES = [
+  "declareModelFamily",
+  "declaredModelFamily",
   "listModelFiles",
   "listRuns",
   "listSavedWorkflows",

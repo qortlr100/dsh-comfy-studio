@@ -17,6 +17,7 @@ export const STATUS_OF: Readonly<Record<ServerErrorCode, number>> = {
   unknown_server: 404,
   name_taken: 409,
   too_many_servers: 409,
+  too_many_families: 409,
   storage_failed: 500,
 };
 

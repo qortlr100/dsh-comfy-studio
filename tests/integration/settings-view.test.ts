@@ -144,12 +144,14 @@ test("the section lists, adds, tests, edits and deletes servers", async () => {
       await desk.locator('[data-cs-server-action="models"]').click();
       await expectScreen(section, "models");
       const files = section.locator("[data-cs-models-file]");
+      // A row of a folder with families also shows the family line (7-4): read the name alone.
+      const names = section.locator("[data-cs-models-file-name]");
       await files.first().waitFor({ timeout: STEP_TIMEOUT_MS });
-      expect(await files.allInnerTexts()).toEqual([...(FAKE_MODELS["checkpoints"] ?? [])]);
+      expect(await names.allInnerTexts()).toEqual([...(FAKE_MODELS["checkpoints"] ?? [])]);
       await section.locator("[data-cs-models-folder]").click();
       await page.getByRole("menuitem", { name: "loras" }).click({ timeout: STEP_TIMEOUT_MS });
       await expect
-        .poll(() => files.allInnerTexts(), { timeout: STEP_TIMEOUT_MS })
+        .poll(() => names.allInnerTexts(), { timeout: STEP_TIMEOUT_MS })
         .toEqual([...(FAKE_MODELS["loras"] ?? [])]);
       expect(await section.locator("[data-cs-models-count]").innerText()).toBe("파일 2개");
       await section.locator("[data-cs-models-filter]").fill("cs-test-b");

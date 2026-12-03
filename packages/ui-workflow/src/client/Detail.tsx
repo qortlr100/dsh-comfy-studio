@@ -55,7 +55,10 @@ export interface DetailProps {
   onLoad: () => void;
   /** Keep the draft over what changed. */
   onKeep: () => void;
-  actions: Pick<WorkflowActions, "remove" | "candidates" | "readiness" | "cite" | "openBatch">;
+  actions: Pick<
+    WorkflowActions,
+    "remove" | "candidates" | "readiness" | "declareFamily" | "cite" | "openBatch"
+  >;
   onDeleted: () => void;
 }
 

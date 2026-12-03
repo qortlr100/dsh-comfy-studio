@@ -25,7 +25,7 @@ import { errorSentence } from "./strings.ts";
 /** The part of the actions the store uses. */
 export type StoreActions = Pick<
   ServerActions,
-  "list" | "save" | "remove" | "testDraft" | "testStored" | "folders" | "models"
+  "list" | "save" | "remove" | "testDraft" | "testStored" | "folders" | "models" | "declareFamily"
 >;
 
 /** The store: its observable states and the controls the components call. */
@@ -44,6 +44,8 @@ export const CLOSED_MODELS: ModelsState = {
   phase: "idle",
   result: null,
   error: null,
+  declaring: null,
+  declareError: null,
 };
 
 /**
@@ -242,8 +244,45 @@ export function createServersStore(actions: StoreActions): ServersStore {
       const state = models.get();
       if (state.id === null || state.folder === folder) return;
       modelSeq += 1;
-      models.set({ ...state, folder, phase: "loading", result: null, error: null });
+      models.set({
+        ...state,
+        folder,
+        phase: "loading",
+        result: null,
+        error: null,
+        declaring: null,
+        declareError: null,
+      });
       void readFiles(state.id, folder, modelSeq);
+    },
+    async declareFamily(file, family) {
+      const open = models.get();
+      if (open.id === null || open.folder === null || open.declaring !== null) return;
+      const { id, folder } = open;
+      const seq = modelSeq;
+      models.set({ ...open, declaring: file, declareError: null });
+      const outcome = await actions.declareFamily(id, folder, file, family);
+      // The view was closed or moved to another folder while the request was out: the new
+      // state is not ours to touch, and its own read tells the truth.
+      if (seq !== modelSeq) return;
+      if (outcome.status === "ok") {
+        const again = await actions.models(id, folder);
+        if (seq !== modelSeq) return;
+        const state = models.get();
+        models.set(
+          again.status === "ok"
+            ? { ...state, declaring: null, result: again.value, phase: "ready", error: null }
+            : { ...state, declaring: null },
+        );
+        return;
+      }
+      const state = models.get();
+      models.set({
+        ...state,
+        declaring: null,
+        declareError: outcome.status === "failed" ? outcome.failure.message : null,
+      });
+      if (outcome.status === "failed" && outcome.failure.code === "unknown_server") load();
     },
     closeModels() {
       modelSeq += 1;

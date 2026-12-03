@@ -57,6 +57,11 @@ export interface FakeGraphOptions {
   lookups?: boolean;
   /** Whether the entry has `resume()`. */
   resumable?: boolean;
+  /**
+   * Whether the entry has `declaredModelFamily()` and `declareModelFamily()`, over the entry's own `declared` map (no
+   * check of the folder, the file or the family).
+   */
+  declarable?: boolean;
 }
 
 /** The fake entry and what it recorded. */
@@ -67,6 +72,8 @@ export interface FakeGraphEntry extends CatalogEntry<"graph"> {
   readonly uploads: Array<{ asset: AssetId; name: string; bytes: number }>;
   /** The run IDs the fake server was asked to cancel, each once. */
   readonly cancelled: string[];
+  /** The declared family of a model file, by `JSON.stringify([folder, file])`; used when `declarable`. */
+  readonly declared: Map<string, string>;
 }
 
 /** The bytes of the tiny PNG every fake output file starts with. */
@@ -117,6 +124,7 @@ export function fakeGraphEntry(options: FakeGraphOptions = {}): FakeGraphEntry {
   const runs: GraphRequest[] = [];
   const uploads: FakeGraphEntry["uploads"] = [];
   const cancelled: string[] = [];
+  const declared = new Map<string, string>();
   /** The graph the fake server accepted, by run ID, in the order the runs were queued. */
   const queuedGraphs = new Map<string, Graph>();
   let counter = 0;
@@ -230,6 +238,7 @@ export function fakeGraphEntry(options: FakeGraphOptions = {}): FakeGraphEntry {
     runs,
     uploads,
     cancelled,
+    declared,
     facts() {
       if (options.unreachable !== undefined) return Promise.reject(new Error(options.unreachable));
       return Promise.resolve({
@@ -250,6 +259,15 @@ export function fakeGraphEntry(options: FakeGraphOptions = {}): FakeGraphEntry {
       const graph = queuedGraphs.get(runId);
       if (graph === undefined) throw new Error(`The fake server has no run ${runId}.`);
       yield* finish(runId, `${runId}-resumed`, graph, runOptions);
+    };
+  }
+  if (options.declarable === true) {
+    entry.declaredModelFamily = (folder, file) =>
+      Promise.resolve(declared.get(JSON.stringify([folder, file])) ?? null);
+    entry.declareModelFamily = (folder, file, family) => {
+      if (family === null) declared.delete(JSON.stringify([folder, file]));
+      else declared.set(JSON.stringify([folder, file]), family);
+      return Promise.resolve();
     };
   }
   if (options.lookups === true) {

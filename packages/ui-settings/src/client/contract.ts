@@ -50,6 +50,14 @@ export interface ServerActions {
   testStored(this: void, id: string): Promise<Outcome<TestResult>>;
   folders(this: void): Promise<Outcome<string[]>>;
   models(this: void, id: string, folder: string): Promise<Outcome<ModelsResult>>;
+  /** Declare the family of one model file (`null` removes the declaration). */
+  declareFamily(
+    this: void,
+    id: string,
+    folder: string,
+    file: string,
+    family: string | null,
+  ): Promise<Outcome<true>>;
   readonly busy: Observable<ActionBusy>;
 }
 
@@ -79,6 +87,10 @@ export interface ModelsState {
   readonly phase: "idle" | "loading" | "ready" | "failed";
   readonly result: ModelsResult | null;
   readonly error: string | null;
+  /** The file whose family request is out; its row is locked. Null when none. */
+  readonly declaring: string | null;
+  /** The sentence of the last refused declaration; cleared by the next one or by a new listing. */
+  readonly declareError: string | null;
 }
 
 /** What the components may do to the store. */
@@ -92,6 +104,8 @@ export interface ServersControl {
   testDraft(this: void, id: string | null, draft: ServerDraft): Promise<Outcome<TestResult>>;
   openModels(this: void, id: string): void;
   pickFolder(this: void, folder: string): void;
+  /** Declare (or, with `null`, clear) the family of a file of the open listing, then read the listing again. */
+  declareFamily(this: void, file: string, family: string | null): Promise<void>;
   closeModels(this: void): void;
 }
 

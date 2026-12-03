@@ -80,3 +80,31 @@ export const testBodySchema = z.strictObject({
 
 /** The `id` query of `GET models`. */
 export const idQuerySchema = idSchema;
+
+/** `POST family`. The rules (folder, family, file name) are `families.ts`. */
+export const familyBodySchema = z.strictObject({
+  id: idSchema,
+  folder: z.string(),
+  file: z.string(),
+  family: z.union([z.string(), z.null()]),
+});
+
+/** One declaration as it is stored. */
+export interface StoredDeclaration {
+  folder: string;
+  file: string;
+  family: string;
+}
+
+/** The record of one server's declared families. */
+export interface FamiliesRecord {
+  declared: StoredDeclaration[];
+}
+
+/**
+ * The stored record of one server's declared families. Only the shape is checked: a declaration
+ * whose folder or family is no longer known is skipped when read (`families.ts`).
+ */
+export const familiesRecordSchema: z.ZodType<FamiliesRecord> = z.object({
+  declared: z.array(z.object({ folder: z.string(), file: z.string(), family: z.string() })),
+});

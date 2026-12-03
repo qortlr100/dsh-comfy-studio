@@ -703,3 +703,77 @@ describe("rerun lineage handling", () => {
     });
   });
 });
+
+const speech = (extra: Partial<ProjectRecord> = {}): ProjectRecord =>
+  record("s1", "done", "2026-01-01T00:00:05.000Z", {
+    component: "speech",
+    operation: "speech.synthesize",
+    params: {
+      text: "  Hello there, this is a rather long line that must be cut to a short title. ",
+      voice: "alloy",
+      speed: 1.2,
+      target: { provider: "tts", target: "main" },
+    },
+    report: { target: { provider: "tts", target: "main" }, voice: "alloy", format: "wav" },
+    outputs: [assetId("x1")],
+    ...extra,
+  });
+const image = (extra: Partial<ProjectRecord> = {}): ProjectRecord =>
+  record("i1", "running", "2026-01-01T00:00:06.000Z", {
+    component: "image",
+    operation: "image.generate",
+    params: { prompt: "a fox", count: 2, label: "foxes", size: "1024x1024" },
+    inputs: [
+      { role: "images", ref: { asset: assetId("x1") }, resolved_asset: assetId("x1") },
+      { role: "mask", ref: { asset: assetId("x1") }, resolved_asset: assetId("x1") },
+    ],
+    ...extra,
+  });
+
+describe("speech and image batches", () => {
+  it("lists them with gen.run records, newest first, each with its kind", () => {
+    const gen = record("g1", "done", "2026-01-01T00:00:01.000Z");
+    const batches = batchesOf(stateOf([gen, speech(), image()], { x1: "pending" }));
+    expect(batches.map((batch) => [batch.id, batch.kind])).toEqual([
+      ["i1", "image"],
+      ["s1", "speech"],
+      ["g1", "workflow"],
+    ]);
+  });
+
+  it("reads a speech batch: the record's outputs as one run, the report's values over the request's", () => {
+    const [batch] = batchesOf(stateOf([speech()], { x1: "pending" }));
+    expect(batch).toMatchObject({
+      kind: "speech",
+      label: null,
+      workflow: "",
+      workflowName: null,
+      status: "done",
+      target: { provider: "tts", target: "main" },
+      values: { voice: "alloy", speed: 1.2, format: "wav" },
+      rerun: null,
+    });
+    expect(batch?.text).toContain("Hello there");
+    expect(batch?.runs).toHaveLength(1);
+    expect(batch?.outputs.map((output) => output.review)).toEqual(["pending"]);
+  });
+
+  it("reads an unfinished image batch from its request, with its edit inputs as media", () => {
+    const [batch] = batchesOf(stateOf([image()], { x1: "adopted" }));
+    expect(batch).toMatchObject({
+      kind: "image",
+      label: "foxes",
+      status: "running",
+      count: 2,
+      runs: [],
+      values: { prompt: "a fox", size: "1024x1024", count: 2 },
+    });
+    expect(batch?.media.map((media) => media.field)).toEqual(["images", "mask"]);
+  });
+
+  it("never blocks a re-run: only a workflow batch has one", () => {
+    const [batch] = batchesOf(stateOf([image()]));
+    if (batch === undefined) throw new Error("no batch");
+    expect(rerunBlockOf(batch, {}, null)).toBeNull();
+  });
+});

@@ -189,4 +189,45 @@ describe("ui-history jump resolution", () => {
     expect(rowJumpOf(rGoneDoc, state)).toBeNull();
     expect(rowJumpOf(record({ id: "ahead", operation: "gen.run" }), state)).toBeNull();
   });
+
+  it("opens location and style rows in their own sub-tab of the reference view", () => {
+    const rLoc = record({ id: "l1", operation: "loc.create" });
+    const rLocNote = record({
+      id: "rLocNote",
+      operation: "loc.set_reference",
+      params: { location: "옥상", note: "n" },
+    });
+    const rStyle = record({
+      id: "rStyle",
+      operation: "style.sync_shared",
+      params: { style: "누아르" },
+    });
+    const rStyleRoles = record({ id: "rStyleRoles", operation: "style.set_roles" });
+    const rLocGone = record({
+      id: "rLocGone",
+      operation: "loc.update",
+      params: { location: "gone" },
+    });
+    const base = stateAt(["l1", "rLocNote", "rStyle", "rStyleRoles", "rLocGone"]);
+    const records = [rLoc, rLocNote, rStyle, rStyleRoles, rLocGone];
+    const state = stateWithSlices(base, {
+      proj: { ...base.components.proj, records },
+      loc: { items: { l1: { id: "l1", name: "옥상" } } },
+      style: { items: { s1: { id: "s1", name: "누아르" } } },
+    });
+    expect(rowJumpOf(rLoc, state)).toEqual({
+      viewId: "cs-character",
+      target: { locationId: "l1" },
+    });
+    expect(rowJumpOf(rLocNote, state)).toEqual({
+      viewId: "cs-character",
+      target: { locationId: "l1" },
+    });
+    expect(rowJumpOf(rStyle, state)).toEqual({ viewId: "cs-character", target: { styleId: "s1" } });
+    expect(rowJumpOf(rStyleRoles, state)).toEqual({
+      viewId: "cs-character",
+      target: { ref: "style" },
+    });
+    expect(rowJumpOf(rLocGone, state)).toBeNull();
+  });
 });

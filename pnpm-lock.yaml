@@ -1220,12 +1220,24 @@ importers:
       '@cs/character':
         specifier: workspace:*
         version: link:../character
+      '@cs/library':
+        specifier: workspace:*
+        version: link:../library
+      '@cs/location':
+        specifier: workspace:*
+        version: link:../location
       '@cs/project':
         specifier: workspace:*
         version: link:../project
+      '@cs/style':
+        specifier: workspace:*
+        version: link:../style
       '@cs/ui-kit':
         specifier: workspace:*
         version: link:../ui-kit
+      '@cs/ui-library':
+        specifier: workspace:*
+        version: link:../ui-library
       '@cs/ui-shell':
         specifier: workspace:*
         version: link:../ui-shell
@@ -1412,12 +1424,18 @@ importers:
       '@cs/generation':
         specifier: workspace:*
         version: link:../generation
+      '@cs/image':
+        specifier: workspace:*
+        version: link:../image
       '@cs/location':
         specifier: workspace:*
         version: link:../location
       '@cs/project':
         specifier: workspace:*
         version: link:../project
+      '@cs/speech':
+        specifier: workspace:*
+        version: link:../speech
       '@cs/style':
         specifier: workspace:*
         version: link:../style
@@ -1536,6 +1554,27 @@ importers:
         specifier: 18.3.32
         version: 18.3.32
 
+  packages/ui-library:
+    devDependencies:
+      '@cs/library':
+        specifier: workspace:*
+        version: link:../library
+      '@cs/project':
+        specifier: workspace:*
+        version: link:../project
+      '@cs/ui-kit':
+        specifier: workspace:*
+        version: link:../ui-kit
+      '@cs/ui-shell':
+        specifier: workspace:*
+        version: link:../ui-shell
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@types/react':
+        specifier: 18.3.32
+        version: 18.3.32
+
   packages/ui-manage:
     devDependencies:
       '@cs/api':
@@ -1553,9 +1592,15 @@ importers:
       '@cs/generation':
         specifier: workspace:*
         version: link:../generation
+      '@cs/image':
+        specifier: workspace:*
+        version: link:../image
       '@cs/project':
         specifier: workspace:*
         version: link:../project
+      '@cs/speech':
+        specifier: workspace:*
+        version: link:../speech
       '@cs/storage':
         specifier: workspace:*
         version: link:../storage
@@ -1784,12 +1829,18 @@ importers:
       '@cs/generation':
         specifier: workspace:*
         version: link:../generation
+      '@cs/library':
+        specifier: workspace:*
+        version: link:../library
       '@cs/project':
         specifier: workspace:*
         version: link:../project
       '@cs/ui-kit':
         specifier: workspace:*
         version: link:../ui-kit
+      '@cs/ui-library':
+        specifier: workspace:*
+        version: link:../ui-library
       '@cs/ui-shell':
         specifier: workspace:*
         version: link:../ui-shell

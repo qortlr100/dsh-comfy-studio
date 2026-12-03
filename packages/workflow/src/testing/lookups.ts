@@ -33,10 +33,11 @@ type SavedBody = Awaited<ReturnType<NonNullable<FakeGraphEntry["readSavedWorkflo
 
 /**
  * @param target - the entry's target.
+ * @param declarable - whether the place keeps the user's declared model families (the fake's own map).
  * @returns a fake place with every lookup, answering the sample node catalog.
  */
-export function lookupPlace(target = "local"): FakeGraphEntry {
-  const entry = fakeGraphEntry({ target, lookups: true });
+export function lookupPlace(target = "local", declarable = false): FakeGraphEntry {
+  const entry = fakeGraphEntry({ target, lookups: true, declarable });
   // The sample catalog is plain JSON; its type is the parsed one.
   entry.nodeCatalog = () => Promise.resolve(standIn<NodeCatalogBody>(sampleObjectInfo()));
   return entry;

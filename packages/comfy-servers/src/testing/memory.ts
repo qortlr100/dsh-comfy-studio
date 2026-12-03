@@ -6,7 +6,7 @@
  * @module @cs/comfy-servers/testing/memory
  */
 import type { ComfyBackend, SystemStats } from "@cs/comfy/backend";
-import type { ServerCredentials, ServerTable } from "../registry.ts";
+import type { ServerCredentials } from "../registry.ts";
 import type { ServerRecord } from "../types.ts";
 
 /** One write's wait: a macrotask, so other promise chains run in between. */
@@ -16,8 +16,15 @@ function pause(): Promise<void> {
   });
 }
 
-/** A memory table and its failure switches. */
-export interface MemoryTable extends ServerTable {
+/**
+ * A memory table and its failure switches: the registry's `ServerTable` with `T` a server record,
+ * the family store's `FamilyTable` with `T` a families record.
+ */
+export interface MemoryTable<T = ServerRecord> {
+  get(key: string): unknown;
+  entries(): Iterable<[string, unknown]>;
+  put(key: string, value: T): Promise<void>;
+  delete(key: string): Promise<boolean>;
   /** The stored records, read without copying; a test may put a broken one in. */
   readonly records: Map<string, unknown>;
   /** Make the next `count` puts reject. */
@@ -27,7 +34,7 @@ export interface MemoryTable extends ServerTable {
 }
 
 /** @returns an empty memory table. */
-export function memoryTable(): MemoryTable {
+export function memoryTable<T = ServerRecord>(): MemoryTable<T> {
   const records = new Map<string, unknown>();
   let puts = 0;
   let deletes = 0;
@@ -41,7 +48,7 @@ export function memoryTable(): MemoryTable {
     },
     get: (key) => records.get(key),
     entries: () => [...records.entries()],
-    async put(key: string, value: ServerRecord) {
+    async put(key: string, value: T) {
       await pause();
       if (puts > 0) {
         puts -= 1;

@@ -23,7 +23,7 @@ export interface ManageActionKit {
  * @returns the gesture's description for the history list.
  */
 function intentOf(setting: AgentSetting, on: boolean): string {
-  return setting === "gen" ? strings.agent.genIntent(on) : strings.agent.blenderIntent(on);
+  return strings.agent.intents[setting](on);
 }
 
 /**
@@ -34,7 +34,7 @@ function intentOf(setting: AgentSetting, on: boolean): string {
  *   call.
  */
 export function createManageActions(shell: ManageShell): ManageActionKit {
-  let busy: SettingsBusy = { gen: false, blender: false };
+  let busy: SettingsBusy = { gen: false, blender: false, speech: false, image: false };
   const listeners = new Set<() => void>();
   const publish = (next: SettingsBusy): void => {
     busy = next;

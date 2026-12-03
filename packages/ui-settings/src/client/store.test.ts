@@ -29,6 +29,13 @@ function fakeActions() {
   const tests: { id: string; gate: Gate<TestResult> }[] = [];
   const files: { id: string; folder: string; gate: Gate<ModelsResult> }[] = [];
   const folders: Gate<string[]>[] = [];
+  const declares: {
+    id: string;
+    folder: string;
+    file: string;
+    family: string | null;
+    gate: Gate<true>;
+  }[] = [];
   const actions: StoreActions = {
     list() {
       const call = gated<ServerView[]>();
@@ -61,8 +68,13 @@ function fakeActions() {
       files.push({ id, folder, gate: call.gate });
       return call.promise;
     },
+    declareFamily(id, folder, file, family) {
+      const call = gated<true>();
+      declares.push({ id, folder, file, family, gate: call.gate });
+      return call.promise;
+    },
   };
-  return { actions, lists, saves, removes, tests, files, folders };
+  return { actions, lists, saves, removes, tests, files, folders, declares };
 }
 
 /** Let the promise callbacks run. */
@@ -343,5 +355,82 @@ describe("the model view", () => {
     fake.folders[0]?.resolve(failed("network"));
     await settle();
     expect(store.models.getSnapshot()).toMatchObject({ phase: "failed", error: "fail:network" });
+  });
+});
+
+const familyListing = (family: string | null): ModelsResult => ({
+  supported: true,
+  ok: true,
+  files: ["a.ckpt"],
+  families:
+    family === null
+      ? [{ file: "a.ckpt", family: null, evidence: "unknown", detected: null }]
+      : [{ file: "a.ckpt", family, evidence: "declared", detected: null }],
+  choices: [{ id: "flux1", name: "FLUX.1" }],
+});
+
+async function opened() {
+  const fake = fakeActions();
+  const store = createServersStore(fake.actions);
+  store.control.openModels("abcde12345");
+  fake.folders[0]?.resolve(ok(["checkpoints", "loras"]));
+  await settle();
+  fake.files[0]?.gate.resolve(ok(familyListing(null)));
+  await settle();
+  return { fake, store };
+}
+
+describe("declaring a family", () => {
+  it("locks the row while the request is out, then reads the listing again", async () => {
+    const { fake, store } = await opened();
+    const done = store.control.declareFamily("a.ckpt", "flux1");
+    expect(fake.declares[0]).toMatchObject({
+      id: "abcde12345",
+      folder: "checkpoints",
+      file: "a.ckpt",
+      family: "flux1",
+    });
+    expect(store.models.getSnapshot()).toMatchObject({ declaring: "a.ckpt" });
+    // A second request while one is out is not sent.
+    await store.control.declareFamily("a.ckpt", null);
+    expect(fake.declares).toHaveLength(1);
+    fake.declares[0]?.gate.resolve(ok(true));
+    await settle();
+    expect(fake.files).toHaveLength(2);
+    fake.files[1]?.gate.resolve(ok(familyListing("flux1")));
+    await done;
+    expect(store.models.getSnapshot()).toMatchObject({
+      declaring: null,
+      declareError: null,
+      result: { families: [{ evidence: "declared" }] },
+    });
+  });
+
+  it("shows the sentence of a refusal and keeps the list", async () => {
+    const { fake, store } = await opened();
+    const done = store.control.declareFamily("a.ckpt", "flux1");
+    fake.declares[0]?.gate.resolve(failed("too_many_families"));
+    await done;
+    expect(store.models.getSnapshot()).toMatchObject({
+      declaring: null,
+      declareError: "fail:too_many_families",
+      phase: "ready",
+      result: { files: ["a.ckpt"] },
+    });
+    expect(fake.files).toHaveLength(1);
+    // The next try clears the sentence.
+    void store.control.declareFamily("a.ckpt", null);
+    expect(store.models.getSnapshot()).toMatchObject({ declareError: null });
+  });
+
+  it("leaves a view that moved on alone when the answer arrives late", async () => {
+    const { fake, store } = await opened();
+    const done = store.control.declareFamily("a.ckpt", "flux1");
+    store.control.pickFolder("loras");
+    expect(store.models.getSnapshot()).toMatchObject({ declaring: null, folder: "loras" });
+    fake.declares[0]?.gate.resolve(ok(true));
+    await done;
+    expect(fake.files).toHaveLength(2);
+    expect(store.models.getSnapshot()).toMatchObject({ phase: "loading", folder: "loras" });
   });
 });

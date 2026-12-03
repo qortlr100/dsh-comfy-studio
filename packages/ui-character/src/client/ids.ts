@@ -11,3 +11,6 @@ export const ROLE_NEW = "*new";
 
 /** The widest the view is while it shows the list or the detail, not both. */
 export const FOLD_WIDTH_PX = 640;
+
+/** The URL-hash field that keeps the chosen sub-tab; absent for the character sub-tab. */
+export const REF_FIELD = "ref";

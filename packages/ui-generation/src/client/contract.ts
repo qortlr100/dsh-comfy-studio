@@ -5,7 +5,7 @@
 import type { WireCatalogEntry } from "@cs/api/wire";
 import type { AssetKind, AssetReview } from "@cs/asset/types";
 import type { FieldValue } from "@cs/generation/types";
-import type { Observable, ProgressMap, ProjectFeed } from "@cs/ui-shell/service";
+import type { Observable, OperationInfo, ProgressMap, ProjectFeed } from "@cs/ui-shell/service";
 import type { WorkflowTarget } from "@cs/workflow/types";
 
 /** How far an unfinished batch has got, ready to draw: what is known of its progress, and nothing else. */
@@ -24,6 +24,9 @@ export interface ProgressLine {
 
 /** What a batch's state is called on screen: a finished record that was stopped reads `stopped`. */
 export type BatchStatus = "pending" | "running" | "done" | "failed" | "stopped";
+
+/** What a batch is: a workflow run (`gen.run`), a speech synthesis or an external image generation. */
+export type BatchKind = "workflow" | "speech" | "image";
 
 /** The list's filter: every batch, those not finished, those with outputs to review, those that failed. */
 export type BatchFilter = "all" | "active" | "reviewable" | "failed";
@@ -68,12 +71,16 @@ export interface RerunCall {
 /** Why a batch cannot be run again. */
 export type RerunBlock = "cut" | "media" | "workflow" | "target" | "untargeted" | "defaults";
 
-/** One batch: a `gen.run` record read as the screen needs it. */
+/** One batch: a `gen.run`, `speech.synthesize` or `image.generate` record read as the screen needs it. */
 export interface Batch {
   /** The record id. */
   readonly id: string;
+  readonly kind: BatchKind;
+  /** The text a speech batch speaks or the prompt an image batch drew; null for a workflow batch. */
+  readonly text: string | null;
   /** The batch's own name (the `label` param) when it has one. */
   readonly label: string | null;
+  /** The workflow id; empty for a speech or image batch. */
   readonly workflow: string;
   /** The workflow's name when the batch ran (the report); null before a report exists. */
   readonly workflowName: string | null;
@@ -124,7 +131,23 @@ export interface GenerationActions {
   openAsset(this: void, assetId: string): void;
   /** Jump to `cs-workflow` focusing the batch's source workflow template. */
   openWorkflow(this: void, workflowId: string): void;
+  /**
+   * Start a speech synthesis or an image generation as the user: the server's checks first, then the run. Resolves
+   * with the pending record's id, or with the sentences that refuse it (empty when the call itself failed and the
+   * toast said why).
+   */
+  start(this: void, call: StartCall): Promise<StartOutcome>;
 }
+
+/** A call of `speech.synthesize` or `image.generate`. */
+export interface StartCall {
+  readonly kind: "speech" | "image";
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly inputs: readonly { role: string; ref: string }[];
+}
+
+/** The answer of {@link GenerationActions.start}. */
+export type StartOutcome = { ok: true; record: string } | { ok: false; problems: string[] };
 
 /** What the registration hands the React components. Built once in `apply`. */
 export interface GenerationInjected {
@@ -134,5 +157,6 @@ export interface GenerationInjected {
     project: Observable<ProjectFeed>;
     progress: Observable<ProgressMap>;
     catalog: Observable<readonly WireCatalogEntry[] | null>;
+    operations: Observable<readonly OperationInfo[]>;
   };
 }

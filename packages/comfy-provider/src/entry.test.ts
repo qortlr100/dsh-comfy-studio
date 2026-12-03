@@ -55,7 +55,20 @@ function setup(kind: ServerView["kind"] = "local") {
   let opened = 0;
   /** Added to the real clock, so that a test can jump ahead. */
   let offset = 0;
+  /** The registry's declarations, by server, folder and file. */
+  const declared = new Map<string, string>();
   const entry = comfyEntry(server, {
+    families: {
+      declared: (id, folder, file) =>
+        Promise.resolve(declared.get(JSON.stringify([id, folder, file])) ?? null),
+      declare: (id, folder, file, family) => {
+        if (family === "refused")
+          return Promise.reject(new Error("There is no such model family."));
+        if (family === null) declared.delete(JSON.stringify([id, folder, file]));
+        else declared.set(JSON.stringify([id, folder, file]), family);
+        return Promise.resolve();
+      },
+    },
     open: (id): Promise<OpenedServer> => {
       opened += 1;
       expect(id).toBe(server.id);
@@ -83,6 +96,7 @@ function setup(kind: ServerView["kind"] = "local") {
     entry,
     backend,
     logs,
+    declared,
     opened: () => opened,
     advance: (ms: number) => {
       offset += ms;
@@ -260,6 +274,24 @@ describe("lookups", () => {
     ]);
     expect(await f.entry.readSavedWorkflow?.("demo/one.json")).toEqual({ nodes: [], links: [] });
     expect(await f.entry.readSavedWorkflow?.("none.json")).toBeNull();
+  });
+
+  it("reads and writes the declared families through the registry, on every kind, without the server", async () => {
+    for (const kind of ["local", "cloud", "modal"] as const) {
+      const f = setup(kind);
+      expect(await f.entry.declaredModelFamily?.("loras", "a.safetensors")).toBeNull();
+      await f.entry.declareModelFamily?.("loras", "a.safetensors", "sdxl");
+      expect([...f.declared]).toEqual([
+        [JSON.stringify(["srv0000001", "loras", "a.safetensors"]), "sdxl"],
+      ]);
+      expect(await f.entry.declaredModelFamily?.("loras", "a.safetensors")).toBe("sdxl");
+      await expect(
+        f.entry.declareModelFamily?.("loras", "a.safetensors", "refused"),
+      ).rejects.toThrow("There is no such model family.");
+      await f.entry.declareModelFamily?.("loras", "a.safetensors", null);
+      expect(await f.entry.declaredModelFamily?.("loras", "a.safetensors")).toBeNull();
+      expect(f.opened()).toBe(0);
+    }
   });
 
   it("has only the node catalog on a kind without model files or a run history", () => {

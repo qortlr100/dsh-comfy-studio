@@ -1,0 +1,23 @@
+{
+  "name": "@cs/ui-library",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "The shared library dialog (import, publish, sync) the reference and workflow views open. A source library like @cs/ui-kit: no bundle row, it ships inside the browser bundle of the view that imports it.",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/client/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.client.json"
+  },
+  "devDependencies": {
+    "@cs/library": "workspace:*",
+    "@cs/project": "workspace:*",
+    "@cs/ui-kit": "workspace:*",
+    "@cs/ui-shell": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
+    "@types/react": "18.3.32"
+  }
+}

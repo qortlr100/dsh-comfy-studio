@@ -4,8 +4,9 @@
  * agent that makes a workflow once accepted. The places are fake catalog entries; every name is made up.
  */
 import { agentOrigin, defined, standIn, tempRoot, userOrigin } from "@cs/project/testing/support";
+import { fakeGraphEntry } from "@cs/catalog/testing/fake-provider";
 import { describe, expect, it } from "vitest";
-import { LOOKUP_OPERATIONS } from "./lookup-wire.ts";
+import { LOOKUP_OPERATIONS, type ReadinessReport } from "./lookup-wire.ts";
 import type {
   ModelFamilyReport,
   ModelFilesReport,
@@ -130,6 +131,43 @@ describe("the lookup operations", () => {
     await expect(
       f.call(LOOKUP_OPERATIONS.modelFiles, { folder: "../etc" }, true),
     ).rejects.toMatchObject({ code: "invalid_params" });
+  });
+
+  it("groups the listed files by the family the user declared before the one their name tells", async () => {
+    const f = await mountLookups();
+    const entry = fakeGraphEntry({ target: "local", lookups: true, declarable: true });
+    entry.listModelFiles = () =>
+      Promise.resolve(["cs-test-flux1-a.safetensors", "cs-test-plain.safetensors"]);
+    await entry.declareModelFamily?.("checkpoints", "cs-test-plain.safetensors", "sdxl");
+    await entry.declareModelFamily?.("checkpoints", "cs-test-flux1-a.safetensors", "chroma");
+    f.csCatalog.register(entry);
+    const report = standIn<ModelFilesReport>(
+      (await f.call(LOOKUP_OPERATIONS.modelFiles, { folder: "checkpoints" }, true)).report,
+    );
+    expect(report.families).toEqual([
+      { family: "chroma", family_name: "Chroma", files: ["cs-test-flux1-a.safetensors"] },
+      { family: "sdxl", family_name: "SDXL", files: ["cs-test-plain.safetensors"] },
+    ]);
+  });
+
+  it("tells the agent a family the user declared, and says whether the place takes declarations", async () => {
+    const f = await mountLookups();
+    const entry = lookupPlace("local", true);
+    await entry.declareModelFamily?.("checkpoints", "cs-test-flux1-made-up.safetensors", "sdxl");
+    f.csCatalog.register(entry);
+    const workflow = await f.makeWorkflow(fluxGraph());
+    const ready = standIn<ReadinessReport>(
+      (await f.call(LOOKUP_OPERATIONS.readiness, { workflow }, true)).report,
+    );
+    expect(ready.families).toEqual([
+      expect.objectContaining({ folder: "checkpoints", family: "sdxl", evidence: "declared" }),
+    ]);
+    expect(ready.declarable).toBe(true);
+    expect(ready.family_choices.length).toBeGreaterThan(1);
+    const family = standIn<ModelFamilyReport>(
+      (await f.call(LOOKUP_OPERATIONS.modelFamily, { workflow }, true)).report,
+    );
+    expect(family.lines.join("\n")).toContain("SDXL (set by the user)");
   });
 
   it("checks readiness and tells families for a workflow", async () => {

@@ -9,6 +9,11 @@
  * registers no agent tool and no project operation: servers and keys are the user's alone.
  * Without `storageDomain` or `credentials` the plugin does not start.
  *
+ * The model families the user declared for a server's files live in a second domain
+ * ({@link familiesDomain}, one record per server, `families.ts`); deleting a server deletes its
+ * record. Other plugins read and write them with {@link CsComfyServers.declaredFamily} and
+ * {@link CsComfyServers.declareFamily}; no agent tool writes them.
+ *
  * Other plugins (the generation provider of 4-2) use {@link CsComfyServers.list},
  * {@link CsComfyServers.get}, {@link CsComfyServers.open}, {@link CsComfyServers.backend} and
  * {@link CsComfyServers.onChanged}.
@@ -24,15 +29,18 @@ import type {} from "@deepseek-ai/dsh-credentials";
 import { defineDomain, domainTable } from "@deepseek-ai/dsh-storage-domain";
 import z from "@deepseek-ai/schemastery";
 import { createBackend } from "./backend.ts";
+import { ServerError } from "./errors.ts";
+import { ModelFamilyStore } from "./families.ts";
 import { serverRoutes } from "./routes.ts";
-import { recordSchema, storedValueSchema } from "./schemas.ts";
+import { familiesRecordSchema, recordSchema, storedValueSchema } from "./schemas.ts";
 import { ServerRegistry } from "./registry.ts";
 import { scrubText, secretForms } from "./scrub.ts";
-import { SERVERS_DOMAIN, type ServerId, type ServerView } from "./types.ts";
+import { FAMILIES_DOMAIN, SERVERS_DOMAIN, type ServerId, type ServerView } from "./types.ts";
 
 export * from "./types.ts";
 export { ServerError, STATUS_OF } from "./errors.ts";
 export { createBackend, type BackendFactory, type ServerConnection } from "./backend.ts";
+export { FAMILY_FILE_CHARS } from "./families.ts";
 export { scrubMessage } from "./scrub.ts";
 
 declare module "@deepseek-ai/cordis" {
@@ -59,6 +67,22 @@ export const serversDomain = defineDomain({
   // Every write is parsed with `recordSchema` (below).
   tables: {
     servers: domainTable<string, unknown>(storedValueSchema),
+  },
+});
+
+/**
+ * The domain of the declared model families: one table, one JSON file per server (keyed by its
+ * ID) under `$DSH_HOME/storages/cs_comfy_model_families/families/`. As with
+ * {@link serversDomain}, the table takes any JSON value: a record that does not parse reads as
+ * empty and is overwritten by the next write, never moved aside. Every write is parsed with
+ * `familiesRecordSchema`.
+ */
+export const familiesDomain = defineDomain({
+  name: FAMILIES_DOMAIN,
+  version: 1,
+  layout: "per-record",
+  tables: {
+    families: domainTable<string, unknown>(storedValueSchema),
   },
 });
 
@@ -96,6 +120,7 @@ export default class CsComfyServers extends Service {
 
   private readonly config: Config;
   private registry: ServerRegistry | null = null;
+  private families: ModelFamilyStore | null = null;
 
   constructor(ctx: Context, config: Config) {
     super(ctx, "csComfyServers");
@@ -119,7 +144,43 @@ export default class CsComfyServers extends Service {
       await domain.close();
       throw error;
     }
+    const familyDomain = await ctx.storageDomain.open(familiesDomain);
+    try {
+      ctx.effect(
+        () => async () => {
+          this.families = null;
+          await familyDomain.close();
+        },
+        "csComfyServers families domain",
+      );
+    } catch (error) {
+      await familyDomain.close();
+      throw error;
+    }
     const table = domain.table("servers");
+    const familyTable = familyDomain.table("families");
+    const families = new ModelFamilyStore(
+      {
+        get: (key) => familyTable.get(key),
+        entries: () => familyTable.entries(),
+        put: (key, value) => familyTable.put(key, familiesRecordSchema.parse(value)),
+        delete: (key) => familyTable.delete(key),
+      },
+      {
+        // A record that does not parse still counts: its declarations go when it is deleted.
+        requireServer: (id) => {
+          if (table.get(id) === undefined)
+            throw new ServerError("unknown_server", "There is no such server; reload the list.");
+        },
+        onInvalidRecord: (key) => {
+          log.warn("the stored model family record %s does not parse and reads as empty", key);
+        },
+        onWriteError: (message) => {
+          log.warn("a model family write failed: %s", message);
+        },
+      },
+    );
+    this.families = families;
     const registry = new ServerRegistry(
       {
         get: (key) => table.get(key),
@@ -138,12 +199,16 @@ export default class CsComfyServers extends Service {
         onListenerError: (error) => {
           log.warn(error);
         },
+        onRemoved: (id) => families.forget(id),
       },
     );
     this.registry = registry;
+    // Records of servers deleted while a removal of their declarations failed.
+    void families.prune((id) => table.get(id) !== undefined);
     ctx.inject(["connection"], (connected) => {
       const routes = serverRoutes({
         registry,
+        families,
         createBackend,
         timeoutMs: this.config.testTimeoutMs,
         onInternalError: (message) => {
@@ -213,9 +278,51 @@ export default class CsComfyServers extends Service {
     return this.ready().onChanged(listener);
   }
 
+  /**
+   * The family the user declared for one model file of a server. It never reaches the server and
+   * holds no secret.
+   * @param id - the server.
+   * @param folder - a model folder (`checkpoints`, `diffusion_models`, `loras`).
+   * @param file - a file name in it, as the server lists it.
+   * @returns the declared family's ID, or null when none is declared (also for an unknown server,
+   *   a folder without families, or a family the library no longer knows).
+   */
+  declaredFamily(id: ServerId, folder: string, file: string): Promise<string | null> {
+    try {
+      return Promise.resolve(this.familyStore().declared(id, folder, file));
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  /**
+   * Declare the family of one model file of a server, or remove the declaration. Only the user
+   * declares (through the settings screen or a view's route); no agent tool calls this.
+   * @param id - the server.
+   * @param folder - a folder that has families.
+   * @param file - a file name in it: one line of at most `FAMILY_FILE_CHARS` characters.
+   * @param family - a family ID of `@cs/comfy/model-families`; null removes the declaration.
+   * @throws ServerError `invalid_request`, `unknown_server`, `too_many_families`,
+   *   `storage_failed`.
+   */
+  declareFamily(id: ServerId, folder: string, file: string, family: string | null): Promise<void> {
+    try {
+      return this.familyStore().declare(id, folder, file, family);
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
   /** @returns the registry. @throws Error before the domain is open or after the plugin stopped. */
   private ready(): ServerRegistry {
     if (this.registry === null) throw new Error("csComfyServers: the server storage is not open.");
     return this.registry;
+  }
+
+  /** @returns the family store. @throws Error before its domain is open or after the plugin stopped. */
+  private familyStore(): ModelFamilyStore {
+    if (this.families === null)
+      throw new Error("csComfyServers: the model family storage is not open.");
+    return this.families;
   }
 }

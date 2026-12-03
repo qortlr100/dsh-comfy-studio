@@ -82,6 +82,8 @@ const errors: Readonly<Record<string, string>> = {
   too_many_servers: "더 만들 수 없습니다. 쓰지 않는 서버를 지웁니다.",
   secret_missing:
     "필요한 키가 없습니다. 종류나 주소의 출처를 바꾸면 저장된 키는 이어지지 않으니 다시 입력합니다.",
+  too_many_families:
+    "이 서버에 지정한 계열이 너무 많습니다. 쓰지 않는 지정을 '자동'으로 돌린 뒤에 다시 합니다.",
   storage_failed: "서버 쪽에서 저장하지 못했습니다. 잠시 뒤에 다시 합니다.",
   network: "서버에 닿지 못했습니다. 연결을 확인하고 다시 합니다.",
   malformed: "예상하지 못한 답이 왔습니다.",
@@ -207,6 +209,25 @@ export const strings = {
     listLabel: "모델 파일",
     cut: (limit: number): string =>
       `처음 ${String(limit)}개만 보입니다. 이름으로 거르면 나머지를 볼 수 있습니다.`,
+    family: {
+      /** The word before a file's family. */
+      label: "계열",
+      /** What a file's evidence says; `declared` is the user's own pick. */
+      evidence: {
+        declared: "직접 지정",
+        filename: "파일 이름으로 판정",
+        unknown: "미확인",
+        conflict: "이름이 여러 계열에 맞음",
+      },
+      unknownName: "알 수 없음",
+      change: "계열 지정",
+      changeLabel: (file: string): string => `${file}의 계열 지정`,
+      auto: "자동",
+      /** The auto option with what the name tells: the name, or nothing when it tells none. */
+      autoWith: (detected: string | null): string =>
+        detected === null ? "자동" : `자동 (${detected})`,
+      saving: "저장하는 중",
+    },
   },
 } as const;
 

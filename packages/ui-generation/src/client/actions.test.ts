@@ -260,3 +260,56 @@ describe("rerun", () => {
     ]);
   });
 });
+
+describe("start", () => {
+  it("checks first, then runs speech.synthesize with the params, and resolves with the record", async () => {
+    const { shell, checks, runs } = fakeShell();
+    const result = await createGenerationActions(shell).start({
+      kind: "speech",
+      params: { text: "hi", voice: "alloy" },
+      inputs: [],
+    });
+    expect(result).toEqual({ ok: true, record: "new" });
+    expect(checks).toHaveLength(1);
+    expect(runs).toEqual([
+      {
+        operation: "speech.synthesize",
+        params: { text: "hi", voice: "alloy" },
+        inputs: [],
+        intent: expect.any(String),
+      },
+    ]);
+  });
+
+  it("runs image.generate with its inputs, and sends nothing when the check refuses", async () => {
+    const ok = fakeShell();
+    await createGenerationActions(ok.shell).start({
+      kind: "image",
+      params: { prompt: "a fox" },
+      inputs: [{ role: "images", ref: "a1" }],
+    });
+    expect(ok.runs[0]).toMatchObject({
+      operation: "image.generate",
+      inputs: [{ role: "images", ref: "a1" }],
+    });
+    const refused = fakeShell({ problems: ["The prompt is empty."] });
+    const result = await createGenerationActions(refused.shell).start({
+      kind: "image",
+      params: { prompt: "" },
+      inputs: [],
+    });
+    expect(result).toEqual({ ok: false, problems: ["The prompt is empty."] });
+    expect(refused.runs).toEqual([]);
+  });
+
+  it("reports a failed run and resolves with no sentences", async () => {
+    const { shell, failures } = fakeShell({ fail: true });
+    const result = await createGenerationActions(shell).start({
+      kind: "speech",
+      params: { text: "hi", voice: "v" },
+      inputs: [],
+    });
+    expect(result).toEqual({ ok: false, problems: [] });
+    expect(failures).toHaveLength(1);
+  });
+});

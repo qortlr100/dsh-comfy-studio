@@ -4,7 +4,8 @@
  * readiness check and the server-runs listing make of the answers. The design is `docs/archive/PLAN_4-4.md`.
  *
  * Every server call goes through the entry's lookups (`nodeCatalog`, `listModelFiles`, `modelFileMetadata`,
- * `listRuns`); this module never sees a backend or a key. What an entry gives out is already scrubbed of secrets. It is
+ * `listRuns`); this module never sees a backend or a key. The families the user declared are read through the entry
+ * too (`declaredModelFamily`, which never reaches the server), and never kept here. What an entry gives out is already scrubbed of secrets. It is
  * still a server's text: names and messages are cut short and lose their line breaks ({@link inline}) before they
  * reach text the agent reads.
  *
@@ -16,11 +17,13 @@ import type { CatalogEntry, Graph } from "@cs/catalog/types";
 import { workflowReadiness } from "@cs/comfy/readiness";
 import { MODEL_LOADER_FOLDERS, modelFoldersFor } from "@cs/comfy/model-loaders";
 import { familyWarnings } from "@cs/comfy/family-checks";
+import { MODEL_FAMILIES } from "@cs/comfy/model-families";
 import { nodeClasses, parseObjectInfo, type ApiGraph, type ObjectInfo } from "@cs/comfy/workflow";
 import { canonicalGraph } from "./files.ts";
 import { modelFileFamilies, tellFamilies, warningLines } from "./families.ts";
 import {
   LOOKUP_LIMITS,
+  type FamilyChoice,
   type LookupTarget,
   type ModelFileUse,
   type ReadinessReport,
@@ -364,16 +367,30 @@ export class Lookups {
   }
 
   /**
-   * Tell the families of the model files of graphs, with the metadata of the place when it gives it; see
-   * {@link tellFamilies}. Never throws.
+   * @param entry - a place.
+   * @returns a reader of the families the user declared for the place's model files (not cached); null when the place
+   *   keeps none.
+   */
+  declaredReader(
+    entry: GraphEntry | null,
+  ): ((folder: string, file: string) => Promise<string | null>) | null {
+    if (entry?.declaredModelFamily === undefined) return null;
+    return (folder, file) =>
+      Promise.resolve().then(() => entry.declaredModelFamily?.(folder, file) ?? null);
+  }
+
+  /**
+   * Tell the families of the model files of graphs, with the user's declarations and the metadata of the place when it
+   * gives them; see {@link tellFamilies}. Never throws.
    * @param entry - the place; null for none (file names only).
    * @param graphs - the graphs.
-   * @param signal - ends the metadata reads early.
+   * @param signal - ends the reads early.
    */
   families(entry: GraphEntry | null, graphs: readonly ApiGraph[], signal?: AbortSignal) {
     return tellFamilies(graphs, this.metadataReader(entry), {
       maxFiles: LOOKUP_LIMITS.familyFiles,
       waitMs: LOOKUP_LIMITS.familyWaitMs,
+      readDeclared: this.declaredReader(entry),
       ...(signal === undefined ? {} : { signal }),
     });
   }
@@ -416,8 +433,23 @@ export class Lookups {
       unverifiable: found.unverifiable.map(use),
       warnings: warningLines(familyWarnings(graph, families.resolver)),
       families: modelFileFamilies(families.itemsOf(graph)),
+      ...declarability(entry),
     };
   }
+}
+
+/**
+ * @param entry - a place.
+ * @returns whether the user can declare the families of its model files, and the families to choose when so.
+ */
+export function declarability(
+  entry: GraphEntry,
+): Pick<ReadinessReport, "declarable" | "family_choices"> {
+  const declarable = entry.declareModelFamily !== undefined;
+  const choices: FamilyChoice[] = declarable
+    ? MODEL_FAMILIES.map((family) => ({ id: family.id, name: family.name }))
+    : [];
+  return { declarable, family_choices: choices };
 }
 
 /**

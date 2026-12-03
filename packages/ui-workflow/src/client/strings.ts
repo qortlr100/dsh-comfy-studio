@@ -1,5 +1,22 @@
 // Every user-facing string of this view. Korean, like every screen of ours.
 
+/** What a refused family declaration says, by its code. */
+const declareErrors: Readonly<Record<string, string>> = {
+  invalid_params: "보낸 값을 받아들이지 못했습니다.",
+  unknown_project: "그 프로젝트가 이미 없습니다.",
+  not_declarable: "이 실행 자리는 계열 지정을 받지 않습니다.",
+  declare_failed:
+    "계열을 저장하지 못했습니다. 서버의 지정이 너무 많거나 서버가 이미 없을 수 있습니다.",
+};
+
+/**
+ * @param code - a refusal's code.
+ * @returns its Korean sentence; the generic one for a code that is not known.
+ */
+export function declareErrorSentence(code: string | null): string {
+  return (code === null ? undefined : declareErrors[code]) ?? strings.readiness.declareFailed;
+}
+
 export const strings = {
   viewLabel: "워크플로",
   /** The list column. */
@@ -12,6 +29,7 @@ export const strings = {
     importSaved: "서버에 저장된 워크플로",
     importing: "가져오는 중",
     copyFrom: "다른 프로젝트에서 복사",
+    library: "공용 라이브러리",
     nodes: (count: number): string => `노드 ${count.toLocaleString("ko-KR")}`,
     fields: (count: number): string => `필드 ${count.toLocaleString("ko-KR")}`,
     variantOf: (name: string): string => `‘${name}’의 변형`,
@@ -278,6 +296,24 @@ export const strings = {
     unverifiableTitle: "확인할 수 없는 모델 파일",
     use: (node: string, input: string): string => `노드 ${node}.${input}`,
     familyOf: (file: string, family: string): string => `${file} → ${family}`,
+    unknownFamilies: (count: number): string =>
+      `계열을 알 수 없는 모델 파일 ${count.toLocaleString("ko-KR")}개`,
+    familiesTitle: "모델 계열",
+    familiesHint:
+      "계열을 직접 지정하면 이 서버의 그 파일에 쓰이고, 경고와 안내가 그 계열을 따릅니다.",
+    unknownName: "알 수 없음",
+    evidence: {
+      declared: "직접 지정",
+      metadata: "파일 정보로 판정",
+      filename: "파일 이름으로 판정",
+      unknown: "미확인",
+      conflict: "이름이 여러 계열에 맞음",
+    },
+    familyPick: (file: string): string => `${file}의 계열 지정`,
+    auto: "자동",
+    saving: "저장하는 중",
+    notIntact: "이름이 길거나 여러 줄이라 여기서는 지정할 수 없습니다.",
+    declareFailed: "계열을 저장하지 못했습니다.",
   },
   /** One line for the history list, per gesture. */
   intents: {

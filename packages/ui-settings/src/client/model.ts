@@ -7,6 +7,8 @@
 import { KIND_SECRETS, SERVER_LIMITS } from "@cs/comfy-servers/types";
 import type {
   ComfyServerKind,
+  ListedModelFamily,
+  ModelFamilyChoice,
   SecretSlot,
   ServerDraft,
   ServerView,
@@ -358,4 +360,40 @@ export function filterFiles(files: readonly string[], query: string): string[] {
  */
 export function defaultFolder(folders: readonly string[]): string | null {
   return folders.includes("checkpoints") ? "checkpoints" : (folders[0] ?? null);
+}
+
+/** The `Select` value of "auto": a family ID never looks like this. */
+export const AUTO_FAMILY = "__auto__";
+
+/** What a family row shows: the family in force by name, how it was told, and the auto choice's hint. */
+export interface FamilyRow {
+  /** The family's name; null when none is known. */
+  name: string | null;
+  evidence: ListedModelFamily["evidence"];
+  /** The `Select` value: the declared family's ID, or `AUTO_FAMILY`. */
+  selected: string;
+  /** The name of what the file name alone tells; null when it tells none. */
+  detectedName: string | null;
+}
+
+/**
+ * @param families - the listing's family entries; absent for a folder without families or an older host.
+ * @param choices - the families a user can pick.
+ * @returns the rows by file name. An empty map when there are no entries.
+ */
+export function familyRows(
+  families: readonly ListedModelFamily[] | undefined,
+  choices: readonly ModelFamilyChoice[] | undefined,
+): Map<string, FamilyRow> {
+  const names = new Map((choices ?? []).map((choice) => [choice.id, choice.name]));
+  const rows = new Map<string, FamilyRow>();
+  for (const entry of families ?? []) {
+    rows.set(entry.file, {
+      name: entry.family === null ? null : (names.get(entry.family) ?? entry.family),
+      evidence: entry.evidence,
+      selected: entry.evidence === "declared" && entry.family !== null ? entry.family : AUTO_FAMILY,
+      detectedName: entry.detected === null ? null : (names.get(entry.detected) ?? entry.detected),
+    });
+  }
+  return rows;
 }

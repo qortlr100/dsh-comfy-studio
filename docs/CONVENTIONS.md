@@ -70,7 +70,7 @@ docs/                문서. 끝난 단계의 계획은 docs/archive/
 | 호스트 플러그인          | `@cs/project`, `@cs/catalog`, `@cs/api` | 호스트 절반만 있다. 번들에 행이 있다                                                  |
 | 화면 플러그인            | `@cs/ui-shell`                       | 브라우저 절반이 있다(`src/client/`). 호스트 절반 `src/index.ts`도 있어야 한다            |
 | 라이브러리               | `@cs/comfy`                          | dsh에 의존하지 않는다. 플러그인이 아니라 번들에 행이 없다. 모듈마다 하위 경로로 내보낸다 |
-| 브라우저 라이브러리      | `@cs/ui-kit`                         | 자체 부품. 플러그인이 아니다(`dsh.client`도 번들 행도 없다). `src/client/`만 있고 진입점은 `.` 하나, `sideEffects: false`다. 쓰는 화면 패키지가 `devDependencies`에 넣고, 쓴 부품이 그 패키지의 브라우저 번들에 같이 실린다 |
+| 브라우저 라이브러리      | `@cs/ui-kit`, `@cs/ui-library`       | 자체 부품(`@cs/ui-kit`)과, 두 화면이 같이 쓰는 대화상자(`@cs/ui-library`: 공용 라이브러리. 7-4). 플러그인이 아니다(`dsh.client`도 번들 행도 없다). `src/client/`만 있고 진입점은 `.` 하나, `sideEffects: false`다. 쓰는 화면 패키지가 `devDependencies`에 넣고, 쓴 부품이 그 패키지의 브라우저 번들에 같이 실린다 |
 | 번들 밖의 화면 플러그인  | `@cs/ui-kit-showcase`                | 화면 플러그인과 모양이 같지만 번들에 행이 없다. 패키지 안의 패치 파일(`showcase.patch.yml`)로 개발과 조합 시험에서만 싣는다 |
 
 패키지를 나누는 단위는 기능 컴포넌트 하나에 패키지 하나, 화면 하나에 패키지 하나다(`docs/ARCHITECTURE.md` "패키지 구성"). 패키지 사이의 의존은 한 방향이다(`AGENTS.md` "꼭 지킬 것").

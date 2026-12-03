@@ -277,7 +277,7 @@ export function apply(ctx: Context): void {
 | `workflow.import_run` | 제안 | 서버의 실행 하나에서 워크플로를 만든다. 제안은 그 자리를 박아 두고, 만든 워크플로의 기본 자리가 된다. 같은 그래프를 이미 가져왔어도 막지 않는다 |
 
 - **화면용 라우트**(GET, 바꾸는 것 없음, 로그인한 화면만): `/api/cs/workflow/candidates`(노출할 수 있는 입력의 후보와 이미 노출했는지), `/api/cs/workflow/server-runs`, `/api/cs/workflow/readiness`. 잘못된 쿼리는 400 `invalid_params`, 없는 프로젝트는 404 `unknown_project`, 없는 워크플로는 404 `unknown_workflow`이고 오류 본문은 다른 `/api/cs` 라우트와 같은 `{ error, code }`다. 자리를 고를 수 없거나 서버가 답하지 않은 것은 거절이 아니라 답이다(`target: null`, `ok: false`, `supported: false`).
-- **계열 경고**는 막지 않는 경고다(기존 규칙). 계열의 값과 규칙은 `@cs/comfy/model-families`의 한 곳이고 여기서 더하지 않는다. 가르는 순서는 사용자가 정한 계열 → 메타데이터 → 파일 이름이다. 사용자가 계열을 정해 두는 저장소는 아직 없어 첫째 자리는 늘 비어 있다. `workflow.check_patch`는 패치가 새로 만든 계열 경고를 `problems`에 경고로, `workflow.save_variant`는 `warnings`에 싣는다. 다른 기능 컴포넌트는 `ctx.csWorkflow.familyWarnings(graph, target, signal)`로 묻는다(던지지 않고, 5초 넘게 기다리지 않는다).
+- **계열 경고**는 막지 않는 경고다(기존 규칙). 계열의 값과 규칙은 `@cs/comfy/model-families`의 한 곳이고 여기서 더하지 않는다. 가르는 순서는 사용자가 정한 계열 → 메타데이터 → 파일 이름이다. 첫째 자리는 7-4에서 채웠다: 사용자의 지정은 서버마다의 파일 이름에 묶여 `@cs/comfy-servers`의 저장소에 있고(아래 "서버 등록"의 "계열 지정"), 워크플로 기능 컴포넌트는 카탈로그 항목의 선택 메서드 `declaredModelFamily`로 읽는다(지정이 있는 파일은 메타데이터를 묻지 않는다. 지정 읽기는 캐시하지 않는다). 준비 점검의 답은 파일마다 `folder`·`intact`(보이는 이름이 실제 이름과 같은지)와 `declarable`·`family_choices`를 싣고, 화면용 라우트 `POST /api/cs/workflow/model-family`(`LOOKUP_ROUTES.declareFamily`, 소유자만)가 항목의 `declareModelFamily`로 지정을 쓴다. 지정을 고치는 에이전트 도구는 없다(**띄워 확인**, 조합 시험 `tests/integration/model-family.test.ts`, 2026-12-03). `workflow.check_patch`는 패치가 새로 만든 계열 경고를 `problems`에 경고로, `workflow.save_variant`는 `warnings`에 싣는다. 다른 기능 컴포넌트는 `ctx.csWorkflow.familyWarnings(graph, target, signal)`로 묻는다(던지지 않고, 5초 넘게 기다리지 않는다).
 
 #### 저장된 워크플로에서 가져오기 (4-5)
 
@@ -525,6 +525,7 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 - **키를 실은 요청은 리다이렉트를 따라가지 않는다**(`@cs/comfy`의 클라이언트를 고쳤다). `fetch`는 다른 출처로 리다이렉트될 때 `Authorization`만 떼고 `X-API-Key`·`Modal-Key` 같은 머리와 307의 본문은 그대로 보낸다(**띄워 확인**, Node 24).
 - **서비스 `ctx.csComfyServers`**: `list()`, `get(id)`, `backend(id)`(비밀값을 그때 풀어 종류에 맞는 `ComfyBackend`를 만든다. 값을 쥐고 있지 않는다), `onChanged(listener)`. 4-2가 쓴다.
 - **실행 자리가 되는 종류**(4-3, 2026-11-30): 타입 모듈의 `RUNNABLE_SERVER_KINDS`(`local`, `cloud`, `modal`)가 한 곳이다. 생성 프로바이더의 `RUNNABLE_KINDS`와 설정 화면이 이것을 읽는다(타입 모듈은 브라우저와 나눠 쓴다). 등록부는 여전히 네 종류를 다 받는다: RunPod 서버도 저장되고 연결 테스트가 되지만 실행 자리가 아니다(사용자가 정함, 2026-11-30).
+- **계열 지정**(7-4, **띄워 확인**, 조합 시험 `comfy-servers.test.ts`·`model-family.test.ts`, 2026-12-03): 사용자가 모델 파일의 계열을 직접 정해 두는 자리다. 지정은 그 서버의 파일 이름에 속한다(기존 앱의 규칙). 둘째 저장소 도메인 `cs_comfy_model_families`에 서버 하나가 레코드 하나(`$DSH_HOME/storages/cs_comfy_model_families/families/<서버 id>.json`, `{ declared: [{ folder, file, family }] }`)이고 서버마다 2000개까지다. 계열이 있는 폴더(`checkpoints`·`diffusion_models`·`loras`)의 파일만 받고, 파일 이름은 한 줄·1000자 이내인지 검사한 뒤 저장한다(경로로 쓰지 않는다). 서버를 지우면 그 레코드도 지우고, 지우기가 실패해 남은 레코드는 다음에 뜰 때 정리한다. 라우트는 `POST /api/cs/comfy-server/family`(`family: null`이면 지정을 지운다)이고, 모델 목록의 답은 계열이 있는 폴더에서 파일마다의 계열(`families`: 지정 → 파일 이름. 메타데이터는 읽지 않는다)과 고를 수 있는 계열(`choices`)을 같이 싣는다. 서비스는 `declaredFamily(id, folder, file)`·`declareFamily(id, folder, file, family)`이고 생성 프로바이더가 카탈로그 항목의 `declaredModelFamily`·`declareModelFamily`로 내놓는다(서버를 부르지 않는다).
 
 ### 모델 로그인 — `@cs/sign-in`
 
@@ -572,6 +573,7 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 | 노드 카탈로그 | `/object_info` | `/api/object_info` + 계정 모델 라이브러리 | 볼륨의 스냅샷(GPU를 깨우지 않는다) + `/inputs` |
 | `listRuns`, `listModelFiles` | 있음 | 없음 | 없음 |
 | `listSavedWorkflows`, `readSavedWorkflow`(4-5) | 있음(`/userdata`) | 없음 | 없음 |
+| `declaredModelFamily`, `declareModelFamily`(7-4) | 있음(서버를 부르지 않고 등록부의 저장소를 읽고 쓴다) | 있음 | 있음 |
 
 - **Modal은 제출이 그래프를 보지 않는다.** 게이트웨이는 무엇이든 받고 워커의 ComfyUI가 검증한다. 그래서 워커가 거절한 그래프는 `not_queued`가 아니라 실패한 실행(`run_failed`)이다(Claude가 고른 기본값, `docs/DECISIONS.md` "전제"). 게이트웨이가 400으로 답한 것만 거절이다. 노드 카탈로그(스냅샷)가 있으면 `validate()`가 기록 전에 대부분을 막는다.
 - **Modal의 콜드 스타트**는 그동안 `/status`가 `IN_QUEUE`로 답하므로 대기일 뿐이다. 게이트웨이의 일시 오류(503)는 폴링의 실패로 세어 다시 묻는다.
@@ -800,7 +802,7 @@ packages/ui-gallery/src/client/
 
 | 화면 | 패키지 | `cs.center.view`의 id, 순서 | 읽는 것 | 바꾸는 것 |
 | --- | --- | --- | --- | --- |
-| 캐릭터 | `@cs/ui-character` | `cs-character`, 30 | `components.char`, `assets` | `char.*` 연산(사용자로) |
+| 레퍼런스(7-4 전에는 캐릭터) | `@cs/ui-character` | `cs-character`, 30 | `components.char`·`loc`·`style`, `assets` | `char.*`·`loc.*`·`style.*` 연산(사용자로) |
 | 문서 | `@cs/ui-document` | `cs-document`, 40 | `components.doc`, 본문은 에셋 파일 라우트 | `doc.*` 연산, 가져오기는 `asset/stage` 뒤 `doc.import` |
 | 프리셋 | `@cs/ui-preset` | `cs-preset`, 50 | `/api/cs/preset…` 라우트(프로젝트 상태 밖) | 같은 라우트 |
 | 기록 | `@cs/ui-history` | `cs-history`, 80 | `POST /api/cs/history`, `components.proj` | `undo`의 `to`, `stale/accept`, `record/cancel` |
@@ -878,6 +880,17 @@ packages/ui-gallery/src/client/
 - **아래 멀티트랙 편집**: 필름스트립 클립과 Web Audio(`OfflineAudioContext`) 파형 사운드, 드래그 이동·스냅·트랙 간 이동, 양끝 트림, 재생 헤드 분할, 트랙 추가·삭제·이름·음소거·볼륨, 비디오 트랙 순서, 자막 편집 패널, 플레이스홀더(진행 중·실패), `stale`·`superseded` 배너(`그대로 쓰기`·`새 버전으로 교체`), `timeline.export` 진행 추적과 MP4·SRT 링크, 우측 `에셋` 탭·OS 파일 드롭, 키보드 단축키. 단일 클립·사운드와 빈 트랙의 삭제는 바로 하고(`Ctrl+Z`로 되돌린다), 타임라인 삭제·비어 있지 않은 트랙 삭제·자막 비우기는 `ConfirmDialog`를 거친다.
 - **다른 화면과의 연결**: 갤러리 상세의 `"타임라인에 넣기"`(비디오·오디오), 캔버스 타임라인 노드의 `"화면에서 열기"`, 채팅 카드·기록의 `timeline.*` 점프(완료된 `timeline.export`의 MP4는 갤러리 상세로).
 - **셸 수정**: 프로젝트 안의 화면 전환(`selectView`·`openView`)은 dsh 페이지가 실제로 열려 있을 때만 그 페이지를 닫는다(`ShellHost.leaveOpenPage`). 전에는 매번 `layout.selectPanel(null)`을 불러, 프로젝트의 채팅 세션이 아직 열리는 중에 탭을 바꾸면 dsh의 `openWorkspace`가 취소되어 채팅이 뜨지 않았다.
+
+
+### 레퍼런스·공용 라이브러리·음성/이미지·계열 지정의 화면 (7-4)
+
+7-4에서 5-3·5-4·6-1·6-1b의 서버 기능을 화면으로 내놓았다(**띄워 확인**, 2026-12-03. 조합 시험 `reference-view.test.ts`·`library-view.test.ts`·`speech-image-view.test.ts`·`model-family.test.ts`. 상세는 `docs/archive/PLAN_7-4.md`). 탭은 늘리지 않았다.
+
+- **레퍼런스 화면**(`@cs/ui-character`. 화면 id는 그대로 `cs-character`, 탭 이름표는 "레퍼런스"): 부탭 `캐릭터 | 장소 | 화풍`(`data-cs-ref-tab`)이 같은 화면 패턴 하나를 종류 서술자(`kinds.ts`: 조각 열쇠, 연산 이름, 한도, 글 칸, id 파라미터, 인용 종류, 문자열)로 그린다. 부탭은 그 조각이 상태에 있을 때만 보이고, 하나뿐이면 줄이 없다. 고른 부탭은 URL 해시 칸 `ref`에 남는다(캐릭터는 칸을 비운다). 포커스 요청은 `{ characterId }`·`{ locationId }`·`{ styleId }`(부탭을 바꾸고 고른다)와 `{ ref }`(부탭만)이고, 채팅 카드·기록·캔버스의 장소·화풍 점프가 이 화면으로 온다. 부탭마다 찾기와 선택을 따로 든다. 프로필 폼의 규칙(초안이 시작한 자리, 달라진 칸만 저장, 밖의 변경 알림), 대기 중인 제안 표시, 프로젝트 간 복사, 12장씩 나눠 더하기는 세 종류가 같다.
+- **공용 라이브러리 대화상자**(`@cs/ui-library`. `@cs/ui-kit` 같은 소스 라이브러리다: 번들의 행이 없고 쓰는 화면의 브라우저 번들에 실린다): 레퍼런스 화면(그 부탭의 종류)과 워크플로 화면(`workflow`)의 "공용 라이브러리" 버튼이 연다. "공용 라이브러리" 칸은 그 종류의 공용 항목(이름, 요약, `rev`, 고친 때)에 가져오기·이름 바꾸기·삭제(확인 창)를, "이 프로젝트" 칸은 항목마다 등록·"공용본 갱신"과, 공용본의 `rev`가 더 새로우면 "동기화"를 준다. 라우트(`LIBRARY_ROUTES`)는 `csShell.globalApi`로, 가져오기·동기화는 주인 컴포넌트의 연산(`<컴포넌트>.import_shared`·`sync_shared`)을 사용자의 실행으로 부른다. 라우트의 거절은 코드마다의 한국어 문장으로 대화상자 안에 보인다. 이미 이 프로젝트에 연결된 공용 항목은 다시 가져오지 못한다.
+- **음성 합성·이미지 생성**(`@cs/ui-generation`): 생성 화면 머리의 두 버튼(`data-cs-gen-open="speech|image"`)은 그 연산(`speech.synthesize`·`image.generate`)이 등록된 구성에서만 보인다. 폼은 카탈로그 항목의 사실에서 만든다(보이스·형식·속도 범위, 모델·크기·품질·배경·형식·장수, 편집을 받는 자리면 참조 이미지와 PNG 마스크). 계보 인자(캐릭터·장소·화풍)는 이름표로 고른다. 누르면 `operation/check` 뒤에 실행하고 새 배치를 고른다. **배치 목록은 `gen.run`·`speech.synthesize`·`image.generate` 기록을 같이 보인다**(종류 표시 `data-cs-gen-batch-kind`). 오디오 출력은 타일에서 바로 듣는다(`<audio controls preload="none">`). 검토는 같은 `asset.review`이고, "같은 값으로 다시 실행"과 워크플로 링크는 `gen.run` 배치에만 있다.
+- **관리 화면의 스위치**(`@cs/ui-manage`): 에이전트의 음성 합성·외부 이미지 생성을 묻지 않고 돌릴지(`speech.settings`·`image.settings`의 `agent_run`). 조각과 실행 연산이 둘 다 있을 때만 보인다(Blender와 같은 규칙).
+- **계열 지정**: 설정의 모델 목록(`@cs/ui-settings`)은 계열이 있는 폴더에서 파일마다 계열과 근거(직접 지정·파일 이름·미확인·여러 계열에 맞음)를 보이고 "계열 지정"을 누른 줄에만 고르기를 띄운다(목록이 수천 줄일 수 있다). 워크플로의 준비 점검(`@cs/ui-workflow`)은 지정할 수 있는 자리면 "모델 계열" 절에 파일마다 고르기를 두고, 계열을 모르는 파일이 있으면 "준비됨" 뒤에 그 수를 조용히 붙여 펼칠 수 있게 한다. "자동"은 지정을 지운다. 잘려 보이는 이름(`intact: false`)은 여기서 지정하지 못한다(설정의 목록에서 한다).
 
 ## dsh가 맡는 것과 우리가 만드는 것
 
@@ -1037,7 +1050,7 @@ packages/
   document/          @cs/document      프로젝트 문서 기능 컴포넌트(2-3g): 글 문서와 링크, 부분 수정, 버전
   timeline/          @cs/timeline      멀티트랙 타임라인 기능 컴포넌트(6-2): 25종 타임라인·클립·사운드·자막 연산, 플레이스홀더·stale 추적, ffmpeg MP4/SRT 내보내기, ZIP 어댑터
   canvas/            @cs/canvas        캔버스 데이터 계층(7-2): 의존 역전 Maker/Placeable/AssetDeleter 등록, 자동 배치·버전 병합 리듀서, 4종 캔버스 연산
-  comfy-servers/     @cs/comfy-servers 서버 등록(4-1): dsh home의 저장소에 서버 목록, 자격 증명 저장소에 키, 연결 테스트와 모델 목록의 라우트. 에이전트 도구가 없다
+  comfy-servers/     @cs/comfy-servers 서버 등록(4-1): dsh home의 저장소에 서버 목록, 자격 증명 저장소에 키, 연결 테스트와 모델 목록의 라우트, 모델 파일의 계열 지정(7-4). 에이전트 도구가 없다
   sign-in/           @cs/sign-in       모델 로그인(3-7): 설정이 가리키는 dsh 인증 흐름을 화면에 내놓는 라우트, 호스트 메모리의 시도, 로그아웃. 에이전트 도구가 없다
   preset/            @cs/preset        프리셋(2-3f): dsh home의 저장소, dsh 스킬과 시스템 프롬프트 절, 제안 후 승인, 자동 개선
   library/           @cs/library       공용 라이브러리(5-4): 전역 마스터 저장소(`cs_library`), 내용 주소 블롭, `LibraryKindProvider` 계약, 읽기 전용 `cs_library_list`
@@ -1056,7 +1069,8 @@ packages/
   ui-canvas/         @cs/ui-canvas     캔버스 화면(7-2): 팬·줌 노드 캔버스, 계보 간선, 버전 스태킹, 플로팅 에디터, 뷰포트 라우트, cs_canvas_read 도구
   ui-gallery/        @cs/ui-gallery    갤러리(3-2): 에셋 라이브러리의 화면. 필터, 폴더, 상세, 검토, 올리기, 비교
   ui-chat-cards/     @cs/ui-chat-cards 채팅 안의 카드(3-4): 연산 도구의 결과 카드와 제안 카드(승인·거절), 턴 꼬리
-  ui-character/      @cs/ui-character  캐릭터 화면(3-6): 프로필 폼, 대표 이미지, 역할별 레퍼런스, 복사
+  ui-character/      @cs/ui-character  레퍼런스 화면(3-6, 7-4): 캐릭터·장소·화풍의 부탭, 프로필 폼, 대표 이미지, 역할별 레퍼런스, 복사, 공용 라이브러리
+  ui-library/        @cs/ui-library    공용 라이브러리 대화상자(7-4). 브라우저 전용 라이브러리다(번들의 행이 없다): 레퍼런스·워크플로 화면의 브라우저 번들에 같이 실린다
   ui-document/       @cs/ui-document   문서 화면(3-6): 글 문서 고치기와 버전, 링크, 파일 가져오기
   ui-preset/         @cs/ui-preset     프리셋 화면(3-6): 전역 프리셋의 목록·편집·버전, 제안의 승인·거절, 채팅 안의 프리셋 제안 카드
   ui-history/        @cs/ui-history    기록 화면(3-6): 히스토리 목록, 여기로 이동, 오래된 결과 받아들이기

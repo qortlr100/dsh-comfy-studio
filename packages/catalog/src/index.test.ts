@@ -177,7 +177,13 @@ describe("summary", () => {
     const catalog = await mount();
     catalog.register(fakeGraphEntry({ target: "plain", label: "Plain" }));
     catalog.register(
-      fakeGraphEntry({ target: "rich", label: "Rich", lookups: true, resumable: true }),
+      fakeGraphEntry({
+        target: "rich",
+        label: "Rich",
+        lookups: true,
+        resumable: true,
+        declarable: true,
+      }),
     );
     const [plain, rich] = await catalog.summary();
     expect(plain).toEqual({
@@ -190,6 +196,8 @@ describe("summary", () => {
       problem: null,
     });
     expect(defined(rich, "second item").abilities).toEqual([
+      "declareModelFamily",
+      "declaredModelFamily",
       "listModelFiles",
       "listRuns",
       "listSavedWorkflows",

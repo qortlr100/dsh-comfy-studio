@@ -5,6 +5,8 @@
 import { ASSET_OPERATIONS } from "@cs/asset/types";
 import { GEN_OPERATIONS } from "@cs/generation/types";
 import type { RunCall, ShellService } from "@cs/ui-shell/service";
+import { IMAGE_OPERATIONS } from "@cs/image/types";
+import { SPEECH_OPERATIONS } from "@cs/speech/types";
 import type { GenerationActions } from "./contract.ts";
 import { GALLERY_VIEW_ID, WORKFLOW_VIEW_ID } from "./ids.ts";
 import { strings } from "./strings.ts";
@@ -69,13 +71,10 @@ export function createGenerationActions(shell: GenerationShell): GenerationActio
     }
   };
 
-  const rerun: GenerationActions["rerun"] = async (call) => {
-    const request: RunCall = {
-      operation: GEN_OPERATIONS.run,
-      params: call.params,
-      inputs: call.inputs,
-      intent: strings.intents.rerun,
-    };
+  /** The server's checks, then the run; the answer of a background operation is the pending record. */
+  const submit = async (
+    request: RunCall,
+  ): Promise<{ ok: true; record: string } | { ok: false; problems: string[] }> => {
     // The view API runs a call on the project open when the call starts: the check and the run
     // are about the project the gesture was made in.
     const project = shell.project.getSnapshot().projectId;
@@ -83,7 +82,6 @@ export function createGenerationActions(shell: GenerationShell): GenerationActio
       const problems = await shell.api.check(request);
       if (problems.length > 0) return { ok: false, problems };
       if (shell.project.getSnapshot().projectId !== project) return { ok: false, problems: [] };
-      // A background operation: the answer is the pending record.
       const record = await shell.api.run(request);
       return { ok: true, record: record.id };
     } catch (error) {
@@ -91,6 +89,22 @@ export function createGenerationActions(shell: GenerationShell): GenerationActio
       return { ok: false, problems: [] };
     }
   };
+
+  const rerun: GenerationActions["rerun"] = (call) =>
+    submit({
+      operation: GEN_OPERATIONS.run,
+      params: call.params,
+      inputs: call.inputs,
+      intent: strings.intents.rerun,
+    });
+
+  const start: GenerationActions["start"] = (call) =>
+    submit({
+      operation: call.kind === "speech" ? SPEECH_OPERATIONS.synthesize : IMAGE_OPERATIONS.generate,
+      params: call.params,
+      inputs: call.inputs,
+      intent: call.kind === "speech" ? strings.intents.speech : strings.intents.image,
+    });
 
   const cite: GenerationActions["cite"] = (id, label) => {
     shell.cite({ kind: "record", id, label });
@@ -104,5 +118,5 @@ export function createGenerationActions(shell: GenerationShell): GenerationActio
     shell.openView(WORKFLOW_VIEW_ID, { workflowId });
   };
 
-  return { review, cancel, rerun, cite, openAsset, openWorkflow };
+  return { review, cancel, rerun, start, cite, openAsset, openWorkflow };
 }

@@ -41,9 +41,10 @@
  *   the record are taken back (in the order of a delete). If that fails too, a record without its
  *   secrets stays: listed, repairable by saving the keys, and removable; never a secret without a
  *   record, which nothing would show or remove.
- * - Delete: (1) unset every slot; (2) delete the record. A failure after (1) leaves a listed
- *   server without secrets, and the delete can be repeated; the record goes only once its secrets
- *   are gone, so a gone server leaves no secret behind.
+ * - Delete: (1) unset every slot; (2) delete the record; (3) `onRemoved` (the declared model
+ *   families, best effort). A failure after (1) leaves a listed server without secrets, and the
+ *   delete can be repeated; the record goes only once its secrets are gone, so a gone server
+ *   leaves no secret behind.
  * Listeners hear one change after a save or delete that wrote anything, failed or not.
  *
  * The design is `docs/archive/PLAN_4-1.md`.
@@ -102,6 +103,12 @@ export interface RegistryOptions {
   onWriteError?: (message: string) => void;
   /** Told about a listener that threw; default nothing. */
   onListenerError?: (error: unknown) => void;
+  /**
+   * Called once a delete removed a server's record, before the delete settles, to remove what
+   * belongs to the server elsewhere (its declared model families); default nothing. A failure is
+   * told to `onListenerError` and does not fail the delete.
+   */
+  onRemoved?: (id: ServerId) => Promise<void>;
 }
 
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -171,6 +178,7 @@ export class ServerRegistry {
   private readonly onInvalidRecord: (key: string) => void;
   private readonly onWriteError: (message: string) => void;
   private readonly onListenerError: (error: unknown) => void;
+  private readonly onRemoved: (id: ServerId) => Promise<void>;
   private readonly serial = new Serial();
   private readonly listeners = new Set<() => void>();
   /** The keys of unparsable records already reported, so each is reported once. */
@@ -189,6 +197,7 @@ export class ServerRegistry {
     this.onInvalidRecord = options.onInvalidRecord ?? ((): void => undefined);
     this.onWriteError = options.onWriteError ?? ((): void => undefined);
     this.onListenerError = options.onListenerError ?? ((): void => undefined);
+    this.onRemoved = options.onRemoved ?? ((): Promise<void> => Promise.resolve());
   }
 
   // ---- reads ----
@@ -399,6 +408,9 @@ export class ServerRegistry {
         }
         await this.deleteRecord(id, []);
         wrote = true;
+        await this.onRemoved(id).catch((error: unknown) => {
+          this.onListenerError(error);
+        });
       } finally {
         if (wrote) this.emit();
       }

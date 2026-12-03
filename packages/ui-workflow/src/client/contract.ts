@@ -12,6 +12,7 @@ import type {
   ServerSavedAnswer,
 } from "@cs/workflow/lookup-wire";
 import type { Observable, ProjectFeed } from "@cs/ui-shell/service";
+import type { LibraryActions } from "@cs/ui-library";
 import type { WireCatalogEntry } from "@cs/api/wire";
 
 /** The place a workflow runs on by default: the key of a catalog `graph` entry. */
@@ -194,6 +195,11 @@ export interface WorkflowActions {
     target: TargetKey | null,
   ): Promise<LookupResult<ReadinessAnswer>>;
   /**
+   * Declare the family of one model file of a place (`POST` model family; `family` null removes the
+   * declaration). A refusal is an outcome, not a toast: the readiness line shows its sentence.
+   */
+  declareFamily(this: void, request: DeclareFamilyRequest): Promise<DeclareFamilyOutcome>;
+  /**
    * Make a workflow from a run a server remembers (`workflow.import_run`, as the user).
    * @returns the workflow's id; null on failure (reported).
    */
@@ -211,6 +217,21 @@ export interface WorkflowActions {
   openBatch(this: void, recordId: string): void;
 }
 
+/** A family declaration: the place the readiness answer carried, and the file as it gave it. */
+export interface DeclareFamilyRequest {
+  readonly target: TargetKey;
+  readonly folder: string;
+  readonly file: string;
+  /** A family ID of the answer's choices; null removes the declaration. */
+  readonly family: string | null;
+}
+
+/** What a declaration came to. */
+export type DeclareFamilyOutcome =
+  | { readonly kind: "done" }
+  /** `message` is a Korean sentence for the refusal's code. */
+  | { readonly kind: "failed"; readonly message: string };
+
 /** What an import of a saved workflow came to. */
 export type ImportSavedOutcome =
   /** `notes` are the sentences the conversion left (what it left out or filled in); often none. */
@@ -221,6 +242,8 @@ export type ImportSavedOutcome =
 /** What this view's registration hands its React components. Built once in `apply`. */
 export interface WorkflowInjected {
   actions: WorkflowActions;
+  /** The shared library dialog's actions. */
+  library: LibraryActions;
   /** Reach a component as `useProject` and `useCatalog`, taking a selector. */
   hooks: {
     project: Observable<ProjectFeed>;

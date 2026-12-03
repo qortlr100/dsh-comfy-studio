@@ -7,7 +7,7 @@ import { Button, Tag } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { TagTone } from "@deepseek-ai/dsh-client-ui-primitives";
 import { EmptyState, MediaThumb, Spinner, cx, formatRelativeTime } from "@cs/ui-kit";
 import type { ProgressMap } from "@cs/ui-shell/service";
-import type { Batch, BatchFilter, BatchStatus, GenerationActions } from "./contract.ts";
+import type { Batch, BatchFilter, BatchKind, BatchStatus, GenerationActions } from "./contract.ts";
 import styles from "./ListPane.module.css";
 import { isUnfinished, progressLineOf, waitingOutputs } from "./model.ts";
 import { ProgressText } from "./ProgressText.tsx";
@@ -26,6 +26,9 @@ export interface ListPaneProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   actions: Pick<GenerationActions, "cancel">;
+  /** The request dialogs the project can open (their operation is registered), in the order drawn. */
+  openers: readonly ("speech" | "image")[];
+  onOpen: (kind: "speech" | "image") => void;
 }
 
 /** The most thumbnails of one row. */
@@ -42,11 +45,39 @@ const STATUS_TONE: Record<BatchStatus, TagTone> = {
 };
 
 /**
+ * @param text - a speech batch's line or an image batch's prompt.
+ * @returns its first line cut to the title's length.
+ */
+function cutText(text: string): string {
+  const points = Array.from(text.replace(/\s+/g, " ").trim());
+  return points.length <= strings.titleCut
+    ? points.join("")
+    : `${points.slice(0, strings.titleCut).join("")}…`;
+}
+
+/**
  * @param batch - a batch.
- * @returns what names it: its label, else its workflow's name, else a plain word.
+ * @returns what names it: its label, else its workflow's name, else a cut of its text or prompt, else a plain word.
  */
 export function titleOf(batch: Batch): string {
-  return batch.label ?? batch.workflowName ?? strings.list.untitled;
+  if (batch.label !== null) return batch.label;
+  if (batch.workflowName !== null) return batch.workflowName;
+  const cut = batch.text === null ? "" : cutText(batch.text);
+  return cut === "" ? strings.list.untitled : cut;
+}
+
+/**
+ * The badge that says what a batch is.
+ * @param props - the kind.
+ * @returns the badge.
+ */
+export function KindBadge({ kind, handle }: { kind: BatchKind; handle: string }) {
+  const attributes = { [handle]: kind };
+  return (
+    <span {...attributes}>
+      <Tag tone="neutral">{strings.kind[kind]}</Tag>
+    </span>
+  );
 }
 
 /**
@@ -71,9 +102,28 @@ export function ListPane({
   selectedId,
   onSelect,
   actions,
+  openers,
+  onOpen,
 }: ListPaneProps) {
   return (
     <div className={styles.root}>
+      {openers.length > 0 && (
+        <div className={styles.openers}>
+          {openers.map((kind) => (
+            <Button
+              key={kind}
+              size="sm"
+              variant="outline"
+              data-cs-gen-open={kind}
+              onClick={() => {
+                onOpen(kind);
+              }}
+            >
+              {strings.open[kind]}
+            </Button>
+          ))}
+        </div>
+      )}
       <div className={styles.filters} role="group" aria-label={strings.filter.label}>
         {FILTERS.map((value) => (
           <Button
@@ -126,13 +176,14 @@ export function ListPane({
                     <span className={styles.head}>
                       {isUnfinished(batch) && <Spinner size={14} />}
                       <span className={styles.title}>{titleOf(batch)}</span>
+                      <KindBadge kind={batch.kind} handle="data-cs-gen-batch-kind" />
                       <span data-cs-gen-item-tag="">
                         <Tag tone={STATUS_TONE[batch.status]}>{strings.status[batch.status]}</Tag>
                       </span>
                     </span>
                     <span className={styles.meta}>{meta.join(" · ")}</span>
                     <span className={styles.meta}>
-                      {strings.list.runs(batch.count)} ·{" "}
+                      {batch.kind === "workflow" && `${strings.list.runs(batch.count)} · `}
                       {strings.list.outputs(batch.outputs.length)}
                       {waiting > 0 && ` · ${strings.list.pendingCount(waiting)}`}
                     </span>

@@ -1,39 +1,41 @@
-// The reference images of one character, grouped by role in the order of the project's roles.
+// The reference images of one item, grouped by role in the order of the project's roles.
 // Each reference has a role picker, a one-line note and a remove button; the section's buttons
 // add images (media picker, then a dialog for the role and the note) and edit the role list.
 
 import { Button, IconCloseOutlineRegular, Input } from "@deepseek-ai/dsh-client-ui-primitives";
 import { IconButton, MediaPickerDialog, MediaThumb, Section, Select } from "@cs/ui-kit";
 import type { MediaPickerItem, SelectOption } from "@cs/ui-kit";
-import { CHAR_LIMITS } from "@cs/character/types";
-import type { CharSlice, CharacterItem } from "@cs/character/types";
 import { useState } from "react";
 import { AddReferencesDialog } from "./AddReferencesDialog.tsx";
-import type { AssetView, CharacterActions, ReferenceView } from "./contract.ts";
+import type { AssetView, RefActions, RefItem, RefSlice, ReferenceView } from "./contract.ts";
 import styles from "./Detail.module.css";
+import type { KindDescriptor } from "./kinds.ts";
 import { NOTE_FIELD, noteFieldAfter, noteToSend, roleGroups } from "./model.ts";
 import type { NoteField } from "./model.ts";
 import { RolesDialog } from "./RolesDialog.tsx";
 import { strings } from "./strings.ts";
 
 export interface ReferencesBlockProps {
-  item: CharacterItem;
-  slice: CharSlice;
+  kind: KindDescriptor;
+  item: RefItem;
+  slice: RefSlice;
   views: ReadonlyMap<string, AssetView>;
   /** The images the user can pick from. */
   choices: readonly MediaPickerItem[];
-  actions: CharacterActions;
+  actions: RefActions;
 }
 
 interface NoteInputProps {
   note: string;
   label: string;
+  /** The most characters of the note. */
+  max: number;
   /** Send the note; resolves whether it was saved. */
   onCommit: (note: string) => Promise<boolean>;
 }
 
 /** A one-line note that is sent when the field is left or Enter is pressed, and only when it changed. */
-function NoteInput({ note, label, onCommit }: NoteInputProps) {
+function NoteInput({ note, label, max, onCommit }: NoteInputProps) {
   // The field stays mounted when the stored note changes: what is typed after a note was sent
   // (the save arrives a moment later) is not replaced, and the focus stays.
   const [field, setField] = useState<NoteField>(NOTE_FIELD);
@@ -62,7 +64,7 @@ function NoteInput({ note, label, onCommit }: NoteInputProps) {
       type="text"
       autoComplete="off"
       value={text}
-      maxLength={CHAR_LIMITS.referenceNoteChars}
+      maxLength={max}
       placeholder={strings.references.notePlaceholder}
       aria-label={label}
       data-cs-char-ref-note=""
@@ -82,10 +84,17 @@ function NoteInput({ note, label, onCommit }: NoteInputProps) {
 
 /**
  * Draw the references section.
- * @param props - the character, the project's roles, the asset files, the pickable images and the actions.
+ * @param props - the kind, the item, the project's roles of the kind, the asset files, the pickable images and the actions.
  * @returns the section.
  */
-export function ReferencesBlock({ item, slice, views, choices, actions }: ReferencesBlockProps) {
+export function ReferencesBlock({
+  kind,
+  item,
+  slice,
+  views,
+  choices,
+  actions,
+}: ReferencesBlockProps) {
   const [picking, setPicking] = useState(false);
   const [adding, setAdding] = useState<readonly string[] | null>(null);
   const [editingRoles, setEditingRoles] = useState(false);
@@ -185,6 +194,7 @@ export function ReferencesBlock({ item, slice, views, choices, actions }: Refere
                       <NoteInput
                         note={reference.note}
                         label={strings.references.noteLabel(name)}
+                        max={kind.limits.referenceNoteChars}
                         onCommit={(note) =>
                           actions.setReference(item.id, item.name, reference.asset, { note })
                         }
@@ -202,7 +212,7 @@ export function ReferencesBlock({ item, slice, views, choices, actions }: Refere
         title={strings.references.pickTitle}
         items={choices}
         multiple
-        max={CHAR_LIMITS.referencesPerCall}
+        max={kind.limits.referencesPerCall}
         confirmLabel={strings.references.pickConfirm}
         onPick={(ids) => {
           setPicking(false);
@@ -216,6 +226,7 @@ export function ReferencesBlock({ item, slice, views, choices, actions }: Refere
         <AddReferencesDialog
           assets={adding}
           roles={slice.roles}
+          limits={kind.limits}
           onSubmit={(role, note) => actions.addReferences(item.id, item.name, adding, role, note)}
           onClose={() => {
             setAdding(null);
@@ -225,6 +236,7 @@ export function ReferencesBlock({ item, slice, views, choices, actions }: Refere
       {editingRoles && (
         <RolesDialog
           roles={slice.roles}
+          limits={kind.limits}
           onSubmit={actions.setRoles}
           onClose={() => {
             setEditingRoles(false);

@@ -4,6 +4,9 @@
  * restart (`run.ts`). Each call opens the server anew (`csComfyServers.open`), so that a changed key reaches the next
  * call; the entry itself holds no secret. The design is `docs/PLAN_4-2.md` "만드는 것 1".
  *
+ * Every entry also reads and writes the model families the user declared for the server's files, through the registry
+ * (`csComfyServers.declaredFamily`, `declareFamily`); neither reaches the server (`docs/archive/PLAN_7-4.md` "계약 ①").
+ *
  * @module @cs/comfy-provider/entry
  */
 import type { CatalogEntry, GraphDraft, GraphFacts } from "@cs/catalog";
@@ -32,6 +35,11 @@ type JsonValue = GraphFacts["system"][string];
 export interface EntryDeps {
   /** Opens the server: `csComfyServers.open`. */
   open: (id: string) => Promise<OpenedServer>;
+  /** The user's declared model families: `csComfyServers.declaredFamily` and `declareFamily`. */
+  families: {
+    declared: (id: string, folder: string, file: string) => Promise<string | null>;
+    declare: (id: string, folder: string, file: string, family: string | null) => Promise<void>;
+  };
   /** Reports what does not fail a call (a lost output, a failed background fetch); the text is already scrubbed. */
   log: (message: string) => void;
   /** How a run waits; {@link DEFAULT_TIMINGS} by default. */
@@ -210,6 +218,8 @@ export function comfyEntry(server: ServerRecord, deps: EntryDeps): ComfyEntry {
       return resumeGraph(openRun, run, options, { timings, log: deps.log, now });
     },
     nodeCatalog: async () => jsonRecord(await fetchCatalog()),
+    declaredModelFamily: (folder, file) => deps.families.declared(id, folder, file),
+    declareModelFamily: (folder, file, family) => deps.families.declare(id, folder, file, family),
   };
   if (MODEL_META_SERVER_KINDS.includes(server.kind)) {
     entry.listModelFiles = (folder) =>

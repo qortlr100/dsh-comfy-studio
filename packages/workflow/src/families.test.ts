@@ -91,6 +91,70 @@ describe("tellFamilies", () => {
     expect(failing.itemsOf(graph)[0]?.familyId).toBe("sdxl");
   });
 
+  it("reads the declarations first, and does not ask the metadata of a declared file", async () => {
+    const graph = graphWith("cs-test-flux1-made-up.safetensors", "cs-test-style.safetensors");
+    const readDeclared = vi.fn((folder: string, file: string) =>
+      Promise.resolve(
+        folder === "checkpoints" && file === "cs-test-flux1-made-up.safetensors" ? "chroma" : null,
+      ),
+    );
+    const read = vi.fn((_folder: string, _file: string) =>
+      Promise.resolve({ ss_base_model_version: "sdxl_base_v1-0" }),
+    );
+    const found = await tellFamilies([graph, graph], read, {
+      maxFiles: 12,
+      waitMs: 1000,
+      readDeclared,
+    });
+    expect(readDeclared).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls).toEqual([["loras", "cs-test-style.safetensors"]]);
+    expect(found.metadata).toBe("all");
+    expect(found.itemsOf(graph).map((item) => [item.file, item.familyId, item.evidence])).toEqual([
+      ["cs-test-flux1-made-up.safetensors", "chroma", "declared"],
+      ["cs-test-style.safetensors", "sdxl", "metadata"],
+    ]);
+    expect(found.resolver("checkpoints", "cs-test-flux1-made-up.safetensors")?.family.id).toBe(
+      "chroma",
+    );
+    // No FLUX.1 warning: the file is what the user declared.
+    expect(warningLines(familyWarnings(graph, found.resolver)).join("\n")).not.toContain("FLUX.1");
+  });
+
+  it("counts a declaration that fails, does not come, or names no family as none", async () => {
+    const graph = graphWith("cs-test-flux1-made-up.safetensors", "cs-test-style.safetensors");
+    const failing = await tellFamilies([graph], null, {
+      maxFiles: 12,
+      waitMs: 1000,
+      readDeclared: () => Promise.reject(new Error("down")),
+    });
+    expect(failing.itemsOf(graph).map((item) => item.evidence)).toEqual(["filename", "unknown"]);
+    const hung = await tellFamilies([graph], null, {
+      maxFiles: 12,
+      waitMs: 20,
+      readDeclared: () => new Promise<null>(() => undefined),
+    });
+    expect(hung.itemsOf(graph).map((item) => item.evidence)).toEqual(["filename", "unknown"]);
+    const retired = await tellFamilies([graph], null, {
+      maxFiles: 12,
+      waitMs: 1000,
+      readDeclared: () => Promise.resolve("cs-test-no-such-family"),
+    });
+    expect(retired.itemsOf(graph).map((item) => item.evidence)).toEqual(["filename", "unknown"]);
+  });
+
+  it("says all metadata came when every file is declared", async () => {
+    const graph = graphWith("cs-test-base.safetensors", "cs-test-style.safetensors");
+    const read = vi.fn(() => Promise.resolve(null));
+    const found = await tellFamilies([graph], read, {
+      maxFiles: 12,
+      waitMs: 1000,
+      readDeclared: () => Promise.resolve("sdxl"),
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(found.metadata).toBe("all");
+    expect(found.itemsOf(graph).every((item) => item.evidence === "declared")).toBe(true);
+  });
+
   it("stops waiting when the signal aborts", async () => {
     const graph = graphWith("cs-test-base.safetensors", "cs-test-style.safetensors");
     const controller = new AbortController();
@@ -112,7 +176,9 @@ describe("modelFileFamilies", () => {
       {
         node: "4",
         input: "ckpt_name",
+        folder: "checkpoints",
         file: "cs-test-flux1 made-up.safetensors",
+        intact: false,
         family: "flux1",
         family_name: "FLUX.1",
         evidence: "filename",
@@ -120,7 +186,9 @@ describe("modelFileFamilies", () => {
       {
         node: "20",
         input: "lora_name",
+        folder: "loras",
         file: "cs-test-style.safetensors",
+        intact: true,
         family: null,
         family_name: null,
         evidence: "unknown",

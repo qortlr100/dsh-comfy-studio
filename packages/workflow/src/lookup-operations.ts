@@ -43,6 +43,7 @@ import {
   savedWorkflowItems,
   serverRunItems,
   unsupportedText,
+  within,
   type GraphEntry,
   type Lookups,
 } from "./lookups.ts";
@@ -449,8 +450,9 @@ export function lookupOperations(deps: LookupOperationDeps): OperationSpec[] {
     description:
       "List the model files a place to run has in one folder (checkpoints, loras, vae, diffusion_models, " +
       "text_encoders, controlnet, upscale_models, …). `query` keeps the files whose name contains it (any case). For " +
-      "base models and LoRAs the answer also groups the listed files by the family their name tells. Use it to find " +
-      "a file the server really has before you name one in a field or a patch. " +
+      "base models and LoRAs the answer also groups the listed files by family: the one the user set for the file, " +
+      "else the one its name tells. Use it to find a file the server really has before you name one in a field or a " +
+      "patch. " +
       READS_ONLY,
     params: {
       folder: { type: "string", required: true, description: "The model folder, such as `loras`." },
@@ -492,8 +494,20 @@ export function lookupOperations(deps: LookupOperationDeps): OperationSpec[] {
       };
       if (isFamilyModelFolder(params.folder)) {
         const byFamily = new Map<string, string[]>();
-        for (const file of listed) {
-          const id = detectFamily({ file }).familyId;
+        const declaredOf = lookups.declaredReader(place.entry);
+        const declared = await Promise.all(
+          listed.map((file) =>
+            declaredOf === null
+              ? Promise.resolve(null)
+              : within(
+                  declaredOf(params.folder, file),
+                  LOOKUP_LIMITS.familyWaitMs,
+                  context.signal,
+                ).catch((): string | null => null),
+          ),
+        );
+        for (const [index, file] of listed.entries()) {
+          const id = detectFamily({ file, declared: declared[index] ?? null }).familyId;
           if (id === null) continue;
           byFamily.set(id, [...(byFamily.get(id) ?? []), inline(file)]);
         }
@@ -514,9 +528,9 @@ export function lookupOperations(deps: LookupOperationDeps): OperationSpec[] {
     description:
       "Tell the model family of each base model and LoRA a workflow loads, and what that family expects: size grid, " +
       "usual steps, CFG and sampler, whether a negative prompt is read, prompt style, the model-sampling and latent " +
-      "nodes, and a LoRA's trigger words. A family is told from the file's metadata when the place gives it, else " +
-      "from the file name; a file nothing identifies is said to be unknown. Use it before you write prompts or change " +
-      "sampler values. " +
+      "nodes, and a LoRA's trigger words. A family is the one the user set, else from the file's metadata when " +
+      "the place gives it, else from its name; a file nothing identifies is unknown. Use it before you write prompts " +
+      "or change sampler values. " +
       READS_ONLY,
     params: { workflow: WORKFLOW_PARAM, target: LOOKUP_TARGET },
     inputs: {},
@@ -541,7 +555,8 @@ export function lookupOperations(deps: LookupOperationDeps): OperationSpec[] {
         );
       } else if (findings.metadata === "none") {
         lines.push(
-          "(The place gives no model file metadata: every family above is told from the file name.)",
+          "(The place gives no model file metadata: every family above that the user did not set is told from the " +
+            "file name.)",
         );
       } else if (findings.metadata === "some") {
         lines.push(

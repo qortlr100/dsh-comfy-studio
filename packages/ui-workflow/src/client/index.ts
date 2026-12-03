@@ -6,6 +6,7 @@ import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
 import { CENTER_VIEW_SLOT } from "@cs/ui-shell/center-view";
 import type {} from "@cs/ui-shell/service";
+import { createLibraryActions } from "@cs/ui-library";
 import { createWorkflowActions } from "./actions.ts";
 import type { WorkflowInjected } from "./contract.ts";
 import { VIEW_ID, VIEW_ORDER } from "./ids.ts";
@@ -18,6 +19,7 @@ export function apply(ctx: Context): void {
   const shell = ctx.csShell;
   const injected: WorkflowInjected = {
     actions: createWorkflowActions(shell),
+    library: createLibraryActions(shell),
     hooks: { project: shell.project, catalog: shell.catalog },
   };
   ctx.slots.inject(CENTER_VIEW_SLOT, () =>

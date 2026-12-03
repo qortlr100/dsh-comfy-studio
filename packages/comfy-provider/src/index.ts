@@ -113,6 +113,12 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (held.has(id)) continue;
       const entry = comfyEntry(server, {
         open: (target) => ctx.csComfyServers.open(target),
+        families: {
+          declared: (target, folder, file) =>
+            ctx.csComfyServers.declaredFamily(target, folder, file),
+          declare: (target, folder, file, family) =>
+            ctx.csComfyServers.declareFamily(target, folder, file, family),
+        },
         log,
         timings,
       });

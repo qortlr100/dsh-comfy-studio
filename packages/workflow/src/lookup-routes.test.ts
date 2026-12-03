@@ -8,6 +8,7 @@ import type { ProjectId } from "@cs/project/types";
 import { standIn, tempRoot } from "@cs/project/testing/support";
 import { describe, expect, it } from "vitest";
 import { servesPrimitive } from "@cs/catalog";
+import { fakeGraphEntry } from "@cs/catalog/testing/fake-provider";
 import { LOOKUP_ROUTES } from "./lookup-wire.ts";
 import { lookupRoutes } from "./lookup-routes.ts";
 import { Lookups } from "./lookups.ts";
@@ -55,6 +56,27 @@ async function get(
   };
 }
 
+/** POST a JSON body (or a raw text) to a route; resolves with the status and the JSON body. */
+async function post(
+  routes: Map<string, ConnectionFetchRoute>,
+  path: string,
+  body: unknown,
+  raw?: string,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const route = routes.get(path);
+  if (route === undefined) throw new Error(`no route ${path}`);
+  const response = await route.fetch(
+    new Request(`http://localhost${path}`, {
+      method: "POST",
+      body: raw ?? JSON.stringify(body),
+    }),
+  );
+  return {
+    status: response.status,
+    body: standIn<Record<string, unknown>>(await response.json()),
+  };
+}
+
 describe("the lookup routes", () => {
   it("answer the field candidates of a workflow, with the exposed ones marked", async () => {
     const f = await mountLookups();
@@ -94,8 +116,98 @@ describe("the lookup routes", () => {
     });
     expect(standIn<string[]>(body["warnings"]).some((line) => line.includes("FLUX.1"))).toBe(true);
     expect(body["families"]).toEqual([
-      expect.objectContaining({ family: "flux1", evidence: "filename" }),
+      expect.objectContaining({ folder: "checkpoints", family: "flux1", evidence: "filename" }),
     ]);
+    expect(body).toMatchObject({ declarable: false, family_choices: [] });
+  });
+
+  it("declare a model file's family on the place, which readiness then tells as declared", async () => {
+    const f = await mountLookups();
+    const workflow = await f.makeWorkflow(fluxGraph());
+    const entry = lookupPlace("local", true);
+    f.csCatalog.register(entry);
+    const routes = routesOf(f);
+    const before = await get(routes, LOOKUP_ROUTES.readiness, { project: f.project, workflow });
+    expect(before.body["declarable"]).toBe(true);
+    expect(
+      standIn<Array<{ id: string }>>(before.body["family_choices"]).map((c) => c.id),
+    ).toContain("sdxl");
+    const file = "cs-test-flux1-made-up.safetensors";
+    const declared = await post(routes, LOOKUP_ROUTES.declareFamily, {
+      project: f.project,
+      provider: "fake",
+      target: "local",
+      folder: "checkpoints",
+      file,
+      family: "sdxl",
+    });
+    expect(declared).toEqual({ status: 200, body: { ok: true } });
+    expect([...entry.declared]).toEqual([[JSON.stringify(["checkpoints", file]), "sdxl"]]);
+    const after = await get(routes, LOOKUP_ROUTES.readiness, { project: f.project, workflow });
+    expect(after.body["families"]).toEqual([
+      expect.objectContaining({ family: "sdxl", family_name: "SDXL", evidence: "declared" }),
+    ]);
+    expect(standIn<string[]>(after.body["warnings"]).some((line) => line.includes("FLUX.1"))).toBe(
+      false,
+    );
+    // Without a place named, the only place; `null` removes the declaration.
+    const cleared = await post(routes, LOOKUP_ROUTES.declareFamily, {
+      project: f.project,
+      folder: "checkpoints",
+      file,
+      family: null,
+    });
+    expect(cleared.status).toBe(200);
+    expect(entry.declared.size).toBe(0);
+  });
+
+  it("refuse a declaration that is bad, has no place, or that the place refuses", async () => {
+    const f = await mountLookups();
+    const routes = routesOf(f);
+    const body = {
+      project: f.project,
+      folder: "loras",
+      file: "cs-test-style.safetensors",
+      family: "sdxl",
+    };
+    const refused = async (sent: unknown, status: number, code: string, raw?: string) => {
+      const answer = await post(routes, LOOKUP_ROUTES.declareFamily, sent, raw);
+      expect({ status: answer.status, code: answer.body["code"] }).toEqual({ status, code });
+      expect(typeof answer.body["error"]).toBe("string");
+    };
+    await refused(undefined, 400, "invalid_params", "not json");
+    await refused({ ...body, extra: 1 }, 400, "invalid_params");
+    await refused({ ...body, folder: "vae" }, 400, "invalid_params");
+    await refused({ ...body, family: "cs-test-no-such-family" }, 400, "invalid_params");
+    await refused({ ...body, file: "" }, 400, "invalid_params");
+    await refused({ ...body, file: "a\nb.safetensors" }, 400, "invalid_params");
+    await refused({ ...body, file: "x".repeat(1001) }, 400, "invalid_params");
+    await refused({ ...body, provider: "fake" }, 400, "invalid_params");
+    await refused({ ...body, project: "" }, 400, "invalid_params");
+    await refused({ ...body, project: "no-such-project" }, 404, "unknown_project");
+    // No place, then a place that keeps no declarations.
+    await refused(body, 409, "not_declarable");
+    f.csCatalog.register(lookupPlace());
+    await refused(body, 409, "not_declarable");
+    await refused({ ...body, provider: "fake", target: "gone" }, 409, "not_declarable");
+    // The place refuses: its sentence comes back on one line.
+    const entry = fakeGraphEntry({ target: "strict", declarable: true });
+    entry.declareModelFamily = () =>
+      Promise.reject(new Error("A server holds at most 2000\ndeclared families."));
+    f.csCatalog.register(entry);
+    const answer = await post(routes, LOOKUP_ROUTES.declareFamily, {
+      ...body,
+      provider: "fake",
+      target: "strict",
+    });
+    expect(answer).toEqual({
+      status: 409,
+      body: {
+        code: "declare_failed",
+        error:
+          "The model family could not be declared: A server holds at most 2000 declared families.",
+      },
+    });
   });
 
   it("answer the server's runs, and say when the place keeps none or fails", async () => {
