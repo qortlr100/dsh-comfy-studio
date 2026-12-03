@@ -220,6 +220,9 @@ export const TIMELINE_TOOLS = [
   "cs_timeline_volume",
 ];
 
+/** The review verdict tools (@cs/review). Resolving is proposed (`agent: "propose"`). */
+export const REVIEW_TOOLS = ["cs_review_list", "cs_review_resolve", "cs_review_submit"];
+
 /** Every tool of ours that reaches an agent with the bundle alone (no generation provider). */
 export const BUNDLE_TOOLS = [
   ...PROJECT_TOOLS,
@@ -237,6 +240,7 @@ export const BUNDLE_TOOLS = [
   ...LIBRARY_TOOLS,
   ...CANVAS_TOOLS,
   ...TIMELINE_TOOLS,
+  ...REVIEW_TOOLS,
 ];
 
 export const STEP_TIMEOUT_MS = 10_000;

@@ -66,6 +66,31 @@ export const strings = {
     /** The name of a link to a file that is not an image. */
     openFile: (name: string): string => `${name} 열기`,
   },
+  /** The words of the review card (`review.submit`). */
+  review: {
+    /** A verdict, by `ReviewVerdict`. */
+    verdict: { pass: "통과", fail: "반려", needs_human: "사람 확인" },
+    /** An issue's severity, by `IssueSeverity`. */
+    severity: { critical: "치명", major: "주요", minor: "사소" },
+    /** An issue's root stage, by `ReviewStage`. */
+    stage: { story: "이야기", direction: "연출", production: "제작" },
+    /** One verdict's count, such as "반려 2". */
+    count: (verdict: string, count: number): string => `${verdict} ${String(count)}`,
+    /** The separator between the counts. */
+    countSeparator: " · ",
+    /** The label before an issue's fix. */
+    fix: "고칠 점",
+    /** The button that marks an open target resolved. */
+    resolve: "해결됨으로 표시",
+    /** A target this review's verdict was resolved for. */
+    resolved: "해결됨",
+    /** A target a later review covered. */
+    superseded: "뒤 검수로 바뀜",
+    /** The name of a target button that opens the target's view. */
+    openTarget: (target: string): string => `${target} 열기`,
+    /** The history line of the user's resolution from the card. */
+    resolveIntent: (target: string): string => `검수 대상 ${target}을(를) 해결됨으로 표시`,
+  },
   /** The words of summary.ts: the lines that say what a proposed call would do. */
   summary: {
     /** The last line of a capped summary. */
@@ -119,6 +144,8 @@ export const strings = {
     size: "크기",
     quality: "품질",
     imageBackground: "배경 투명도",
+    reviewTargets: "검수 대상",
+    note: "메모",
     /** The label of each character profile field, by its key. */
     profileFields,
   },

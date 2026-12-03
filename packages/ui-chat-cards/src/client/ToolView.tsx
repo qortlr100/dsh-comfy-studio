@@ -10,12 +10,15 @@
 import { DisclosureRow, IconSparkleRegular } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { InjectFace } from "@deepseek-ai/dsh-client-ui-slots";
 import type { ToolCallViewProps } from "@deepseek-ai/dsh-client-ui-tool/client";
+import { REVIEW_OPERATIONS } from "@cs/review/types";
 import { Spinner } from "@cs/ui-kit";
 import { useMemo } from "react";
 import type { ChatCardsInjected } from "./contract.ts";
 import { cardOf, operationOfTool, readToolMeta } from "./model.ts";
 import { ProposalCardView } from "./ProposalCardView.tsx";
 import { ResultCardView } from "./ResultCardView.tsx";
+import { reviewCardOf } from "./review.ts";
+import { ReviewCardView } from "./ReviewCardView.tsx";
 import { strings } from "./strings.ts";
 import styles from "./ToolView.module.css";
 
@@ -96,6 +99,20 @@ export function ToolView(props: ToolViewProps) {
     () => (meta === null ? null : cardOf(meta, feed, sessionId, operations)),
     [meta, feed, sessionId, operations],
   );
+  // A review's record is outside the history, so the state's records do not hold it: its card reads the call's
+  // arguments and the live `review` slice.
+  const review = useMemo(
+    () =>
+      result === null || meta === null || meta.operation !== REVIEW_OPERATIONS.submit
+        ? null
+        : reviewCardOf(
+            meta,
+            { summary: result.args.text("summary"), items: result.args.value("items") },
+            feed.state,
+            operations,
+          ),
+    [result, meta, feed, operations],
+  );
   const operation = operationOfTool(toolName, operations);
   const label = operation?.label ?? operation?.name ?? toolName;
 
@@ -112,6 +129,8 @@ export function ToolView(props: ToolViewProps) {
         useDisclosure={useDisclosure}
       />
     );
+  } else if (review !== null && card.kind === "result") {
+    body = <ReviewCardView card={review} actions={actions} />;
   } else if (card.kind === "result") {
     body = <ResultCardView card={card} actions={actions} />;
   } else {

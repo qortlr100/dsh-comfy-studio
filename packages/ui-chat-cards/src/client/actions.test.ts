@@ -1,5 +1,6 @@
 import type { WireProposalDecision } from "@cs/api/wire";
-import type { ViewApi } from "@cs/ui-shell/service";
+import type { ProjectRecord } from "@cs/project/types";
+import type { RunCall, ViewApi } from "@cs/ui-shell/service";
 import { describe, expect, it } from "vitest";
 import { createChatCardActions } from "./actions.ts";
 import type { ChatCardsShell } from "./actions.ts";
@@ -12,6 +13,14 @@ const answer: unknown = { proposal: { id: "p1", status: "accepted" }, record: nu
 if (!isDecision(answer)) throw new Error("unreachable");
 const decided: WireProposalDecision = answer;
 
+function isRecord(value: unknown): value is ProjectRecord {
+  return typeof value === "object" && value !== null && "id" in value;
+}
+
+const ranAnswer: unknown = { id: "x1", status: "done" };
+if (!isRecord(ranAnswer)) throw new Error("unreachable");
+const ran: ProjectRecord = ranAnswer;
+
 const unused = (): Promise<never> => Promise.reject(new Error("not used by the chat cards"));
 
 /** A hand-made shell face whose decisions settle when the test says so. */
@@ -19,8 +28,14 @@ function fakeShell() {
   const calls: { proposal: string; decision: string; settle: PromiseWithResolvers<void> }[] = [];
   const opened: { viewId: string; target: Readonly<Record<string, unknown>> }[] = [];
   const failures: unknown[] = [];
+  const runs: { call: RunCall; settle: PromiseWithResolvers<void> }[] = [];
   const api: ViewApi = {
-    run: unused,
+    async run(call) {
+      const answered = Promise.withResolvers<void>();
+      runs.push({ call, settle: answered });
+      await answered.promise;
+      return ran;
+    },
     check: unused,
     undo: unused,
     redo: unused,
@@ -47,7 +62,7 @@ function fakeShell() {
       opened.push({ viewId, target });
     },
   };
-  return { shell, calls, opened, failures };
+  return { shell, calls, opened, failures, runs };
 }
 
 async function settle(): Promise<void> {
@@ -118,5 +133,27 @@ describe("createChatCardActions", () => {
       { viewId: "cs-gallery", target: { assetId: "a1" } },
       { viewId: "cs-generation", target: { recordId: "r1" } },
     ]);
+  });
+
+  it("resolves a review target as the user, once at a time per target", async () => {
+    const { shell, runs, failures } = fakeShell();
+    const actions = createChatCardActions(shell);
+    const first = actions.resolveReview("Shot 1");
+    await expect(actions.resolveReview("shot 1")).resolves.toBe(false);
+    expect(runs.map(({ call }) => call)).toEqual([
+      {
+        operation: "review.resolve",
+        params: { targets: ["Shot 1"] },
+        intent: "검수 대상 Shot 1을(를) 해결됨으로 표시",
+      },
+    ]);
+    runs[0]?.settle.resolve();
+    await expect(first).resolves.toBe(true);
+
+    const refused = actions.resolveReview("Shot 1");
+    const refusal = new Error("no unresolved");
+    runs[1]?.settle.reject(refusal);
+    await expect(refused).resolves.toBe(false);
+    expect(failures).toEqual([refusal]);
   });
 });

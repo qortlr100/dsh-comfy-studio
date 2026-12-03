@@ -3,6 +3,7 @@
 import type { WireState } from "@cs/api/wire";
 import type {} from "@cs/canvas/types";
 import type { ProjectRecord, Proposal, RecordInputRef } from "@cs/project/types";
+import { targetReference } from "@cs/review/types";
 import type {} from "@cs/timeline/types";
 import type { ViewJump } from "./contract.ts";
 import {
@@ -37,6 +38,8 @@ const WORKFLOW_EDIT_OPS: ReadonlySet<string> = new Set([
 interface ReferenceKind {
   /** The component key: the prefix of its operations and the key of its state slice. */
   readonly component: string;
+  /** The kind of its `cs:<kind>/<id>` citations. */
+  readonly mention: string;
   /** The parameter that names an item in its operations. */
   readonly param: string;
   /** The key of the focus request that selects an item of the kind. */
@@ -51,6 +54,7 @@ interface ReferenceKind {
 
 /**
  * @param component - the component key.
+ * @param mention - the citation kind.
  * @param param - the parameter that names an item.
  * @param targetKey - the focus request key.
  * @param ref - the sub-tab.
@@ -58,12 +62,14 @@ interface ReferenceKind {
  */
 function referenceKind(
   component: string,
+  mention: string,
   param: string,
   targetKey: string,
   ref: string,
 ): ReferenceKind {
   return {
     component,
+    mention,
     param,
     targetKey,
     ref,
@@ -81,9 +87,9 @@ function referenceKind(
 
 /** Characters, locations and styles: one view, a sub-tab each. */
 const REFERENCE_KINDS: readonly ReferenceKind[] = [
-  referenceKind("char", "character", "characterId", "character"),
-  referenceKind("loc", "location", "locationId", "location"),
-  referenceKind("style", "style", "styleId", "style"),
+  referenceKind("char", "character", "character", "characterId", "character"),
+  referenceKind("loc", "location", "location", "locationId", "location"),
+  referenceKind("style", "style", "style", "styleId", "style"),
 ];
 
 /**
@@ -420,6 +426,51 @@ export function proposalJumpOf(proposal: Proposal, state: WireState | null): Vie
   }
   if (isManageOperation(operation)) {
     return { viewId: MANAGE_VIEW_ID, target: {} };
+  }
+  return null;
+}
+
+/**
+ * Resolve the center view focus target of a `cs:<kind>/<id>` reference (a review's target), with the same per-kind
+ * rules as the cards: a record jumps where its operation's card jumps, an asset to the gallery, a document, a timeline,
+ * a workflow and a character, location or style to their views.
+ * @param target - a reference such as `cs:asset/a1`, or any text.
+ * @param state - current project state, or null before load.
+ * @returns view jump target, or null for plain text, an unknown kind, and a thing the state does not hold.
+ */
+export function referenceJumpOf(target: string, state: WireState | null): ViewJump | null {
+  const reference = targetReference(target);
+  if (state === null || reference === null) return null;
+  const { kind, id } = reference;
+  if (kind === "record") {
+    const record = state.components.proj.records.find((entry) => entry.id === id);
+    return record === undefined ? null : recordJumpOf(record, state);
+  }
+  if (kind === "asset") {
+    return isAssetInLibrary(state, id)
+      ? { viewId: GALLERY_VIEW_ID, target: { assetId: id } }
+      : null;
+  }
+  if (kind === "document") {
+    const found = resolveNamedItem(state, "doc", id);
+    return found === null ? null : { viewId: DOCUMENT_VIEW_ID, target: { documentId: found } };
+  }
+  if (kind === "workflow") {
+    const found = resolveNamedItem(state, "workflow", id);
+    return found === null ? null : { viewId: WORKFLOW_VIEW_ID, target: { workflowId: found } };
+  }
+  if (kind === "timeline") {
+    const timelines = state.components.timeline?.timelines ?? [];
+    return timelines.some((timeline) => timeline.id === id)
+      ? { viewId: TIMELINE_VIEW_ID, target: { timelineId: id } }
+      : null;
+  }
+  const referenceKindEntry = REFERENCE_KINDS.find((entry) => entry.mention === kind);
+  if (referenceKindEntry !== undefined) {
+    const found = resolveNamedItem(state, referenceKindEntry.component, id);
+    return found === null
+      ? null
+      : { viewId: CHARACTER_VIEW_ID, target: { [referenceKindEntry.targetKey]: found } };
   }
   return null;
 }
