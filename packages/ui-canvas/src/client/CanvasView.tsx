@@ -379,14 +379,46 @@ function CanvasBody({
 
   // Track multi-touch pinch gestures alongside single-pointer background pan/marquee.
   const activeTouches = useRef(new Map<number, { x: number; y: number }>());
+  const cancelSinglePanRef = useRef<(() => void) | null>(null);
+  const cancelPinchRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const onTouchRelease = (ev: PointerEvent): void => {
+      if (ev.pointerType !== "touch") return;
+      activeTouches.current.delete(ev.pointerId);
+      if (activeTouches.current.size < 2) {
+        cancelPinchRef.current?.();
+      }
+    };
+    const clearAllTouches = (): void => {
+      activeTouches.current.clear();
+      cancelPinchRef.current?.();
+      cancelSinglePanRef.current?.();
+    };
+    window.addEventListener("pointerup", onTouchRelease);
+    window.addEventListener("pointercancel", onTouchRelease);
+    window.addEventListener("blur", clearAllTouches);
+    return () => {
+      window.removeEventListener("pointerup", onTouchRelease);
+      window.removeEventListener("pointercancel", onTouchRelease);
+      window.removeEventListener("blur", clearAllTouches);
+      clearAllTouches();
+    };
+  }, []);
 
   const handleSurfacePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     setContextMenu(null);
     setAddOpen(false);
+    const pointerId = event.pointerId;
 
     if (event.pointerType === "touch") {
-      activeTouches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      activeTouches.current.set(pointerId, { x: event.clientX, y: event.clientY });
+      if (activeTouches.current.size > 2) {
+        return;
+      }
       if (activeTouches.current.size === 2) {
+        cancelSinglePanRef.current?.();
+        cancelPinchRef.current?.();
         const pts = [...activeTouches.current.values()];
         const a = pts[0];
         const b = pts[1];
@@ -421,17 +453,11 @@ function CanvasBody({
             };
           });
         };
-        const onPinchEnd = (ev: PointerEvent): void => {
-          activeTouches.current.delete(ev.pointerId);
-          if (activeTouches.current.size < 2) {
-            window.removeEventListener("pointermove", onPinchMove);
-            window.removeEventListener("pointerup", onPinchEnd);
-            window.removeEventListener("pointercancel", onPinchEnd);
-          }
-        };
         window.addEventListener("pointermove", onPinchMove);
-        window.addEventListener("pointerup", onPinchEnd);
-        window.addEventListener("pointercancel", onPinchEnd);
+        cancelPinchRef.current = () => {
+          window.removeEventListener("pointermove", onPinchMove);
+          cancelPinchRef.current = null;
+        };
         return;
       }
     }
@@ -447,6 +473,7 @@ function CanvasBody({
     let moved = false;
 
     const onMove = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
       if (event.pointerType === "touch" && activeTouches.current.size > 1) return;
       const dx = ev.clientX - startClientX;
       const dy = ev.clientY - startClientY;
@@ -473,10 +500,9 @@ function CanvasBody({
     };
 
     const onUp = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
       activeTouches.current.delete(ev.pointerId);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      cancelSinglePanRef.current?.();
 
       if (isMarquee && rect !== undefined) {
         const sx = startClientX - rect.left;
@@ -505,6 +531,13 @@ function CanvasBody({
       }
     };
 
+    cancelSinglePanRef.current?.();
+    cancelSinglePanRef.current = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      cancelSinglePanRef.current = null;
+    };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);

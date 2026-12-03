@@ -242,4 +242,72 @@ describe("canvas rerun builder", () => {
     );
     expect(blender.call?.params).toEqual({ engine: "cycles", width: 640, height: 360 });
   });
+
+  it("pins resolved report.target when params.target was omitted, and preserves explicit params.target", () => {
+    const state = baseState();
+
+    const genDefault = buildRerunPlan(
+      baseRecord({
+        id: recordId("g-def"),
+        operation: "gen.run",
+        params: { workflow: "wf1" },
+        report: {
+          workflow: "wf1",
+          workflow_name: "테스트",
+          target: { provider: "comfy-local", target: "srv-a" },
+          runs: [],
+        },
+      }),
+      state,
+    );
+    expect(genDefault.call?.params?.["target"]).toEqual({
+      provider: "comfy-local",
+      target: "srv-a",
+    });
+
+    const speechDefault = buildRerunPlan(
+      baseRecord({
+        id: recordId("s-def"),
+        component: "speech",
+        operation: "speech.synthesize",
+        params: { text: "대사", voice: "alloy" },
+        report: {
+          target: { provider: "tts-api", target: "default" },
+        },
+      }),
+      state,
+    );
+    expect(speechDefault.call?.params?.["target"]).toEqual({
+      provider: "tts-api",
+      target: "default",
+    });
+
+    const genExplicit = buildRerunPlan(
+      baseRecord({
+        id: recordId("g-exp"),
+        operation: "gen.run",
+        params: { workflow: "wf1", target: { provider: "comfy-local", target: "explicit" } },
+        report: {
+          target: { provider: "comfy-local", target: "other" },
+        },
+      }),
+      state,
+    );
+    expect(genExplicit.call?.params?.["target"]).toEqual({
+      provider: "comfy-local",
+      target: "explicit",
+    });
+
+    const blenderWithReportTarget = buildRerunPlan(
+      baseRecord({
+        id: recordId("b2"),
+        component: "blender",
+        operation: "blender.render",
+        params: { engine: "cycles" },
+        report: { target: { provider: "blender", target: "local" } },
+      }),
+      state,
+    );
+    expect(blenderWithReportTarget.call?.params).toEqual({ engine: "cycles" });
+  });
 });

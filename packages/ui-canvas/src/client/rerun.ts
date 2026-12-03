@@ -255,6 +255,18 @@ function resolveParamEntities(
   return { param: next, ids };
 }
 
+function targetOf(value: unknown): { provider: string; target: string } | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const provider = "provider" in value ? value.provider : undefined;
+  const target = "target" in value ? value.target : undefined;
+  return typeof provider === "string" &&
+    provider !== "" &&
+    typeof target === "string" &&
+    target !== ""
+    ? { provider, target }
+    : null;
+}
+
 /**
  * Rebuild a runnable `RunCall` for `record` ("같은 설정 재실행"), preserving entity lineage
  * across renames and linking `retake_of` on stackable generators so new runs stack on the same node.
@@ -274,6 +286,12 @@ export function buildRerunPlan(record: ProjectRecord, state: WireState): RerunPl
   }
   if (hasCutString(params)) {
     return { call: null, block: "cut" };
+  }
+  if (spec.keys.includes("target")) {
+    const resolvedTarget = targetOf(params["target"]) ?? targetOf(record.report?.["target"]);
+    if (resolvedTarget !== null) {
+      params["target"] = resolvedTarget;
+    }
   }
   if (spec.supportsRetake) {
     params["retake_of"] = record.id;

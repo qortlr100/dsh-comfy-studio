@@ -40,6 +40,11 @@ const turnStep = { timeout: TURN_TIMEOUT_MS };
 const PROVIDER_PATH = fileURLToPath(new URL("./fixtures/catalog-provider.ts", import.meta.url));
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
+function parseVp(raw: string | null) {
+  const parts = (raw ?? "").split(",").map(Number);
+  return { x: parts[0] ?? 0, y: parts[1] ?? 0, zoom: parts[2] ?? 1 };
+}
+
 const GRAPH = {
   "1": { class_type: "CLIPTextEncode", inputs: { text: "a red fox" } },
   "2": { class_type: "KSampler", inputs: { seed: 7, steps: 20, positive: ["1", 0] } },
@@ -501,14 +506,44 @@ test("dark theme and mobile (390x844) single-finger touch pan without horizontal
   await canvasRoot.locator('[data-cs-node-kind="document"]').waitFor(step);
 
   const surface = canvasRoot.locator("[data-cs-canvas-surface]");
-  const before = await surface.getAttribute("data-cs-canvas-viewport");
   const surfaceBox = await surface.boundingBox();
   if (surfaceBox === null) throw new Error("Missing mobile surface box");
 
-  // Pan empty space near bottom of surface using real browser touch events via CDP.
-  const cdp = await page.context().newCDPSession(page);
+  // Two-finger pinch releasing finger 1 first then finger 2 must clear all touch state cleanly.
   const touchX = Math.round(surfaceBox.x + surfaceBox.width * 0.5);
   const touchY = Math.round(surfaceBox.y + surfaceBox.height * 0.8);
+  await page.evaluate(`(() => {
+    const x = ${String(touchX)};
+    const y = ${String(touchY)};
+    const el = document.querySelector("[data-cs-canvas-surface]");
+    if (el === null) throw new Error("Missing surface for pinch");
+    el.dispatchEvent(new PointerEvent("pointerdown", {
+      pointerId: 11, pointerType: "touch", clientX: x - 20, clientY: y, bubbles: true,
+    }));
+    el.dispatchEvent(new PointerEvent("pointerdown", {
+      pointerId: 12, pointerType: "touch", clientX: x + 20, clientY: y, bubbles: true,
+    }));
+    window.dispatchEvent(new PointerEvent("pointermove", {
+      pointerId: 11, pointerType: "touch", clientX: x - 45, clientY: y, bubbles: true,
+    }));
+    window.dispatchEvent(new PointerEvent("pointermove", {
+      pointerId: 12, pointerType: "touch", clientX: x + 45, clientY: y, bubbles: true,
+    }));
+    window.dispatchEvent(new PointerEvent("pointerup", {
+      pointerId: 11, pointerType: "touch", clientX: x - 45, clientY: y, bubbles: true,
+    }));
+    window.dispatchEvent(new PointerEvent("pointerup", {
+      pointerId: 12, pointerType: "touch", clientX: x + 45, clientY: y, bubbles: true,
+    }));
+  })()`);
+
+  await expect
+    .poll(async () => parseVp(await surface.getAttribute("data-cs-canvas-viewport")).zoom, step)
+    .toBeGreaterThan(1);
+  const postPinch = parseVp(await surface.getAttribute("data-cs-canvas-viewport"));
+
+  // Subsequent single-finger pan via real browser CDP touch events must pan without zooming.
+  const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchStart",
     touchPoints: [{ x: touchX, y: touchY }],
@@ -522,7 +557,12 @@ test("dark theme and mobile (390x844) single-finger touch pan without horizontal
     touchPoints: [],
   });
 
-  await expect.poll(() => surface.getAttribute("data-cs-canvas-viewport"), step).not.toBe(before);
+  await expect
+    .poll(async () => {
+      const cur = parseVp(await surface.getAttribute("data-cs-canvas-viewport"));
+      return cur.x !== postPinch.x && cur.y !== postPinch.y ? cur.zoom : -1;
+    }, step)
+    .toBe(postPinch.zoom);
   const noOverflow = await page.evaluate<boolean>(
     `document.documentElement.scrollWidth <= window.innerWidth`,
   );
