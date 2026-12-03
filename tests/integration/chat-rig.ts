@@ -182,6 +182,15 @@ export const BLENDER_TOOLS = ["cs_blender_render", "cs_blender_status"];
 /** The shared library read-only list tool (@cs/library). */
 export const LIBRARY_TOOLS = ["cs_library_list"];
 
+/** The interactive canvas operation tools (@cs/canvas) plus viewport reader (@cs/ui-canvas). */
+export const CANVAS_TOOLS = [
+  "cs_canvas_node_position",
+  "cs_canvas_node_remove",
+  "cs_canvas_node_rename",
+  "cs_canvas_place",
+  "cs_canvas_read",
+];
+
 /** The multi-track timeline editing and export tools (@cs/timeline). */
 export const TIMELINE_TOOLS = [
   "cs_timeline_clip_add",
@@ -226,6 +235,7 @@ export const BUNDLE_TOOLS = [
   ...SCHED_TOOLS,
   ...MEDIA_TOOLS,
   ...LIBRARY_TOOLS,
+  ...CANVAS_TOOLS,
   ...TIMELINE_TOOLS,
 ];
 

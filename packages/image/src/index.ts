@@ -6,6 +6,7 @@
  * @module @cs/image
  */
 import { servesPrimitive } from "@cs/catalog";
+import type {} from "@cs/canvas";
 import type {} from "@cs/character";
 import { CHARACTER_REFERENCE_KIND } from "@cs/character/types";
 import type {} from "@cs/document";
@@ -20,7 +21,7 @@ import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { imageCatalogOperations, imageSettingsOperations, type ImageDeps } from "./operations.ts";
 import { imageReducer } from "./reducer.ts";
-import { IMAGE_COMPONENT, type ImageTargetEntry } from "./types.ts";
+import { IMAGE_COMPONENT, IMAGE_OPERATIONS, type ImageTargetEntry } from "./types.ts";
 
 export * from "./types.ts";
 
@@ -184,5 +185,16 @@ export default class CsImage extends Service {
         }),
       "csImage catalog operations",
     );
+    ctx.inject(["csCanvas"], (canvas) => {
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerMaker({
+            operations: [IMAGE_OPERATIONS.generate],
+            kind: "image",
+            column: 2,
+          }),
+        "csImage canvas nodes",
+      );
+    });
   }
 }

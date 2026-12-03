@@ -3,10 +3,18 @@
 // one use of `EventSource` in this package is here.
 
 /**
- * The named events the stream sends. Only the data of `progress` is read (the feed takes a record's progress from
- * it); every other event means "read again".
+ * The named events the stream sends. Only the data of `progress` and `canvas_read` is read directly
+ * without triggering a full project state reload; every other event means "read again".
  */
-export const STREAM_EVENTS = ["ready", "record", "update", "line", "catalog", "progress"] as const;
+export const STREAM_EVENTS = [
+  "ready",
+  "record",
+  "update",
+  "line",
+  "catalog",
+  "progress",
+  "canvas_read",
+] as const;
 
 /** One named event of the stream. */
 export type StreamEvent = (typeof STREAM_EVENTS)[number];

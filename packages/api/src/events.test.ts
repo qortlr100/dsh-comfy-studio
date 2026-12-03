@@ -535,4 +535,29 @@ describe("catalog changes on the stream", () => {
     await catalog.dispose();
     await frames(4);
   });
+
+  it("delivers targeted custom events via CsApi.sendEvent only to streams watching that project", async () => {
+    const { f, standIns, url } = await mounted();
+    const projectA = await f.newProject();
+    const projectB = await f.newProject();
+    standIns.admit.mockReturnValue(owner);
+
+    expect(f.context.csApi.sendEvent(projectA, "canvas_read", { id: "q0" })).toBe(0);
+
+    const streamA = await open(`${url}?project=${projectA}`);
+    const streamB = await open(`${url}?project=${projectB}`);
+    await streamA.until("event: ready");
+    await streamB.until("event: ready");
+
+    expect(f.context.csApi.sendEvent(projectA, "canvas_read", { id: "q1" })).toBe(1);
+    const received = await streamA.until('event: canvas_read\ndata: {"id":"q1"}\n\n');
+    expect(received).toContain("event: canvas_read");
+
+    streamA.close();
+    await vi.waitFor(() => {
+      expect(f.context.csApi.sendEvent(projectA, "canvas_read", { id: "q2" })).toBe(0);
+    });
+    expect(f.context.csApi.sendEvent(projectB, "canvas_read", { id: "q3" })).toBe(1);
+    await streamB.until('event: canvas_read\ndata: {"id":"q3"}\n\n');
+  });
 });

@@ -13,6 +13,7 @@
 import { Service, type Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-client-connection";
 import z from "@deepseek-ai/schemastery";
+import type {} from "@cs/canvas";
 import type {} from "@cs/ffmpeg";
 import type { AssetId, ProjectId } from "@cs/project";
 import { toolNameOf } from "@cs/project";
@@ -24,7 +25,7 @@ import { assetReducer } from "./reducer.ts";
 import { assetRoutes } from "./routes.ts";
 import { AssetFiles, probeMedia, type ImportMeta } from "./store.ts";
 import { Thumbnails } from "./thumbs.ts";
-import { ASSET_COMPONENT, type StoredAsset } from "./types.ts";
+import { ASSET_COMPONENT, ASSET_OPERATIONS, type StoredAsset } from "./types.ts";
 
 export * from "./types.ts";
 export {
@@ -161,6 +162,12 @@ export default class CsAsset extends Service {
     for (const spec of specs) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csAsset ${spec.name}`);
     }
+    ctx.inject(["csCanvas"], (canvas) => {
+      canvas.effect(
+        () => canvas.csCanvas.registerAssetDeleter(ASSET_OPERATIONS.delete),
+        "csAsset canvas deleter",
+      );
+    });
     ctx.effect(
       () =>
         ctx.csProject.registerMentionKind({

@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@cs/asset": "workspace:*",
+    "@cs/canvas": "workspace:*",
     "@cs/character": "workspace:*",
     "@cs/document": "workspace:*",
     "@deepseek-ai/cordis": "4.1.0",

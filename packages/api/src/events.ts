@@ -15,6 +15,8 @@ export interface EventStreamSources {
   subscribe(projectId: ProjectId, listener: (event: ProjectEvent) => void): () => void;
   /** Listen to changes of the generation catalog; absent when the owner has none to report. */
   subscribeCatalog?(listener: () => void): () => void;
+  /** Listen to targeted custom events for `projectId` (such as `canvas_read`); absent when unused. */
+  subscribeCustom?(listener: (event: string, data: unknown) => void): () => void;
   /** Milliseconds between keep-alive comments. */
   keepaliveMs: number;
   /** Called once when the stream ends, whoever ended it. */
@@ -34,6 +36,16 @@ export const MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
  */
 export function frameOf(event: ProjectEvent): string {
   return `event: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`;
+}
+
+/**
+ * Serialize one custom named event as an SSE frame (`event: <name>\ndata: <json>\n\n`).
+ * @param event - the event name.
+ * @param data - JSON-serializable payload.
+ * @returns the frame text.
+ */
+export function customFrameOf(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
 /**
@@ -65,6 +77,7 @@ export function serveEventStream(
   let ended = false;
   let unsubscribe: (() => void) | undefined;
   let unsubscribeCatalog: (() => void) | undefined;
+  let unsubscribeCustom: (() => void) | undefined;
   let keepalive: NodeJS.Timeout | undefined;
   const end = (): void => {
     // The request and the response both close, and the owner may end the stream too; only the first call acts.
@@ -73,6 +86,7 @@ export function serveEventStream(
     clearInterval(keepalive);
     unsubscribe?.();
     unsubscribeCatalog?.();
+    unsubscribeCustom?.();
     response.end();
     sources.onEnd?.();
   };
@@ -92,6 +106,9 @@ export function serveEventStream(
   });
   unsubscribeCatalog = sources.subscribeCatalog?.(() => {
     write(CATALOG_FRAME);
+  });
+  unsubscribeCustom = sources.subscribeCustom?.((event, data) => {
+    write(customFrameOf(event, data));
   });
   keepalive = setInterval(() => {
     write(": keepalive\n\n");

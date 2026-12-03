@@ -27,6 +27,7 @@
   "devDependencies": {
     "@cs/api": "workspace:*",
     "@cs/asset": "workspace:*",
+    "@cs/canvas": "workspace:*",
     "@cs/project": "workspace:*",
     "@cs/ui-kit": "workspace:*",
     "@cs/ui-shell": "workspace:*",

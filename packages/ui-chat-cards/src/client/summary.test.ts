@@ -176,6 +176,9 @@ describe("summarize: per operation", () => {
   });
   it("names the target of the delete operations", () => {
     expect(summarize("doc.delete", { doc: "d1" })).toEqual([{ label: "문서", value: "d1" }]);
+    expect(summarize("canvas.node_remove", { nodes: ["n1", "n2"] })).toEqual([
+      { label: "노드", value: "2개 (n1, n2)" },
+    ]);
     expect(summarize("workflow.delete", { workflow: "w1" })).toEqual([
       { label: "워크플로", value: "w1" },
     ]);

@@ -5,6 +5,8 @@
 
     # The project views drawn in the shell's frame. Each waits for the shell's browser-side
     # service (`csShell`) and registers itself in the slot `cs.center.view`.
+    - id: cs-ui-canvas
+      name: "@cs/ui-canvas"
     - id: cs-ui-gallery
       name: "@cs/ui-gallery"
     - id: cs-ui-workflow
@@ -38,6 +40,11 @@
       name: "@cs/project"
       config:
         projectsFolder: !!js process.env.CS_PROJECTS_FOLDER || undefined
+
+    # The canvas feature component: tracks node positions, sizes, labels, version stacks, and
+    # idempotent placements (`canvas.node_*`, `canvas.place`).
+    - id: cs-canvas
+      name: "@cs/canvas"
 
     # The generation catalog: the places a generation request can run, registered by provider plugins.
     - id: cs-catalog

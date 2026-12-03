@@ -4,17 +4,23 @@
  *
  * @module @cs/location
  */
+import type {} from "@cs/canvas";
 import type {} from "@cs/library";
-import type { ProjectId, ProjectState } from "@cs/project/types";
+import type { ProjectId, ProjectRecord, ProjectState } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { locationExporter } from "./export.ts";
 import { describeLocation, LOCATION_MENTION_KIND } from "./mention.ts";
 import { locationOperations } from "./operations.ts";
 import { findLocation, sliceOf } from "./read.ts";
-import { locationReferenceKind, locReducer } from "./reducer.ts";
+import {
+  initialSlice,
+  latestLocationRecord,
+  locationReferenceKind,
+  locReducer,
+} from "./reducer.ts";
 import { locationLibraryProvider, sharedLocationOperations } from "./shared.ts";
-import { LOC_COMPONENT, type LocationItem } from "./types.ts";
+import { LOC_COMPONENT, LOC_OPERATIONS, type LocationItem } from "./types.ts";
 
 export * from "./types.ts";
 export { locationReferenceKind } from "./reducer.ts";
@@ -87,6 +93,50 @@ export default class CsLocation extends Service {
         lib.effect(() => ctx.csProject.registerOperation(spec), `csLocation ${spec.name}`);
       }
     });
+    ctx.inject(["csCanvas"], (canvas) => {
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerMaker({
+            operations: [LOC_OPERATIONS.create, LOC_OPERATIONS.copy, LOC_OPERATIONS.importShared],
+            kind: "location",
+            column: 1,
+            makes: (record) => record.status === "done",
+            itemId: (record) => record.id,
+            updateOperations: [
+              LOC_OPERATIONS.update,
+              LOC_OPERATIONS.addReferences,
+              LOC_OPERATIONS.removeReference,
+              LOC_OPERATIONS.setReference,
+              LOC_OPERATIONS.syncShared,
+            ],
+            updatedItemId: (record) => reportedLocationId(record),
+            deleteOperations: [LOC_OPERATIONS.delete],
+            deletedItemIds: (record) => {
+              const id = reportedLocationId(record);
+              return id === null ? [] : [id];
+            },
+          }),
+        "csLocation canvas maker",
+      );
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerPlaceable({
+            kind: "location",
+            column: 1,
+            resolve: (state, idOrName) => {
+              const item = this.resolve(state, idOrName);
+              if (item === undefined) return null;
+              const slice = state.components.loc ?? initialSlice();
+              return {
+                itemId: item.id,
+                label: item.name,
+                recordId: latestLocationRecord(slice, item.id),
+              };
+            },
+          }),
+        "csLocation canvas placeable",
+      );
+    });
   }
 
   /**
@@ -97,4 +147,14 @@ export default class CsLocation extends Service {
   resolve(state: ProjectState, idOrName: string): LocationItem | undefined {
     return findLocation(sliceOf(state), idOrName);
   }
+}
+
+function reportedLocationId(record: ProjectRecord): string | null {
+  const value: unknown = record.report?.["location"];
+  if (typeof value === "string") return value;
+  if (typeof value === "object" && value !== null) {
+    const id: unknown = Reflect.get(value, "id");
+    return typeof id === "string" ? id : null;
+  }
+  return null;
 }

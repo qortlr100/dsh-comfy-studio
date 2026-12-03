@@ -486,6 +486,13 @@ ComfyUI 서버에 저장된 워크플로(프론트엔드의 워크플로 라이�
 - **에피소드 내보내기(`timeline.export`, 배경 `resource: "cpu"`)**: `precondition`에서 플레이스홀더(`asset === null`)를 `input_not_ready`로 거절하고, `deriveInputs`로 클립·유효 사운드 자산의 `stale` 계보를 잇는다. `@cs/ffmpeg` 샌드박스 규칙(`-f concat`·`-f lavfi`·`movie`/`amovie` 미사용)에 맞춰 흑백 캔버스(`color`), 무음 패드(`anullsrc`), 짝수 프레임 반올림(`scale`/`pad`), 다중 트랙 `overlay`·하위 트랙 오디오 더킹, 48 kHz 스테레오 AAC 믹스 및 선택 자막 번인(`subtitles=subs.srt`)을 수행해 MP4와 `.srt` 에셋을 출력한다.
 - **표지 요약·ZIP 연동**: `@cs/api` `summarizeProject`(`GET /api/cs/projects/summary[?timeline=…]`)가 선택한 타임라인의 첫 유효 클립(`video/*` 또는 `image/*`)을 프로젝트 표지로 우선 고르고, `@cs/export`의 `timelineExporter`가 `timelines/<이름>.mp4` 및 `<이름>.srt`를 내보내기 ZIP에 싣는다.
 
+### 캔버스 — `@cs/canvas`
+
+7-2에서 DreamVerse `@dv/canvas`를 `@cs/canvas`(서비스 `ctx.csCanvas`, 번들 행 `cs-canvas`, 클라이언트 안전 진입점 `@cs/canvas/types`)로 이식·보강했다(**띄워 확인**, 2026-12-03. 단위 시험·조합 시험 `tests/integration/canvas.test.ts`. 상세는 `docs/archive/PLAN_7-2.md`).
+
+- **의존 역전 등록**: `CsCanvas`는 다른 기능 컴포넌트의 연산 이름을 직접 알지 않고 `registerMaker`, `registerPlaceable`, `registerAssetDeleter`로 역전 등록을 받는다. `document`, `character`, `location`, `style`, `asset`, `generation`, `image`, `blender`, `speech`, `timeline` 10개 패키지가 `ctx.inject(["csCanvas"], ...)`에서 생산자/배치 대상/삭제 정리 규칙을 등록한다.
+- **리듀서(`canvasReducer`)·연산(4종)**: 열 기반 자동 초기 배치(`freeRow`, 선언 크기 회피), `based_on` 재실행 버전 묶기(`v1..vn`), 상태 엔티티 후속 편집 동일 노드 버전 병합, 엔티티/에셋 삭제 시 캔버스 노드 정리, 배치 에셋 `mentions` 및 `agentSummary`(`{ canvas, canvas_more? }`)를 계산한다. `canvas.place`·`canvas.node_position`·`canvas.node_rename`(자체 `renameOperation`을 가진 엔티티 제외)은 `agent: "run"`, `canvas.node_remove`는 `agent: "propose"`(채팅 제안 카드 승인 후 실행)다.
+
 ### 내보내기와 백업 — `@cs/export`
 
 프로젝트를 파일로 꺼내는 두 길이다(2-8). 둘 다 로그인한 사용자의 화면용 라우트이고 에이전트 도구가 아니다. 읽기만 한다. 아래는 조합 시험 `tests/integration/export.test.ts`로 확인했다(**띄워 확인**, 2026-11-29). 상세는 `docs/archive/PLAN_2-8.md`.
@@ -855,6 +862,13 @@ packages/ui-gallery/src/client/
 - **데이터**는 이 절의 저장소가 읽는다: 절이 열리면 목록을 읽고, 도는 시도가 있는 동안 1초마다 그 시도를 읽고, 시도가 끝나면 목록을 다시 읽는다. 절이 닫히면 타이머를 멈춘다(시도는 호스트에서 계속 돈다). 늦게 온 답과 더 옛 번호의 답은 버린다.
 - 흐름이 준 글(영어)은 그대로 보인다. 우리 문자열이 아니다.
 
+### 캔버스 화면 — `@cs/ui-canvas`
+
+7-2에서 DreamVerse `@dv/ui-canvas`를 `@cs/ui-canvas`(번들 행 `cs-ui-canvas`, 프로젝트 틀 `cs.center.view` id `cs-canvas`·`order: 5`·`"캔버스"`)로 이식·구현했다(**띄워 확인**, 2026-12-03. 단위 시험·데스크톱·모바일 다크 테마·가짜 LLM `tests/integration/canvas.test.ts`. 상세는 `docs/archive/PLAN_7-2.md`).
+
+- **호스트 절반·단일 SSE 스트림**: `GET`/`POST /api/cs/canvas/layout`으로 프로젝트별 `<프로젝트>/.comfy-studio/canvas-layout.json` 뷰포트(`{ x, y, zoom }`)를 히스토리 밖 파일에 저장한다. `cs_canvas_read` 에이전트 도구는 추가 `EventSource` 없이 `@cs/api` `CsApi.sendEvent`·`@cs/ui-shell` `subscribeStream("canvas_read")`를 거쳐 브라우저에 질의하고 `POST /api/cs/canvas/agent/answer`로 응답한다(서브에이전트 및 미열림 프로젝트 차단·빠른 실패 처리).
+- **브라우저 캔버스·상호작용**: 휠·핀치·터치 패닝/줌(`touch-action: none`), 종류별 카드(`MediaThumb`, 문서 미리보기, 레퍼런스 태그/역할, 대사 음성, 미니 타임라인) 및 진행률, 선택 노드 상위 계보 강조 SVG 간선, 버전 스태킹(`v1..vn`·새 결과 점), `stale` 경고 배지/`"그대로 쓰기"`, 8방향 리사이즈·`F2`/우클릭 이름 변경·`ConfirmDialog` 삭제, 더블클릭 플로팅 에디터(`"같은 설정 재실행"`·`"채팅에 인용"`·`"화면에서 열기"`), 우측 `에셋` 드래그·OS 파일 드롭/`+ 추가` 메뉴, `@cs/ui-chat-cards`·`@cs/ui-history` `canvas.*` 점프 연동을 제공한다.
+
 ## dsh가 맡는 것과 우리가 만드는 것
 
 | dsh가 맡는다                                              | 우리가 만든다                                                        |
@@ -1012,6 +1026,7 @@ packages/
   character/         @cs/character     캐릭터 기능 컴포넌트(2-3e): 프로필(제안 후 승인), 역할별 레퍼런스, 다른 프로젝트에서 복사
   document/          @cs/document      프로젝트 문서 기능 컴포넌트(2-3g): 글 문서와 링크, 부분 수정, 버전
   timeline/          @cs/timeline      멀티트랙 타임라인 기능 컴포넌트(6-2): 25종 타임라인·클립·사운드·자막 연산, 플레이스홀더·stale 추적, ffmpeg MP4/SRT 내보내기, ZIP 어댑터
+  canvas/            @cs/canvas        캔버스 데이터 계층(7-2): 의존 역전 Maker/Placeable/AssetDeleter 등록, 자동 배치·버전 병합 리듀서, 4종 캔버스 연산
   comfy-servers/     @cs/comfy-servers 서버 등록(4-1): dsh home의 저장소에 서버 목록, 자격 증명 저장소에 키, 연결 테스트와 모델 목록의 라우트. 에이전트 도구가 없다
   sign-in/           @cs/sign-in       모델 로그인(3-7): 설정이 가리키는 dsh 인증 흐름을 화면에 내놓는 라우트, 호스트 메모리의 시도, 로그아웃. 에이전트 도구가 없다
   preset/            @cs/preset        프리셋(2-3f): dsh home의 저장소, dsh 스킬과 시스템 프롬프트 절, 제안 후 승인, 자동 개선
@@ -1028,6 +1043,7 @@ packages/
   ui-kit/            @cs/ui-kit        자체 부품(3-1). 브라우저 전용 라이브러리다: 플러그인이 아니고 번들의 행이 없다. 쓰는 화면 패키지의 브라우저 번들에 같이 실린다(`docs/DESIGN.md`)
   ui-kit-showcase/   @cs/ui-kit-showcase 부품 견본(3-1). 화면 플러그인이지만 번들에 없다. 개발과 조합 시험에서 패치로만 싣는다
   ui-shell/          @cs/ui-shell      셸(브랜드, 내비게이터, 가운데 틀, 우측 탭). 화면들이 같이 쓰는 브라우저 쪽 서비스 ctx.csShell(3-2)
+  ui-canvas/         @cs/ui-canvas     캔버스 화면(7-2): 팬·줌 노드 캔버스, 계보 간선, 버전 스태킹, 플로팅 에디터, 뷰포트 라우트, cs_canvas_read 도구
   ui-gallery/        @cs/ui-gallery    갤러리(3-2): 에셋 라이브러리의 화면. 필터, 폴더, 상세, 검토, 올리기, 비교
   ui-chat-cards/     @cs/ui-chat-cards 채팅 안의 카드(3-4): 연산 도구의 결과 카드와 제안 카드(승인·거절), 턴 꼬리
   ui-character/      @cs/ui-character  캐릭터 화면(3-6): 프로필 폼, 대표 이미지, 역할별 레퍼런스, 복사

@@ -7,6 +7,7 @@
  * @module @cs/generation
  */
 import { servesPrimitive } from "@cs/catalog";
+import type {} from "@cs/canvas";
 import type {} from "@cs/character";
 import { CHARACTER_REFERENCE_KIND } from "@cs/character/types";
 import type {} from "@cs/document";
@@ -23,7 +24,7 @@ import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { otherOperations, runOperation, type OperationDeps } from "./operations.ts";
 import { genReducer } from "./reducer.ts";
-import { GEN_COMPONENT, type GenTargetEntry } from "./types.ts";
+import { GEN_COMPONENT, GEN_OPERATIONS, type GenTargetEntry } from "./types.ts";
 
 export * from "./types.ts";
 
@@ -158,6 +159,17 @@ export default class CsGeneration extends Service {
         ),
       "csGeneration gen.run",
     );
+    ctx.inject(["csCanvas"], (canvas) => {
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerMaker({
+            operations: [GEN_OPERATIONS.run],
+            kind: "generation",
+            column: 2,
+          }),
+        "csGeneration canvas nodes",
+      );
+    });
   }
 }
 

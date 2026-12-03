@@ -27,7 +27,13 @@ export {
   type OperationRequest,
   type RequestSurface,
 } from "./api.ts";
-export { CATALOG_FRAME, frameOf, serveEventStream, type EventStreamSources } from "./events.ts";
+export {
+  CATALOG_FRAME,
+  customFrameOf,
+  frameOf,
+  serveEventStream,
+  type EventStreamSources,
+} from "./events.ts";
 export type { WireProjectCover, WireProjectSummary } from "./summaries.ts";
 export {
   mentionedAssets,
@@ -128,6 +134,11 @@ export default class CsApi extends Service {
   private catalog: CsCatalog | undefined;
   /** What every open event stream wants to hear when the catalog changed. */
   private readonly catalogListeners = new Set<() => void>();
+  /** Active custom event emitters keyed by open stream's project. */
+  private readonly projectStreams = new Map<
+    ProjectId,
+    Set<(event: string, data: unknown) => void>
+  >();
 
   constructor(ctx: Context, config: Config) {
     super(ctx, "csApi");
@@ -237,6 +248,24 @@ export default class CsApi extends Service {
     ];
   }
 
+  /**
+   * Push a custom named event to every active `/cs/events` stream currently following `projectId`.
+   * @param projectId - target project.
+   * @param event - SSE event name.
+   * @param data - JSON-serializable payload.
+   * @returns number of active streams notified (`0` when no browser has the project open).
+   */
+  sendEvent(projectId: ProjectId, event: string, data: unknown): number {
+    const listeners = this.projectStreams.get(projectId);
+    if (listeners === undefined || listeners.size === 0) return 0;
+    let count = 0;
+    for (const listener of Array.from(listeners)) {
+      listener(event, data);
+      count += 1;
+    }
+    return count;
+  }
+
   /** Tell every open stream that the catalog changed. */
   private catalogChanged(): void {
     for (const listener of this.catalogListeners) listener();
@@ -288,6 +317,18 @@ export default class CsApi extends Service {
         this.catalogListeners.add(listener);
         return () => {
           this.catalogListeners.delete(listener);
+        };
+      },
+      subscribeCustom: (listener) => {
+        let listeners = this.projectStreams.get(projectId);
+        if (listeners === undefined) {
+          listeners = new Set();
+          this.projectStreams.set(projectId, listeners);
+        }
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+          if (listeners.size === 0) this.projectStreams.delete(projectId);
         };
       },
       keepaliveMs: this.config.keepaliveMs,

@@ -100,6 +100,7 @@ export const strings = {
     clearPortrait: "대표 이미지",
     clearPortraitValue: "지움",
     document: "문서",
+    canvasNodes: "노드",
     timeline: "타임라인",
     clip: "클립",
     sound: "사운드",

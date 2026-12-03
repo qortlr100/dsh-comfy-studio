@@ -1,4 +1,5 @@
 import type { ProjectAsset, WireState } from "@cs/api/wire";
+import type { NodeId } from "@cs/canvas/types";
 import type {
   AssetId,
   ProjectId,
@@ -26,6 +27,13 @@ function isSessionId(value: string): value is SessionId {
 }
 function isTurnId(value: string): value is TurnId {
   return value !== "";
+}
+function isNodeId(value: string): value is NodeId {
+  return value !== "";
+}
+function nodeId(value: string): NodeId {
+  if (!isNodeId(value)) throw new Error("empty");
+  return value;
 }
 function assetId(value: string): AssetId {
   if (!isAssetId(value)) throw new Error("empty");
@@ -271,5 +279,55 @@ describe("ui-chat-cards jump resolution", () => {
     expect(
       proposalJumpOf(makeProposal("p5", "asset.delete", { asset: "missing" }), state),
     ).toBeNull();
+    const withCanvas = makeState([], {
+      canvas: {
+        order: [nodeId("n1")],
+        assets: {},
+        nodes: {
+          n1: {
+            kind: "document",
+            name: null,
+            versions: [recordId("r1")],
+            position: { x: 40, y: 20, width: null, height: null },
+          },
+        },
+      },
+    });
+    expect(
+      proposalJumpOf(makeProposal("p6", "canvas.node_remove", { nodes: ["n1"] }), withCanvas),
+    ).toEqual({
+      viewId: "cs-canvas",
+      target: { nodeId: "n1" },
+    });
+
+    const batchMove = makeRecord("rCanvasBatch", "canvas.node_position", {
+      moves: [
+        { node: "missing-node", x: 10, y: 20 },
+        { node: "n1", x: 100, y: 200 },
+      ],
+    });
+    const entityPlace = makeRecord("n1", "canvas.place", { kind: "document", item: "d1" });
+    const withBatchCanvas = makeState([batchMove, entityPlace], {
+      canvas: {
+        order: [nodeId("n1")],
+        assets: {},
+        nodes: {
+          n1: {
+            kind: "document",
+            name: null,
+            versions: [recordId("r1")],
+            position: { x: 100, y: 200, width: null, height: null },
+          },
+        },
+      },
+    });
+    expect(recordJumpOf(batchMove, withBatchCanvas)).toEqual({
+      viewId: "cs-canvas",
+      target: { nodeId: "n1" },
+    });
+    expect(recordJumpOf(entityPlace, withBatchCanvas)).toEqual({
+      viewId: "cs-canvas",
+      target: { nodeId: "n1" },
+    });
   });
 });

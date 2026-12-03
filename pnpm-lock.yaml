@@ -109,6 +109,9 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
     devDependencies:
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
@@ -177,6 +180,9 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
     devDependencies:
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
@@ -201,6 +207,9 @@ importers:
       '@cs/blender':
         specifier: workspace:*
         version: link:../blender
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@cs/catalog':
         specifier: workspace:*
         version: link:../catalog
@@ -273,6 +282,9 @@ importers:
       '@cs/tts-provider':
         specifier: workspace:*
         version: link:../tts-provider
+      '@cs/ui-canvas':
+        specifier: workspace:*
+        version: link:../ui-canvas
       '@cs/ui-character':
         specifier: workspace:*
         version: link:../ui-character
@@ -313,6 +325,31 @@ importers:
         specifier: workspace:*
         version: link:../workflow
 
+  packages/canvas:
+    dependencies:
+      '@cs/project':
+        specifier: workspace:*
+        version: link:../project
+      '@deepseek-ai/dsh-brand':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/dsh-tools':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-agent@0.2.2-rc.5(0ed64d44925d0c713f38f0da8dc986ac))(@deepseek-ai/dsh-llm@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-session@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-system-prompt@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-llm@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-user-approval@0.2.2-rc.5(3b5da5a163d911e06a2cca6f415e2b64))
+      '@deepseek-ai/schemastery':
+        specifier: 3.19.0
+        version: 3.19.0
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+
   packages/catalog:
     dependencies:
       '@cs/project':
@@ -347,6 +384,9 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
     devDependencies:
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
@@ -463,6 +503,9 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
     devDependencies:
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
@@ -555,6 +598,9 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
     devDependencies:
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
@@ -598,6 +644,9 @@ importers:
       '@cs/asset':
         specifier: workspace:*
         version: link:../asset
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
@@ -685,6 +734,9 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
     devDependencies:
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
@@ -923,6 +975,9 @@ importers:
       '@cs/asset':
         specifier: workspace:*
         version: link:../asset
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
@@ -982,6 +1037,9 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
     devDependencies:
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
@@ -1013,6 +1071,9 @@ importers:
       '@cs/asset':
         specifier: workspace:*
         version: link:../asset
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@cs/character':
         specifier: workspace:*
         version: link:../character
@@ -1050,6 +1111,100 @@ importers:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+
+  packages/ui-canvas:
+    dependencies:
+      '@cs/project':
+        specifier: workspace:*
+        version: link:../project
+      '@deepseek-ai/dsh-tools':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-agent@0.2.2-rc.5(0ed64d44925d0c713f38f0da8dc986ac))(@deepseek-ai/dsh-llm@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-session@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-system-prompt@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-llm@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-error@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)))(@deepseek-ai/dsh-user-approval@0.2.2-rc.5(3b5da5a163d911e06a2cca6f415e2b64))
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@cs/api':
+        specifier: workspace:*
+        version: link:../api
+      '@cs/asset':
+        specifier: workspace:*
+        version: link:../asset
+      '@cs/blender':
+        specifier: workspace:*
+        version: link:../blender
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
+      '@cs/character':
+        specifier: workspace:*
+        version: link:../character
+      '@cs/document':
+        specifier: workspace:*
+        version: link:../document
+      '@cs/generation':
+        specifier: workspace:*
+        version: link:../generation
+      '@cs/image':
+        specifier: workspace:*
+        version: link:../image
+      '@cs/location':
+        specifier: workspace:*
+        version: link:../location
+      '@cs/speech':
+        specifier: workspace:*
+        version: link:../speech
+      '@cs/style':
+        specifier: workspace:*
+        version: link:../style
+      '@cs/timeline':
+        specifier: workspace:*
+        version: link:../timeline
+      '@cs/ui-kit':
+        specifier: workspace:*
+        version: link:../ui-kit
+      '@cs/ui-shell':
+        specifier: workspace:*
+        version: link:../ui-shell
+      '@cs/workflow':
+        specifier: workspace:*
+        version: link:../workflow
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/dsh-agent':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(0ed64d44925d0c713f38f0da8dc986ac)
+      '@deepseek-ai/dsh-brand':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-connection':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
+      '@deepseek-ai/dsh-client-store':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-renderer':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-client-ui-slots':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/dsh-util-values':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: 3.19.0
+        version: 3.19.0
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      '@types/react':
+        specifier: 18.3.32
+        version: 18.3.32
 
   packages/ui-character:
     devDependencies:
@@ -1098,6 +1253,9 @@ importers:
       '@cs/asset':
         specifier: workspace:*
         version: link:../asset
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@cs/project':
         specifier: workspace:*
         version: link:../project
@@ -1293,6 +1451,9 @@ importers:
       '@cs/asset':
         specifier: workspace:*
         version: link:../asset
+      '@cs/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@cs/project':
         specifier: workspace:*
         version: link:../project

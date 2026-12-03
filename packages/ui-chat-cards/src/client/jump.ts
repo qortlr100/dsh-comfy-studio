@@ -1,9 +1,11 @@
 // Pure view-focus resolution for chat result and proposal cards.
 
 import type { WireState } from "@cs/api/wire";
+import type {} from "@cs/canvas/types";
 import type { ProjectRecord, Proposal, RecordInputRef } from "@cs/project/types";
 import type { ViewJump } from "./contract.ts";
 import {
+  CANVAS_VIEW_ID,
   CHARACTER_VIEW_ID,
   DOCUMENT_VIEW_ID,
   GALLERY_VIEW_ID,
@@ -138,6 +140,46 @@ function firstLiveAssetInput(
   return null;
 }
 
+function liveCanvasNodeId(
+  operation: string,
+  params: Readonly<Record<string, unknown>>,
+  recordId: string | null,
+  state: WireState,
+): string | null {
+  const nodes = state.components.canvas?.nodes;
+  if (nodes === undefined) return null;
+  if (operation === "canvas.node_rename") {
+    const id = paramString(params, "node");
+    return id !== null && Object.hasOwn(nodes, id) ? id : null;
+  }
+  if (operation === "canvas.node_remove") {
+    for (const id of paramStringList(params, "nodes")) {
+      if (Object.hasOwn(nodes, id)) return id;
+    }
+    return null;
+  }
+  if (operation === "canvas.node_position") {
+    const id = paramString(params, "node");
+    if (id !== null && Object.hasOwn(nodes, id)) return id;
+    const moves = params["moves"];
+    if (Array.isArray(moves)) {
+      for (const entry of moves) {
+        if (typeof entry !== "object" || entry === null) continue;
+        const moveId = "node" in entry && typeof entry.node === "string" ? entry.node.trim() : "";
+        if (moveId !== "" && Object.hasOwn(nodes, moveId)) return moveId;
+      }
+    }
+    return null;
+  }
+  if (operation === "canvas.place" && recordId !== null) {
+    if (Object.hasOwn(nodes, recordId)) return recordId;
+    for (const [id, node] of Object.entries(nodes)) {
+      if (node.versions.some((ver) => String(ver) === recordId)) return id;
+    }
+  }
+  return null;
+}
+
 function isManageOperation(operation: string): boolean {
   return (
     operation === "proj.settings" ||
@@ -207,6 +249,10 @@ export function recordJumpOf(record: ProjectRecord, state: WireState | null): Vi
       return { viewId: GALLERY_VIEW_ID, target: {} };
     }
   }
+  if (operation.startsWith("canvas.")) {
+    const nodeId = liveCanvasNodeId(operation, params, record.id, state);
+    return { viewId: CANVAS_VIEW_ID, target: nodeId === null ? {} : { nodeId } };
+  }
   if (isManageOperation(operation)) {
     return { viewId: MANAGE_VIEW_ID, target: {} };
   }
@@ -247,6 +293,10 @@ export function proposalJumpOf(proposal: Proposal, state: WireState | null): Vie
     if (operation.startsWith("asset.folder_")) {
       return { viewId: GALLERY_VIEW_ID, target: {} };
     }
+  }
+  if (operation.startsWith("canvas.")) {
+    const nodeId = liveCanvasNodeId(operation, params, null, state);
+    return { viewId: CANVAS_VIEW_ID, target: nodeId === null ? {} : { nodeId } };
   }
   if (isManageOperation(operation)) {
     return { viewId: MANAGE_VIEW_ID, target: {} };

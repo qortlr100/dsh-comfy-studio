@@ -195,6 +195,12 @@ export interface ShellService {
   showRightTab(this: void, kind: string): void;
   /** Open the chat tab and append `@[label](cs:<kind>/<id>)` into its composer draft (or copy to clipboard on block). */
   cite(this: void, citation: CitationInput): void;
+  /** Subscribe to a custom event carried on `/cs/events` (such as `canvas_read`). */
+  subscribeStream(
+    this: void,
+    event: string,
+    listener: (data: string | undefined) => void,
+  ): () => void;
   /** Re-read the open project's state now, for a change no stream event reports. */
   refresh(this: void): void;
   /** Show a failure in the shell's toast. An `Error` shows its message. */

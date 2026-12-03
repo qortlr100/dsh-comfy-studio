@@ -6,6 +6,7 @@
  * @module @cs/speech
  */
 import { servesPrimitive } from "@cs/catalog";
+import type {} from "@cs/canvas";
 import type {} from "@cs/character";
 import { CHARACTER_REFERENCE_KIND } from "@cs/character/types";
 import type {} from "@cs/document";
@@ -20,7 +21,7 @@ import {
   type SpeechDeps,
 } from "./operations.ts";
 import { speechReducer } from "./reducer.ts";
-import { SPEECH_COMPONENT, type SpeechTargetEntry } from "./types.ts";
+import { SPEECH_COMPONENT, SPEECH_OPERATIONS, type SpeechTargetEntry } from "./types.ts";
 
 export * from "./types.ts";
 
@@ -162,5 +163,16 @@ export default class CsSpeech extends Service {
         }),
       "csSpeech catalog operations",
     );
+    ctx.inject(["csCanvas"], (canvas) => {
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerMaker({
+            operations: [SPEECH_OPERATIONS.synthesize],
+            kind: "speech",
+            column: 2,
+          }),
+        "csSpeech canvas nodes",
+      );
+    });
   }
 }

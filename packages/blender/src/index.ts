@@ -11,13 +11,19 @@
  *
  * @module @cs/blender
  */
+import type {} from "@cs/canvas";
 import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { checkBaseURL, createWorker, type WorkerClient } from "./client.ts";
 import { blenderOperations } from "./operations.ts";
 import { blenderReducer } from "./reducer.ts";
 import { RenderRegistry } from "./render.ts";
-import { BLENDER_COMPONENT, BLENDER_TIMING, type Config as BlenderConfig } from "./types.ts";
+import {
+  BLENDER_COMPONENT,
+  BLENDER_OPERATIONS,
+  BLENDER_TIMING,
+  type Config as BlenderConfig,
+} from "./types.ts";
 
 export * from "./types.ts";
 
@@ -54,6 +60,17 @@ export default class CsBlender extends Service {
       () => ctx.csProject.registerReducer(BLENDER_COMPONENT, blenderReducer),
       "csBlender reducer",
     );
+    ctx.inject(["csCanvas"], (canvas) => {
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerMaker({
+            operations: [BLENDER_OPERATIONS.render],
+            kind: "blender",
+            column: 2,
+          }),
+        "csBlender canvas nodes",
+      );
+    });
     const logger = ctx.logger("csBlender");
     const configured = config.baseURL?.trim() ?? "";
     let worker: WorkerClient | null = null;

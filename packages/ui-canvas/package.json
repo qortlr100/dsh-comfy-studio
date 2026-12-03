@@ -1,0 +1,63 @@
+{
+  "name": "@cs/ui-canvas",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Canvas center view (@cs/ui-canvas), per-project viewport storage, and cs_canvas_read agent tool.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./lib/client.js",
+    "./shared": "./src/shared.ts",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json"
+  },
+  "dependencies": {
+    "@cs/project": "workspace:*",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "zod": "4.6.6"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "devDependencies": {
+    "@cs/api": "workspace:*",
+    "@cs/asset": "workspace:*",
+    "@cs/blender": "workspace:*",
+    "@cs/canvas": "workspace:*",
+    "@cs/character": "workspace:*",
+    "@cs/document": "workspace:*",
+    "@cs/generation": "workspace:*",
+    "@cs/image": "workspace:*",
+    "@cs/location": "workspace:*",
+    "@cs/speech": "workspace:*",
+    "@cs/style": "workspace:*",
+    "@cs/timeline": "workspace:*",
+    "@cs/ui-kit": "workspace:*",
+    "@cs/ui-shell": "workspace:*",
+    "@cs/workflow": "workspace:*",
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-agent": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-brand": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-store": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-slots": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-util-values": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "@types/node": "24.19.2",
+    "@types/react": "18.3.32"
+  }
+}
