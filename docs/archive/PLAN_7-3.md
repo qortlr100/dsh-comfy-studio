@@ -44,7 +44,8 @@
 ## 완료 기록 (2026-12-03, 띄워 확인)
 
 - **번들**: `@cs/ui-timeline` `lib/client.js` 270,219 bytes, `bundled: none`. `@cs/ui-shell` 168,050 bytes.
-- **정적·단위**: `pnpm format && pnpm check` 통과(`tsc`, `oxlint` 0건, `prettier --check`). 단위 시험 241개 파일·3,205개 통과. 파형의 순수 계산(`peakEnvelope`, `clipPeaks`)은 React 없이 시험하도록 `waveform-peaks.ts`로 나눴다.
+- **정적·단위**: `pnpm format && pnpm check` 통과(`tsc`, `oxlint` 0건, `prettier --check`). 단위 시험 241개 파일·3,206개 통과. 파형의 순수 계산(`peakEnvelope`, `clipPeaks`)은 React 없이 시험하도록 `waveform-peaks.ts`로 나눴다.
 - **조합**: `tests/integration/timeline-view.test.ts`(갤러리 `"타임라인에 넣기"`, 우측 에셋 드롭 비디오·오디오, 분할 뒤 트림, 이동, 사운드 트랙 `-6 dB`, 자막 저장·오버레이, `timeline.export` MP4·SRT, 채팅 인용, `emulateMedia` 라이트·다크, `session.issues` 0건) 통과. 전체 `pnpm test:integration` 72개 파일·157개 통과·6개 건너뜀.
 - **계획 밖의 수정**: 전체 조합 시험에서 `gallery-rig.ts`의 `openGallery`가 프로젝트를 연 직후 탭을 누르면 채팅이 뜨지 않는 경합이 드러났다. 원인은 `selectView`·`openView`가 매번 `host.leavePage()`(`layout.selectPanel(null)`)를 불러 dsh의 `openWorkspace`를 취소한 것이다. `ShellHost.leaveOpenPage`(dsh 페이지가 열려 있을 때만 닫는다)를 더해 두 동작이 이것을 쓰게 했다(`packages/ui-shell/src/client/host.ts`, `actions.ts`, 단위 시험 하나).
 - **리뷰 반영(PR #69)**: 볼륨 팝오버를 지연 기록(180 ms) 안에 닫아도 마지막 값을 바로 기록한다(`writeVolume`). 자막 저장이 끝나기 전에 고친 내용은 저장 응답이나 서버의 새 목록이 덮지 않고, 저장 안 된 상태로 남는다(편집 리비전 비교).
+- **리뷰 반영 2**: 타임라인을 만든 뒤 이어지는 호출(사운드 넣기·이름 바꾸기)은 그 사이 프로젝트가 바뀌었으면 멈춘다. 자막 행은 시각과 무관한 자체 키를 가져, 시작 시각을 입력하는 동안 행이 다시 만들어지지 않는다.

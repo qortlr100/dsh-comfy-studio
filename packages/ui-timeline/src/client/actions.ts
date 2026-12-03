@@ -57,7 +57,11 @@ export function createTimelineActions(shell: TimelineShell): TimelineActions {
 
   const runBool = async (call: RunCall): Promise<boolean> => (await run(call)).ok;
 
+  /** The open project now, so a chained call can check the user did not switch projects meanwhile. */
+  const openProject = (): string | null => shell.project.getSnapshot().projectId;
+
   const createTimeline: TimelineActions["createTimeline"] = async (name, clipAssets = []) => {
+    const project = openProject();
     const state = shell.project.getSnapshot().state;
     const timelines = state?.components.timeline?.timelines ?? [];
     const nextId = nextTimelineId(timelines);
@@ -75,7 +79,7 @@ export function createTimelineActions(shell: TimelineShell): TimelineActions {
     });
     if (!res.ok) return null;
     const createdId = reportedFirstString(res.report, "timeline") ?? nextId ?? FIRST_TIMELINE_ID;
-    if (name !== undefined && name.trim() !== "") {
+    if (name !== undefined && name.trim() !== "" && openProject() === project) {
       await runBool({
         operation: TIMELINE_OPERATIONS.rename,
         params: { timeline: createdId, name: name.trim() },
@@ -348,7 +352,7 @@ export function createTimelineActions(shell: TimelineShell): TimelineActions {
           return await createTimeline(undefined, [assetId]);
         }
         const createdId = await createTimeline();
-        if (createdId === null) return null;
+        if (createdId === null || openProject() !== projectId) return null;
         await addSound(createdId, assetId, 0, 0);
         return createdId;
       }
@@ -376,6 +380,7 @@ export function createTimelineActions(shell: TimelineShell): TimelineActions {
   ) => {
     const targetTimeline =
       timelines.find((entry) => entry.id === activeTimelineId) ?? timelines[0] ?? null;
+    const project = openProject();
 
     if (targetTimeline === null) {
       if (kind === "video") {
@@ -384,7 +389,8 @@ export function createTimelineActions(shell: TimelineShell): TimelineActions {
         return createdId;
       }
       const createdId = await createTimeline();
-      if (createdId === null) return null;
+      // The sound goes into the project the timeline was made in, never one opened meanwhile.
+      if (createdId === null || openProject() !== project) return null;
       const added = await addSound(createdId, assetId, 0, 0);
       if (added !== null) shell.reportNotice(strings.notices.insertedAudio(assetName));
       return createdId;

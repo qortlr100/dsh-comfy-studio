@@ -66,6 +66,7 @@ function fakeShell(timelines: Timeline[] = [], assets: ProjectAsset[] = []) {
   const cites: Array<{ kind: string; id: string; label: string }> = [];
   const views: Array<{ viewId: string; target?: Readonly<Record<string, unknown>> }> = [];
   const rightTabs: string[] = [];
+  let onCreate: (() => void) | null = null;
 
   const state: WireState = {
     project: {
@@ -108,6 +109,7 @@ function fakeShell(timelines: Timeline[] = [], assets: ProjectAsset[] = []) {
       run: async (call) => {
         runs.push(call);
         if (call.operation === "timeline.create") {
+          onCreate?.();
           return {
             ...dummyRecord,
             operation: call.operation,
@@ -161,6 +163,12 @@ function fakeShell(timelines: Timeline[] = [], assets: ProjectAsset[] = []) {
   const closeProject = (): void => {
     feed = { ...feed, projectId: null, state: null, phase: "none" };
   };
+  const switchProject = (id: string): void => {
+    feed = { ...feed, projectId: brandProject(id) };
+  };
+  const whenCreating = (hook: () => void): void => {
+    onCreate = hook;
+  };
 
   return {
     shell,
@@ -173,10 +181,25 @@ function fakeShell(timelines: Timeline[] = [], assets: ProjectAsset[] = []) {
     views,
     rightTabs,
     closeProject,
+    switchProject,
+    whenCreating,
   };
 }
 
 describe("ui-timeline actions", () => {
+  it("stops a chained insert when the user switches projects while the timeline is made", async () => {
+    const { shell, runs, notices, switchProject, whenCreating } = fakeShell();
+    whenCreating(() => {
+      switchProject("p2");
+    });
+    const actions = createTimelineActions(shell);
+    await expect(
+      actions.insertAssetFromGallery([], null, "a1", "line.wav", "audio", 1, 0),
+    ).resolves.toBeNull();
+    expect(runs.map((call) => call.operation)).toEqual(["timeline.create"]);
+    expect(notices).toEqual([]);
+  });
+
   it("dispatches clip, sound, track, mute, volume, subtitle, and export operations cleanly", async () => {
     const { shell, runs, notices } = fakeShell();
     const actions = createTimelineActions(shell);

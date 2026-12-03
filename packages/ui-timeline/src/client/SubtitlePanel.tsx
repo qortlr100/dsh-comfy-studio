@@ -17,6 +17,16 @@ export interface SubtitlePanelProps {
   readonly onClose: () => void;
 }
 
+/** A draft row with a key of its own: React keeps the row (and its focused input) while times change. */
+type DraftCue = SubtitleCue & { readonly key: number };
+
+let lastCueKey = 0;
+
+function keyed(cue: SubtitleCue): DraftCue {
+  lastCueKey += 1;
+  return { ...cue, key: lastCueKey };
+}
+
 function validateAndNormalizeCues(
   cues: readonly SubtitleCue[],
 ): { readonly cues: SubtitleCue[] } | { readonly error: string } {
@@ -53,7 +63,7 @@ export function SubtitlePanel({
 }: SubtitlePanelProps) {
   const serverKey = JSON.stringify(subtitles);
   const [trackedServerKey, setTrackedServerKey] = useState(serverKey);
-  const [draft, setDraft] = useState<SubtitleCue[]>(() => [...subtitles]);
+  const [draft, setDraft] = useState<DraftCue[]>(() => subtitles.map(keyed));
   const [dirty, setDirty] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,7 +76,7 @@ export function SubtitlePanel({
   if (trackedServerKey !== serverKey) {
     setTrackedServerKey(serverKey);
     if (!dirty) {
-      setDraft([...subtitles]);
+      setDraft(subtitles.map(keyed));
       setValidationError(null);
     }
   }
@@ -75,7 +85,10 @@ export function SubtitlePanel({
     revisionRef.current += 1;
     const start = roundTime(Math.max(0, playheadSec));
     const end = roundTime(start + 2);
-    setDraft((current) => [...current, { speaker: "", text: "", start_sec: start, end_sec: end }]);
+    setDraft((current) => [
+      ...current,
+      keyed({ speaker: "", text: "", start_sec: start, end_sec: end }),
+    ]);
     setDirty(true);
     setValidationError(null);
   };
@@ -110,7 +123,7 @@ export function SubtitlePanel({
       .then((ok) => {
         // Edits made while the save was pending stay in the draft, still marked unsaved.
         if (ok && revisionRef.current === submitted) {
-          setDraft(checked.cues);
+          setDraft(checked.cues.map(keyed));
           setDirty(false);
           setValidationError(null);
         }
@@ -200,11 +213,7 @@ export function SubtitlePanel({
           </p>
         ) : (
           draft.map((cue, index) => (
-            <div
-              key={`${String(index)}-${String(cue.start_sec)}`}
-              className={styles.row}
-              data-cs-timeline-subtitle-row={String(index)}
-            >
+            <div key={cue.key} className={styles.row} data-cs-timeline-subtitle-row={String(index)}>
               <Input
                 type="text"
                 aria-label={strings.subtitles.speakerLabel}
