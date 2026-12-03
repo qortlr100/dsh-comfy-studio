@@ -43,7 +43,7 @@ import {
 import type {} from "@deepseek-ai/dsh-session-projection";
 import type { JsonValue } from "@deepseek-ai/dsh-util-values";
 import { refuseForeignFolder } from "./call-guards.ts";
-import { callerSession } from "./dsh-session.ts";
+import { callerSession, type CallerSession } from "./dsh-session.ts";
 import { splitInputRef } from "./grammar.ts";
 import type { AgentCallInfo, OperationSpec } from "./operation-types.ts";
 import type { Sessions } from "./sessions.ts";
@@ -248,6 +248,19 @@ export function toolNameOf(spec: Pick<OperationSpec, "name">): string {
  */
 export function sessionOf(exec: Pick<ToolRunContext, "agent">): SessionId {
   return brandString<SessionId>(exec.agent?.id ?? ANONYMOUS_SESSION);
+}
+
+/**
+ * The `parent_session` origin field of a call: the top session of its delegation chain, for a delegated session.
+ * @param caller - what DSH says about the calling session.
+ * @returns `{parent_session}`, or an empty object for a session a delegation did not start.
+ */
+export function parentSessionOf(
+  caller: Pick<CallerSession, "parentSession">,
+): Pick<RecordOrigin, "parent_session"> {
+  return caller.parentSession === null
+    ? {}
+    : { parent_session: brandString<SessionId>(caller.parentSession) };
 }
 
 /**
@@ -586,6 +599,7 @@ export class AgentTools {
       actor: "agent",
       surface: "chat",
       session,
+      ...parentSessionOf(caller),
       turn: turnOf(this.ctx, exec),
       tool_call: exec.callId,
       intent: optionalString(args["reason"]) ?? spec.name,

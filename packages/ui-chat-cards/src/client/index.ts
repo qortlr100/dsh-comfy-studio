@@ -1,5 +1,6 @@
-// Browser half of the chat cards: the cards of our operation tools in the conversation, and the
-// proposals that follow a finished turn. Exports `inject` and `apply` only; `ctx` stays in this
+// Browser half of the chat cards: the cards of our operation tools in the conversation, the
+// proposals that follow a finished turn, and after a chat's last turn the pending proposals and
+// latest reviews of the sessions it delegated to. Exports `inject` and `apply` only; `ctx` stays in this
 // file. The project state and the decision call come from the shell's service (`ctx.csShell`).
 // Design: docs/archive/PLAN_3-4.md.
 //
@@ -18,6 +19,7 @@ import type { ChatCardsInjected } from "./contract.ts";
 import { agentTools } from "./model.ts";
 import { ToolView } from "./ToolView.tsx";
 import { TurnTail } from "./TurnTail.tsx";
+import { createTurnTails } from "./turn-tails.ts";
 
 export const inject = ["slots", "csShell"];
 
@@ -27,9 +29,11 @@ const TURN_TAIL_ID = "cs-chat-cards";
 export function apply(ctx: Context): void {
   const shell = ctx.csShell;
   // One face for every registration: the tool views and the tail read one feed and one actions.
+  const turnTails = createTurnTails();
   const injected: ChatCardsInjected = {
     actions: createChatCardActions(shell),
-    hooks: { project: shell.project, operations: shell.operations },
+    turnTails,
+    hooks: { project: shell.project, operations: shell.operations, lastTurns: turnTails },
   };
   const face = (): ChatCardsInjected => injected;
 

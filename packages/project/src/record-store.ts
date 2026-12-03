@@ -262,6 +262,7 @@ export class RecordStore {
       surface: line.surface,
       turn: line.turn,
       session: line.session,
+      ...(line.parent_session === undefined ? {} : { parent_session: line.parent_session }),
       tool_call: line.tool_call,
       intent: line.intent,
       params: line.params,

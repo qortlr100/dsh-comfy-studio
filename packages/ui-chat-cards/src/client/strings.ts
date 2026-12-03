@@ -51,6 +51,10 @@ export const strings = {
     callFailed: "실패",
     /** The name of the strip of assets a turn made. */
     turnOutputs: "이 턴이 만든 에셋",
+    /** The title of the pending proposals of the sessions this chat delegated to, after its last turn. */
+    delegatedProposals: "하위 에이전트의 제안",
+    /** The title of the latest reviews of the sessions this chat delegated to, after its last turn. */
+    delegatedReviews: "하위 에이전트의 검수",
     /** The name of the strip of a proposal's input assets. */
     inputs: "대상 에셋",
     /** The name of the strip of a result's outputs. */

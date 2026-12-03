@@ -226,6 +226,9 @@ describe("CsReview", () => {
     expect(list.open.direction.map((entry) => entry.target)).toEqual(["shot 1"]);
     expect(list.open.story).toEqual([]);
     expect(list.recent.map((review) => review.verdict)).toEqual(["fail", "fail"]);
+    // The slice names the session that made each review; the agent's list leaves it out.
+    expect(f.slice().reviews.at(-1)?.session).toBe(agentOrigin().session);
+    expect(list.recent.some((review) => "session" in review)).toBe(false);
 
     await f.run(REVIEW_OPERATIONS.submit, { items: [{ target: "Shot 1", verdict: "pass" }] });
     expect(CsReview.reviewSummary(f.slice())).toEqual({});

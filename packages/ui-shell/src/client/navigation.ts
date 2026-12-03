@@ -288,11 +288,15 @@ export interface ProposalFacts {
   readonly status: string;
   /** The chat session whose agent made it; null for one made outside a chat. */
   readonly session: string | null;
+  /** For a proposal of a delegated child session: the top session of the delegation chain. */
+  readonly parent_session?: string;
 }
 
 /**
- * The pending proposals of the open project, counted by the chat session that made them: the
- * user's approval is waiting there.
+ * The pending proposals of the open project, counted by the chat session where the user's
+ * approval is waiting: the session that made a proposal, or for a delegated child's proposal
+ * the session that delegated (the navigator lists no child session; the parent's chat draws
+ * the child's proposals).
  * @param proposals - the project's proposals by id; undefined while the state is not read.
  * @returns session id → count; sessions without a pending proposal are absent.
  */
@@ -301,8 +305,10 @@ export function pendingProposalCounts(
 ): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
   for (const proposal of Object.values(proposals ?? {})) {
-    if (proposal.status !== "pending" || proposal.session === null) continue;
-    counts.set(proposal.session, (counts.get(proposal.session) ?? 0) + 1);
+    if (proposal.status !== "pending") continue;
+    const session = proposal.parent_session ?? proposal.session;
+    if (session === null) continue;
+    counts.set(session, (counts.get(session) ?? 0) + 1);
   }
   return counts;
 }

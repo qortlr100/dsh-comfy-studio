@@ -97,6 +97,7 @@ export function reduceProposals(
       ...parsed.data,
       intent: record.intent,
       session: record.session,
+      ...(record.parent_session === undefined ? {} : { parent_session: record.parent_session }),
       turn: record.turn,
       tool_call: record.tool_call,
       created_at: record.created_at,

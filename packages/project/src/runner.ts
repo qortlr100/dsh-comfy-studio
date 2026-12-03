@@ -237,7 +237,7 @@ function resolveResourceKey(
 }
 
 /**
- * The six origin fields a record copies from a run request.
+ * The origin fields a record copies from a run request: the six fields, and `parent_session` when the request has one.
  * @param request - the run request.
  * @returns the origin.
  */
@@ -246,6 +246,7 @@ function originOf(request: RunRequest): RecordOrigin {
     actor: request.actor,
     surface: request.surface,
     session: request.session,
+    ...(request.parent_session === undefined ? {} : { parent_session: request.parent_session }),
     turn: request.turn,
     tool_call: request.tool_call,
     intent: request.intent,

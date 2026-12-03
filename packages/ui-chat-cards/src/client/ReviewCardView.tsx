@@ -1,7 +1,9 @@
 // The card of a `review.submit` call: the overall verdict and the counts, the summary, and one row per target with its
 // verdict, note and issues (severity, category, root stage, detail, fix). A target still open by this review gets
 // 해결됨으로 표시 (`review.resolve` as the user); a resolved one or one a later review covered says so. A reference
-// target the state holds opens its view. Test handles: `data-cs-card="review"`, `data-cs-review-card="<record>"`,
+// target the state holds opens its view. The card may come from the call's arguments (the call is in this chat) or from
+// the `review` slice (a delegated child's review, drawn after the parent chat's last turn); a row whose verdict the
+// card does not know shows no verdict tag. Test handles: `data-cs-card="review"`, `data-cs-review-card="<record>"`,
 // `data-cs-review-verdict`, `data-cs-review-item="<target>"` (with `data-cs-review-item-verdict` and
 // `data-cs-review-mark`), `data-cs-review-stage`, `data-cs-review-resolve`, `data-cs-review-open-target`.
 
@@ -58,13 +60,15 @@ function ItemRow({
   const { jump } = item;
   return (
     <li
-      className={cx(styles.item, VERDICT_CLASS[item.verdict])}
+      className={cx(styles.item, item.verdict === null ? undefined : VERDICT_CLASS[item.verdict])}
       data-cs-review-item={item.target}
-      data-cs-review-item-verdict={item.verdict}
+      data-cs-review-item-verdict={item.verdict ?? undefined}
       data-cs-review-mark={item.mark}
     >
       <div className={styles.itemHead}>
-        <Tag tone={VERDICT_TONE[item.verdict]}>{strings.review.verdict[item.verdict]}</Tag>
+        {item.verdict !== null && (
+          <Tag tone={VERDICT_TONE[item.verdict]}>{strings.review.verdict[item.verdict]}</Tag>
+        )}
         {jump === null ? (
           <span className={styles.target}>{item.target}</span>
         ) : (

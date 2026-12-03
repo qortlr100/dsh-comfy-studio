@@ -5,6 +5,7 @@
 import type { WireState } from "@cs/api/wire";
 import {
   ISSUE_SEVERITIES,
+  REVIEW_OPERATIONS,
   REVIEW_STAGES,
   REVIEW_VERDICTS,
   normalizeTarget,
@@ -61,7 +62,9 @@ function readIssue(value: unknown): ReviewCardIssue | null {
 }
 
 /** One item of the call, before its mark: what the review said. */
-export type ReviewArgItem = Omit<ReviewCardItem, "mark" | "jump">;
+export type ReviewArgItem = Omit<ReviewCardItem, "mark" | "jump" | "verdict"> & {
+  readonly verdict: ReviewVerdict;
+};
 
 /**
  * Read the items of a `review.submit` call's arguments.
@@ -134,11 +137,98 @@ export function reviewCardOf(
     kind: "review",
     record: meta.record,
     label: operations.find((info) => info.name === meta.operation)?.label ?? meta.operation,
-    verdict: overallVerdict(items),
-    counts: verdictCounts(items),
+    verdict: overallVerdict(read),
+    counts: verdictCounts(read),
     summary: text(args.summary),
     items,
   };
+}
+
+/** How many reviews of the sessions a chat delegated to the chat draws. */
+export const DELEGATED_REVIEWS_SHOWN = 3;
+
+/**
+ * The card of a review read from the `review` slice, for a review whose call is not in this chat (a delegated child
+ * made it). The slice keeps each target's latest verdict only: a target whose current verdict is this review's gets
+ * its full row; a target a later review covered gets a row with its name only (`superseded`, verdict unknown).
+ * @param state - the project state, or null before the first read.
+ * @param review - the `review.submit` record.
+ * @param operations - the registered operations, for the label.
+ * @returns the card; null when the slice does not list the review.
+ */
+export function reviewCardFromState(
+  state: WireState | null,
+  review: string,
+  operations: readonly OperationInfo[],
+): ReviewCard | null {
+  const slice = state?.components.review;
+  const entry = slice?.reviews.find((candidate) => candidate.id === review);
+  if (slice === undefined || entry === undefined) return null;
+  const items: ReviewCardItem[] = [];
+  const seen = new Set<string>();
+  for (const target of entry.targets) {
+    const key = targetKey(target);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const current = slice.targets[key];
+    const jump = referenceJumpOf(target, state);
+    if (current === undefined || current.review !== review) {
+      items.push({
+        target,
+        verdict: null,
+        note: null,
+        issues: [],
+        mark: current === undefined ? "unknown" : "superseded",
+        jump,
+      });
+      continue;
+    }
+    items.push({
+      target: current.target,
+      verdict: current.verdict,
+      note: text(current.note),
+      issues: current.issues.map((issue) => ({
+        severity: issue.severity,
+        category: issue.category,
+        detail: issue.detail,
+        fix: text(issue.fix),
+        stage: issue.root_stage,
+      })),
+      mark: targetMarkOf(state, review, current.target),
+      jump,
+    });
+  }
+  const known = items.flatMap((item) => (item.verdict === null ? [] : [{ verdict: item.verdict }]));
+  return {
+    kind: "review",
+    record: review,
+    label:
+      operations.find((info) => info.name === REVIEW_OPERATIONS.submit)?.label ??
+      REVIEW_OPERATIONS.submit,
+    verdict: entry.verdict,
+    counts: verdictCounts(known),
+    summary: text(entry.summary),
+    items,
+  };
+}
+
+/**
+ * The latest reviews of the sessions a chat delegated to: the reviews whose `parent_session` is the chat's session.
+ * @param state - the project state, or null before the first read.
+ * @param sessionId - the chat session.
+ * @param operations - the registered operations, for the label.
+ * @returns the cards of the last {@link DELEGATED_REVIEWS_SHOWN} of them, newest last.
+ */
+export function delegatedReviewsOf(
+  state: WireState | null,
+  sessionId: string,
+  operations: readonly OperationInfo[],
+): ReviewCard[] {
+  const reviews = state?.components.review?.reviews ?? [];
+  return reviews
+    .filter((review) => review.parent_session === sessionId && review.session !== sessionId)
+    .slice(-DELEGATED_REVIEWS_SHOWN)
+    .flatMap((review) => reviewCardFromState(state, review.id, operations) ?? []);
 }
 
 /**

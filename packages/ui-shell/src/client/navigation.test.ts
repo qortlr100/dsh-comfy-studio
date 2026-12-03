@@ -303,6 +303,19 @@ describe("pendingProposalCounts", () => {
     ]);
   });
 
+  it("counts a delegated child's pending proposals on the row of the session that delegated", () => {
+    const counts = pendingProposalCounts({
+      r1: { status: "pending", session: "a" },
+      r2: { status: "pending", session: "child", parent_session: "a" },
+      r3: { status: "pending", session: "child2", parent_session: "b" },
+      r4: { status: "accepted", session: "child", parent_session: "a" },
+    });
+    expect([...counts]).toEqual([
+      ["a", 2],
+      ["b", 1],
+    ]);
+  });
+
   it("counts nothing before the state is read", () => {
     expect(pendingProposalCounts(undefined).size).toBe(0);
   });

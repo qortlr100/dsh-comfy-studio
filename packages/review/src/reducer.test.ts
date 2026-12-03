@@ -107,6 +107,26 @@ describe("reviewReducer", () => {
     expect(Object.keys(slice.targets)).toEqual([targetKey("cs:asset/a1"), targetKey("shot 2")]);
   });
 
+  it("names the session that made each review and the session that delegated it", () => {
+    const slice = reduce([
+      { ...submit("r1", [fail("a", "story")]), session: brandString<SessionId>("child") },
+      {
+        ...submit("r2", [fail("b", "story")]),
+        session: brandString<SessionId>("child"),
+        parent_session: brandString<SessionId>("top"),
+      },
+      submit("r3", [fail("c", "story")]),
+    ]);
+    expect(
+      slice.reviews.map(({ id, session, parent_session }) => [id, session, parent_session]),
+    ).toEqual([
+      ["r1", "child", undefined],
+      ["r2", "child", "top"],
+      ["r3", undefined, undefined],
+    ]);
+    expect(Object.hasOwn(slice.reviews[2] ?? {}, "session")).toBe(false);
+  });
+
   it("resolves only open verdicts, and a later review drops the resolution", () => {
     const resolved = reduce([
       submit("r1", [fail("a", "story"), { target: "b", verdict: "pass", issues: [] }]),

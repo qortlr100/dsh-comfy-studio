@@ -7,3 +7,17 @@
   min-width: 0;
   margin: 8px 0;
 }
+
+/* After the chat's last turn: the proposals or the reviews of the sessions it delegated to. */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.groupTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}

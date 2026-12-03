@@ -94,9 +94,14 @@ export class TestWorkspaces {
   }
 }
 
+/** The header of a stand-in chat: its ID and folder, and any fields a test set. */
+export type TestChatHeader = Record<string, unknown> & { id: string; cwd: string };
+
 /** Live chat sessions with the working directory of each. */
 export class TestChats {
   private readonly cwds = new Map<string, string>();
+  /** Header fields besides `id` and `cwd`, by session, such as a delegation's `origin` and `parentSession`. */
+  private readonly headers = new Map<string, Record<string, unknown>>();
 
   /**
    * Start a chat in a folder; a chat's folder never changes.
@@ -110,12 +115,21 @@ export class TestChats {
     this.cwds.set(session, cwd);
   }
 
-  get(id: string): { id: string; header: { id: string; cwd: string } } | undefined {
-    const cwd = this.cwds.get(id);
-    return cwd === undefined ? undefined : { id, header: { id, cwd } };
+  /**
+   * Set more header fields of an open chat, as DSH writes them for a delegated session.
+   * @param session - the session ID.
+   * @param fields - the fields, such as `{ origin: "subagent", parentSession: "s0" }`.
+   */
+  setHeader(session: string, fields: Record<string, unknown>): void {
+    this.headers.set(session, fields);
   }
 
-  list(): Array<{ id: string; header: { id: string; cwd: string } }> {
+  get(id: string): { id: string; header: TestChatHeader } | undefined {
+    const cwd = this.cwds.get(id);
+    return cwd === undefined ? undefined : { id, header: { ...this.headers.get(id), id, cwd } };
+  }
+
+  list(): Array<{ id: string; header: TestChatHeader }> {
     return [...this.cwds.keys()].flatMap((id) => this.get(id) ?? []);
   }
 }

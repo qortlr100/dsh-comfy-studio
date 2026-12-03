@@ -59,6 +59,11 @@ export interface ProjToolDeps {
   agentSummaries(state: ProjectState, session: SessionId): Array<Record<string, JsonValue>>;
   /** The agent turn a tool call belongs to, or null outside any turn. */
   turnOf(exec: Pick<ToolRunContext, "agent">): TurnId | null;
+  /**
+   * The `parent_session` origin field of a call (the top session of its delegation chain), or an empty object for a
+   * session a delegation did not start. Absent: no call has one.
+   */
+  parentSessionOf?(exec: Pick<ToolRunContext, "agent">): Pick<RecordOrigin, "parent_session">;
   /** The working directory of a chat session, or null for a session that is not live or records none. */
   chatFolder(session: SessionId): string | null;
   /**
@@ -264,6 +269,7 @@ function originOf(
     actor: "agent",
     surface: "chat",
     session: sessionOf(exec),
+    ...deps.parentSessionOf?.(exec),
     turn: deps.turnOf(exec),
     tool_call: exec.callId,
     intent,

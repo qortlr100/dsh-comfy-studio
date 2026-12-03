@@ -83,6 +83,8 @@ function applySubmit(slice: ReviewSlice, record: ProjectRecord): ReviewSlice {
       ...(report.summary === undefined ? {} : { summary: report.summary }),
       targets: report.items.map((item) => item.target),
       at: record.finished_at ?? record.created_at,
+      ...(record.session === null ? {} : { session: record.session }),
+      ...(record.parent_session === undefined ? {} : { parent_session: record.parent_session }),
     },
   ].slice(-REVIEW_LIMITS.reviewsKept);
   return { reviews, targets };

@@ -173,7 +173,10 @@ function generalResults(requests: readonly FakeRequest[]): string[] {
 
 interface StateBody {
   components: {
-    review?: { targets: Record<string, { verdict: string; resolved_by?: string }> };
+    review?: {
+      targets: Record<string, { verdict: string; resolved_by?: string }>;
+      reviews: Array<{ session?: string; parent_session?: string }>;
+    };
     proj: { proposals: Record<string, { operation: string }> };
   };
 }
@@ -223,6 +226,11 @@ test("the director delegates by role, the roles' guard and the folder fence refu
       expect(childResult(llm.requests, "review")).not.toContain("you do not record");
       const key = `t:${STORY_TARGET}`;
       expect((await stateOf()).components.review?.targets[key]?.verdict).toBe("fail");
+      // The child's record names the chat that delegated it (`parent_session`), so the director's chat draws it.
+      const reviewed = (await stateOf()).components.review?.reviews.at(-1);
+      expect(reviewed?.parent_session).toBe(director.id);
+      expect(reviewed?.session).toBeDefined();
+      expect(reviewed?.session).not.toBe(director.id);
 
       // The producer's production is held while that rejection is open, naming it and its fixer.
       await turn("held", "director saw held");
