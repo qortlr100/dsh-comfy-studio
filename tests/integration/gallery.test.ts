@@ -137,6 +137,13 @@ test("the gallery shows the library, takes uploads, filters, and reviews a selec
         .waitFor({ timeout: GALLERY_STEP_TIMEOUT_MS });
       expect(await shownIds(page)).toEqual([]);
       await page.locator(`[data-cs-project="${projectId}"] [data-cs-project-open]`).click();
+      await page
+        .locator(`[data-cs-project-frame="${projectId}"]`)
+        .waitFor({ timeout: GALLERY_STEP_TIMEOUT_MS });
+      const backTab = page.locator('[data-cs-view-tab="cs-gallery"]');
+      if ((await backTab.count()) > 0 && (await backTab.getAttribute("aria-selected")) !== "true") {
+        await backTab.click();
+      }
       const back = page.locator(`[data-cs-gallery="${projectId}"]`);
       await back.waitFor({ timeout: GALLERY_STEP_TIMEOUT_MS });
       await back.locator('[data-cs-gallery-filter="held"]').click();

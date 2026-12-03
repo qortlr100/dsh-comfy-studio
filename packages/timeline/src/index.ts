@@ -9,6 +9,7 @@
  *
  * @module @cs/timeline
  */
+import type {} from "@cs/canvas";
 import type {} from "@cs/ffmpeg";
 import type {} from "@cs/project";
 import type { ProjectState } from "@cs/project/types";
@@ -17,8 +18,13 @@ import z from "@deepseek-ai/schemastery";
 import { timelineExporter } from "./export.ts";
 import { describeTimeline, TIMELINE_MENTION_KIND } from "./mention.ts";
 import { timelineOperations } from "./operations.ts";
-import { timelineReducer } from "./reducer.ts";
-import { TIMELINE_COMPONENT, type Timeline } from "./types.ts";
+import { namedTimeline, timelineReducer } from "./reducer.ts";
+import {
+  FIRST_TIMELINE_ID,
+  TIMELINE_COMPONENT,
+  TIMELINE_OPERATIONS,
+  type Timeline,
+} from "./types.ts";
 
 export { TIMELINE_EXPORT_FOLDER, timelineExporter } from "./export.ts";
 export {
@@ -82,6 +88,54 @@ export default class CsTimeline extends Service {
     for (const spec of specs) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csTimeline ${spec.name}`);
     }
+    ctx.inject(["csCanvas"], (canvas) => {
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerMaker({
+            operations: [TIMELINE_OPERATIONS.create],
+            kind: "timeline",
+            column: 3,
+            size: { width: 640, height: 360 },
+            makes: (record) => record.status === "done",
+            itemId: (record) => namedTimeline(record.params) ?? FIRST_TIMELINE_ID,
+            deleteOperations: [TIMELINE_OPERATIONS.delete],
+            deletedItemIds: (record) => {
+              const id = namedTimeline(record.params);
+              return id === null ? [] : [id];
+            },
+            renameOperation: TIMELINE_OPERATIONS.rename,
+          }),
+        "csTimeline canvas maker",
+      );
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerPlaceable({
+            kind: "timeline",
+            column: 3,
+            size: { width: 640, height: 360 },
+            renameOperation: TIMELINE_OPERATIONS.rename,
+            resolve: (state, idOrName) => {
+              const item = this.resolve(state, idOrName);
+              if (item === undefined) return null;
+              const records = state.components.proj.records;
+              const created = records.findLast(
+                (record) =>
+                  record.operation === TIMELINE_OPERATIONS.create &&
+                  record.status === "done" &&
+                  (namedTimeline(record.params) ?? FIRST_TIMELINE_ID) === item.id,
+              );
+              const recordId = created?.id ?? records.at(-1)?.id;
+              if (recordId === undefined) return null;
+              return {
+                itemId: item.id,
+                label: item.name || item.id,
+                recordId,
+              };
+            },
+          }),
+        "csTimeline canvas placeable",
+      );
+    });
   }
 
   /**

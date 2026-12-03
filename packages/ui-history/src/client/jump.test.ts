@@ -53,6 +53,11 @@ describe("ui-history jump resolution", () => {
     };
     const rSched = record({ id: "rSched", operation: "sched.create" });
     const rGenSet = record({ id: "rGenSet", operation: "gen.settings" });
+    const rCanvas = record({
+      id: "rCanvas",
+      operation: "canvas.node_rename",
+      params: { node: "n1", name: "새이름" },
+    });
     const rGoneDoc = record({ id: "rGone", operation: "doc.update", params: { doc: "gone" } });
     const base = stateAt([
       "rGen",
@@ -62,6 +67,7 @@ describe("ui-history jump resolution", () => {
       "rTag",
       "rSched",
       "rGenSet",
+      "rCanvas",
       "rGone",
     ]);
     const assetItems: NonNullable<WireState["components"]["asset"]>["items"] = {};
@@ -77,12 +83,24 @@ describe("ui-history jump resolution", () => {
     const state = stateWithSlices(base, {
       proj: {
         ...base.components.proj,
-        records: [rGen, rWfUpdate, rDoc, rChar, rTag, rSched, rGenSet, rGoneDoc],
+        records: [rGen, rWfUpdate, rDoc, rChar, rTag, rSched, rGenSet, rCanvas, rGoneDoc],
       },
       asset: { folders: {}, items: assetItems, marks: {} },
       workflow: { items: { w1: { id: "w1", name: "기본" } } },
       doc: { items: { d1: { id: "d1", name: "대본" } } },
       char: { items: { c1: { id: "c1", name: "서연" } } },
+      canvas: {
+        order: ["n1"],
+        assets: {},
+        nodes: {
+          n1: {
+            kind: "document",
+            name: "새이름",
+            versions: ["d1"],
+            position: { x: 40, y: 20, width: null, height: null },
+          },
+        },
+      },
     });
     expect(rowJumpOf(rGen, state)).toEqual({
       viewId: "cs-generation",
@@ -106,6 +124,7 @@ describe("ui-history jump resolution", () => {
     });
     expect(rowJumpOf(rSched, state)).toEqual({ viewId: "cs-manage", target: {} });
     expect(rowJumpOf(rGenSet, state)).toEqual({ viewId: "cs-manage", target: {} });
+    expect(rowJumpOf(rCanvas, state)).toEqual({ viewId: "cs-canvas", target: { nodeId: "n1" } });
     expect(rowJumpOf(rGoneDoc, state)).toBeNull();
     expect(rowJumpOf(record({ id: "ahead", operation: "gen.run" }), state)).toBeNull();
   });

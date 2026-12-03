@@ -1,0 +1,200 @@
+import type { WireState } from "@cs/api/wire";
+import type {} from "@cs/asset/types";
+import type {} from "@cs/character/types";
+import type {} from "@cs/workflow/types";
+import type { AssetId, ProjectId, ProjectRecord, RecordId } from "@cs/project/types";
+import { brandString } from "@deepseek-ai/dsh-brand";
+import { describe, expect, it } from "vitest";
+import { buildRerunPlan, WIRE_PARAM_CHARS } from "./rerun.ts";
+
+const assetId = (value: string): AssetId => brandString<AssetId>(value);
+const projectId = (value: string): ProjectId => brandString<ProjectId>(value);
+const recordId = (value: string): RecordId => brandString<RecordId>(value);
+
+function baseRecord(fields: Partial<ProjectRecord> & { id: RecordId }): ProjectRecord {
+  return {
+    parents: [],
+    kind: "operation",
+    component: "generation",
+    operation: null,
+    operation_version: "1",
+    actor: "user",
+    surface: "view",
+    turn: null,
+    session: null,
+    tool_call: null,
+    intent: "",
+    params: {},
+    inputs: [],
+    outputs: [],
+    based_on: null,
+    supersedes: [],
+    deterministic: false,
+    status: "done",
+    created_at: "2026-12-03T00:00:00.000Z",
+    ...fields,
+  };
+}
+
+function baseState(): WireState {
+  const a1 = assetId("a".repeat(64));
+  const c1 = recordId("c1");
+  return {
+    project: {
+      id: projectId("p1"),
+      title: "테스트",
+      created_at: "2026-12-03T00:00:00.000Z",
+      path: "/tmp/p1",
+    },
+    head: c1,
+    tip: c1,
+    progress: {},
+    assets: [
+      {
+        id: a1,
+        name: "ref.png",
+        mime: "image/png",
+        url: `/api/cs/asset?id=${a1}`,
+        made_by: null,
+      },
+    ],
+    components: {
+      proj: { records: [], stale: {}, superseded: {}, created_by: {}, proposals: {} },
+      char: {
+        roles: [],
+        items: {
+          [c1]: {
+            id: c1,
+            name: "서연(개명됨)",
+            summary: "",
+            appearance: "",
+            personality: "",
+            background: "",
+            speech_style: "",
+            voice_hint: "",
+            restrictions: "",
+            prompt_tags: [],
+            negative_tags: [],
+            notes: "",
+            portrait: null,
+            references: [],
+            created_at: "2026-12-03T00:00:00.000Z",
+            updated_at: "2026-12-03T00:00:00.000Z",
+          },
+        },
+      },
+      asset: {
+        items: {
+          [a1]: {
+            id: a1,
+            review: "adopted",
+            origin: "import",
+            folder: null,
+            tags: [],
+            added_at: "2026-12-03T00:00:00.000Z",
+            record: recordId("r-import"),
+          },
+        },
+        folders: {},
+        marks: {},
+      },
+    },
+  };
+}
+
+describe("canvas rerun builder", () => {
+  it("rebuilds gen.run with retake_of and resolves renamed characters without re-emitting derived refs", () => {
+    const a1 = assetId("a".repeat(64));
+    const plan = buildRerunPlan(
+      baseRecord({
+        id: recordId("g1"),
+        operation: "gen.run",
+        surface: "chat",
+        actor: "agent",
+        based_on: recordId("g0"),
+        params: {
+          workflow: "wf1",
+          values: { "3.seed": 123 },
+          characters: ["옛이름"],
+          label: "1컷",
+          replace: false,
+        },
+        inputs: [
+          { role: "media", ref: { asset: a1 }, resolved_asset: a1 },
+          {
+            role: "reference",
+            ref: { workflow: recordId("wf1"), version: 1 },
+            resolved_asset: null,
+          },
+          {
+            role: "reference",
+            ref: { character: recordId("c1"), version: 1 },
+            resolved_asset: null,
+          },
+        ],
+      }),
+      baseState(),
+    );
+
+    expect(plan.block).toBeNull();
+    expect(plan.call).toEqual({
+      operation: "gen.run",
+      params: {
+        workflow: "wf1",
+        values: { "3.seed": 123 },
+        characters: ["c1"],
+        label: "1컷",
+        retake_of: "g1",
+        replace: false,
+      },
+      inputs: [{ role: "media", ref: a1 }],
+      intent: "캔버스에서 재실행",
+    });
+  });
+
+  it("blocks truncated parameters, missing assets, and omits retake_of for blender.render", () => {
+    const state = baseState();
+    const longCut = buildRerunPlan(
+      baseRecord({
+        id: recordId("i1"),
+        component: "image",
+        operation: "image.generate",
+        surface: "chat",
+        actor: "agent",
+        params: { prompt: "x".repeat(WIRE_PARAM_CHARS) },
+      }),
+      state,
+    );
+    expect(longCut).toEqual({ call: null, block: "cut" });
+
+    const missingMedia = buildRerunPlan(
+      baseRecord({
+        id: recordId("g2"),
+        operation: "gen.run",
+        surface: "chat",
+        actor: "agent",
+        params: { workflow: "wf1" },
+        inputs: [
+          {
+            role: "image",
+            ref: { asset: assetId("f".repeat(64)) },
+            resolved_asset: assetId("f".repeat(64)),
+          },
+        ],
+      }),
+      state,
+    );
+    expect(missingMedia).toEqual({ call: null, block: "media" });
+
+    const blender = buildRerunPlan(
+      baseRecord({
+        id: recordId("b1"),
+        component: "blender",
+        operation: "blender.render",
+        params: { engine: "cycles", width: 640, height: 360, extra: "ignored" },
+      }),
+      state,
+    );
+    expect(blender.call?.params).toEqual({ engine: "cycles", width: 640, height: 360 });
+  });
+});

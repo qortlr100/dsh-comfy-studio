@@ -570,6 +570,26 @@ describe("catalog and operation labels", () => {
     // The labels did not change: `asset.move` has none.
     expect(feed.operationLabels.getSnapshot()).toEqual({ "asset.tag": "태그" });
   });
+
+  it("delivers custom canvas_read stream events to subscribeStream without scheduling state reads", async () => {
+    const { feed, store, streams, states } = setup();
+    store.set({ projectId: "A" });
+    await settle();
+    expect(states).toHaveLength(1);
+
+    const seen: Array<string | undefined> = [];
+    const unsubscribe = feed.subscribeStream("canvas_read", (data) => {
+      seen.push(data);
+    });
+    streams[0]?.send("canvas_read", '{"id":"r1","session":"s1"}');
+    vi.advanceTimersByTime(FEED_DEBOUNCE_MS);
+    expect(seen).toEqual(['{"id":"r1","session":"s1"}']);
+    expect(states).toHaveLength(1);
+
+    unsubscribe();
+    streams[0]?.send("canvas_read", '{"id":"r2","session":"s1"}');
+    expect(seen).toEqual(['{"id":"r1","session":"s1"}']);
+  });
 });
 
 describe("canUndo and canRedo", () => {

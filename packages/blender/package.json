@@ -23,6 +23,7 @@
     "@deepseek-ai/schemastery": "3.19.0"
   },
   "devDependencies": {
+    "@cs/canvas": "workspace:*",
     "@deepseek-ai/cordis": "4.1.0",
     "@deepseek-ai/schemastery": "3.19.0",
     "@types/node": "24.19.2"

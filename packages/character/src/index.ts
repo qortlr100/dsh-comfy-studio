@@ -5,17 +5,23 @@
  *
  * @module @cs/character
  */
+import type {} from "@cs/canvas";
 import type {} from "@cs/library";
-import type { ProjectId, ProjectState } from "@cs/project/types";
+import type { ProjectId, ProjectRecord, ProjectState } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { characterExporter } from "./export.ts";
 import { CHARACTER_MENTION_KIND, describeCharacter } from "./mention.ts";
 import { characterOperations } from "./operations.ts";
 import { findCharacter, sliceOf } from "./read.ts";
-import { characterReferenceKind, charReducer } from "./reducer.ts";
+import {
+  characterReferenceKind,
+  charReducer,
+  initialSlice,
+  latestCharacterRecord,
+} from "./reducer.ts";
 import { characterLibraryProvider, sharedCharacterOperations } from "./shared.ts";
-import { CHAR_COMPONENT, type CharacterItem } from "./types.ts";
+import { CHAR_COMPONENT, CHAR_OPERATIONS, type CharacterItem } from "./types.ts";
 
 export * from "./types.ts";
 export { characterReferenceKind } from "./reducer.ts";
@@ -89,6 +95,54 @@ export default class CsCharacter extends Service {
         lib.effect(() => ctx.csProject.registerOperation(spec), `csCharacter ${spec.name}`);
       }
     });
+    ctx.inject(["csCanvas"], (canvas) => {
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerMaker({
+            operations: [
+              CHAR_OPERATIONS.create,
+              CHAR_OPERATIONS.copy,
+              CHAR_OPERATIONS.importShared,
+            ],
+            kind: "character",
+            column: 1,
+            makes: (record) => record.status === "done",
+            itemId: (record) => record.id,
+            updateOperations: [
+              CHAR_OPERATIONS.update,
+              CHAR_OPERATIONS.addReferences,
+              CHAR_OPERATIONS.removeReference,
+              CHAR_OPERATIONS.setReference,
+              CHAR_OPERATIONS.syncShared,
+            ],
+            updatedItemId: (record) => reportedCharacterId(record),
+            deleteOperations: [CHAR_OPERATIONS.delete],
+            deletedItemIds: (record) => {
+              const id = reportedCharacterId(record);
+              return id === null ? [] : [id];
+            },
+          }),
+        "csCharacter canvas maker",
+      );
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerPlaceable({
+            kind: "character",
+            column: 1,
+            resolve: (state, idOrName) => {
+              const item = this.resolve(state, idOrName);
+              if (item === undefined) return null;
+              const slice = state.components.char ?? initialSlice();
+              return {
+                itemId: item.id,
+                label: item.name,
+                recordId: latestCharacterRecord(slice, item.id),
+              };
+            },
+          }),
+        "csCharacter canvas placeable",
+      );
+    });
   }
 
   /**
@@ -99,4 +153,14 @@ export default class CsCharacter extends Service {
   resolve(state: ProjectState, idOrName: string): CharacterItem | undefined {
     return findCharacter(sliceOf(state), idOrName);
   }
+}
+
+function reportedCharacterId(record: ProjectRecord): string | null {
+  const value: unknown = record.report?.["character"];
+  if (typeof value === "string") return value;
+  if (typeof value === "object" && value !== null) {
+    const id: unknown = Reflect.get(value, "id");
+    return typeof id === "string" ? id : null;
+  }
+  return null;
 }

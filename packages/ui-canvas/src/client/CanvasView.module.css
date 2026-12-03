@@ -1,0 +1,180 @@
+.root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-base);
+}
+
+.toolbar {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toolbarGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-shadow-lv2);
+  pointer-events: auto;
+}
+
+.zoomBtn {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .zoomBtn:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.surface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+  background-color: var(--dsw-alias-bg-base);
+  background-image: radial-gradient(circle, var(--dsw-alias-border-l4) 1px, transparent 1px);
+  background-size: 24px 24px;
+  cursor: grab;
+}
+
+.surface:active {
+  cursor: grabbing;
+}
+
+.dropActive {
+  outline: 2px dashed var(--dsw-alias-state-business-primary);
+  outline-offset: -4px;
+}
+
+.stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.edgesSvg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.edgePath {
+  fill: none;
+  stroke: var(--dsw-alias-border-l1);
+  stroke-width: 1.75;
+  opacity: 0.72;
+  transition:
+    opacity 120ms ease,
+    stroke 120ms ease;
+}
+
+.edgeActive {
+  stroke: var(--dsw-alias-state-business-primary);
+  stroke-width: 2.25;
+  opacity: 1;
+}
+
+.edgeDimmed {
+  opacity: 0.2;
+}
+
+.marquee {
+  position: absolute;
+  border: 1px solid var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-interactive-bg-active);
+  pointer-events: none;
+  z-index: 12;
+}
+
+.emptyOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.dropHint {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  padding: 6px 12px;
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-state-business-primary);
+  font-size: 12px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.contextMenu {
+  position: fixed;
+  z-index: 40;
+  min-width: 176px;
+  padding: 4px;
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-elevation-panel);
+  display: flex;
+  flex-direction: column;
+}
+
+.contextItem {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .contextItem:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.contextDanger {
+  color: var(--dsw-alias-state-error-primary);
+}

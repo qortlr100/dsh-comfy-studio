@@ -39,6 +39,12 @@ export interface ProjectFeedHandle {
   readonly operations: Observable<readonly OperationInfo[]>;
   /** The progress of the open project's unfinished records; empty before the first read. */
   readonly progress: Observable<ProgressMap>;
+  /** Subscribe to a custom SSE event carried on `/cs/events` (such as `canvas_read`). */
+  subscribeStream(
+    this: void,
+    event: string,
+    listener: (data: string | undefined) => void,
+  ): () => void;
   /** Read the open project's state now. Does nothing on the home page. */
   refresh(this: void): void;
   /** Close the stream, stop the timer and the subscriptions; later answers are dropped. */
@@ -217,6 +223,8 @@ export function createProjectFeed(
   let following: string | null = null;
   let closeStream: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Custom named SSE subscribers keyed by event name (e.g. `canvas_read`). */
+  const streamListeners = new Map<string, Set<(data: string | undefined) => void>>();
   /** The catalog and the labels are read when the first project opens, then on `catalog`. */
   let catalogRead = false;
   const catalogReads = { started: 0, landed: 0 };
@@ -308,6 +316,17 @@ export function createProjectFeed(
     else if (event === "progress") {
       const tick = parseProgress(data);
       if (tick !== null) progress.set({ ...progress.getSnapshot(), [tick.record]: tick.progress });
+    } else if (event === "canvas_read") {
+      const listeners = streamListeners.get(event);
+      if (listeners !== undefined) {
+        for (const listener of Array.from(listeners)) {
+          try {
+            listener(data);
+          } catch (error) {
+            listenerFailed(error);
+          }
+        }
+      }
     }
     // `ready` comes on every (re)connection: what changed while the stream was away is read too.
     else schedule();
@@ -371,6 +390,18 @@ export function createProjectFeed(
     },
     operations: { getSnapshot: operations.getSnapshot, subscribe: operations.subscribe },
     progress: { getSnapshot: progress.getSnapshot, subscribe: progress.subscribe },
+    subscribeStream(event, listener) {
+      let listeners = streamListeners.get(event);
+      if (listeners === undefined) {
+        listeners = new Set();
+        streamListeners.set(event, listeners);
+      }
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) streamListeners.delete(event);
+      };
+    },
     refresh: readState,
     dispose() {
       if (disposed) return;

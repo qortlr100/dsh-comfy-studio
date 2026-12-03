@@ -5,8 +5,9 @@
  *
  * @module @cs/document
  */
-// Types only: the `csAsset` service on the context, whose `stage` the chat intake uses when it is mounted.
+// Types only: the `csAsset` and `csCanvas` services on the context.
 import type {} from "@cs/asset";
+import type {} from "@cs/canvas";
 import type { ProjectState } from "@cs/project/types";
 import { Service, type Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
@@ -15,9 +16,9 @@ import { documentExporter } from "./export.ts";
 import { describeDocument, DOCUMENT_MENTION_KIND } from "./mention.ts";
 import { documentOperations } from "./operations.ts";
 import { findDocument, sliceOf } from "./read.ts";
-import { docReducer, documentReferenceKind } from "./reducer.ts";
+import { docReducer, documentReferenceKind, emptySlice, latestBodyRecord } from "./reducer.ts";
 import { readBlobText } from "./text.ts";
-import { DOC_COMPONENT, type DocItem } from "./types.ts";
+import { DOC_COMPONENT, DOC_OPERATIONS, type DocItem } from "./types.ts";
 
 export * from "./types.ts";
 export { documentReferenceKind } from "./reducer.ts";
@@ -100,6 +101,47 @@ export default class CsDocument extends Service {
     for (const spec of specs) {
       ctx.effect(() => ctx.csProject.registerOperation(spec), `csDocument ${spec.name}`);
     }
+    ctx.inject(["csCanvas"], (canvas) => {
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerMaker({
+            operations: [DOC_OPERATIONS.create, DOC_OPERATIONS.import, DOC_OPERATIONS.addLink],
+            kind: "document",
+            column: 0,
+            makes: (record) => record.status === "done",
+            itemId: (record) => record.id,
+            updateOperations: [DOC_OPERATIONS.update, DOC_OPERATIONS.restore],
+            updatedItemId: (record) => {
+              const doc = record.report?.["document"];
+              return typeof doc === "string" ? doc : null;
+            },
+            deleteOperations: [DOC_OPERATIONS.delete],
+            deletedItemIds: (record) => {
+              const doc = record.report?.["document"];
+              return typeof doc === "string" ? [doc] : [];
+            },
+          }),
+        "csDocument canvas maker",
+      );
+      canvas.effect(
+        () =>
+          canvas.csCanvas.registerPlaceable({
+            kind: "document",
+            column: 0,
+            resolve: (state, idOrName) => {
+              const item = this.resolve(state, idOrName);
+              if (item === undefined) return null;
+              const slice = state.components.doc ?? emptySlice();
+              return {
+                itemId: item.id,
+                label: item.name,
+                recordId: latestBodyRecord(slice, item.id),
+              };
+            },
+          }),
+        "csDocument canvas placeable",
+      );
+    });
   }
 
   /**

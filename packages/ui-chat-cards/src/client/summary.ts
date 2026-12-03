@@ -191,6 +191,7 @@ const FORMATTERS: Readonly<Record<string, Formatter>> = {
   "style.import_shared": sharedImportLines,
   "style.sync_shared": (params) => sharedSyncLines(s.style, "style", params),
   "doc.delete": (params) => field(s.document, params, "doc"),
+  "canvas.node_remove": (params) => field(s.canvasNodes, params, "nodes"),
   "timeline.delete": (params) => field(s.timeline, params, "timeline"),
   "timeline.clip_remove": (params) => field(s.clip, params, "clip"),
   "timeline.sound_remove": (params) => field(s.sound, params, "sound"),

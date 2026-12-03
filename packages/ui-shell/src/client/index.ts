@@ -113,6 +113,7 @@ export function apply(ctx: Context): void {
     openView: actions.openView,
     showRightTab: actions.showRightTab,
     cite: actions.cite,
+    subscribeStream: feed.subscribeStream,
     refresh: feed.refresh,
     reportFailure: actions.reportFailure,
     reportNotice: actions.reportNotice,
